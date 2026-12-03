@@ -322,7 +322,7 @@ export default function Portfolio() {
                               <Building2 className="w-10 h-10 text-muted-foreground/40" />
                             </div>
                           )}
-                          <div className="absolute top-2 right-2 flex gap-1">
+                          <div className="image-badges absolute top-2 right-2 flex gap-1">
                             {holding.status === "active" ? (
                               <Badge variant="success" className="text-xs">{t("portfolio.active")}</Badge>
                             ) : (

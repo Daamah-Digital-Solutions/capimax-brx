@@ -109,7 +109,7 @@ export function FeaturedProperties() {
                   <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent" />
                   
                   {/* Badges */}
-                  <div className="absolute top-4 left-4 flex flex-wrap gap-2">
+                  <div className="image-badges absolute top-4 left-4 flex flex-wrap gap-2">
                     <Badge variant={statusInfo.variant}>{t(statusInfo.labelKey)}</Badge>
                     {property.exitEligible && (
                       <Badge variant="exit-eligible">{t("featured.exitAvailable")}</Badge>
@@ -117,7 +117,7 @@ export function FeaturedProperties() {
                   </div>
                   
                   {/* Asset Type */}
-                  <div className="absolute bottom-4 left-4 flex items-center gap-2 text-sm text-foreground">
+                  <div className="image-chip absolute bottom-4 left-4 flex items-center gap-2 text-sm rounded-full border px-3 py-1">
                     <AssetIcon className="w-4 h-4" />
                     <span>{assetInfo.label}</span>
                   </div>

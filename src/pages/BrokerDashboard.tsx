@@ -410,7 +410,7 @@ export default function BrokerDashboard() {
                         alt={listing.name}
                         className="w-full h-full object-cover"
                       />
-                      <div className="absolute top-2 right-2">
+                      <div className="image-badges absolute top-2 right-2">
                         {listing.status === "active" && <Badge variant="success">نشط</Badge>}
                         {listing.status === "sold_out" && <Badge variant="outline">تم البيع</Badge>}
                       </div>

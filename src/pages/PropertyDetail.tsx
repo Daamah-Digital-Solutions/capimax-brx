@@ -830,7 +830,7 @@ export default function PropertyDetail() {
                     alt={propertyName}
                     className="w-full h-full object-cover object-center"
                   />
-                  <div className="absolute top-4 end-4 flex flex-wrap justify-end gap-2 max-w-[70%]">
+                  <div className="image-badges absolute top-4 end-4 flex flex-wrap justify-end gap-2 max-w-[70%]">
                     {isUnderConstruction ? (
                       <>
                         <Badge variant="construction" className="gap-1">

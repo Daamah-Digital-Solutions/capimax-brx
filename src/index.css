@@ -283,3 +283,25 @@
     background: hsl(43 74% 49%);
   }
 }
+
+/* Labels laid over a photo (property cards, featured properties, portfolio, property gallery).
+   Their usual tinted-transparent look disappears on a colourful image — e.g. the blue "Exit"
+   label — so over images they sit on a dark glass chip and keep their own colour, readable on
+   any photo in light and dark mode. */
+.image-badges > div,
+.image-chip {
+  background-color: rgb(8 12 22 / 0.74);
+  border-color: rgb(255 255 255 / 0.22);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+  font-weight: 600;
+}
+.image-badges > .text-info { color: hsl(199 95% 68%); }
+.image-badges > .text-destructive { color: hsl(0 90% 72%); }
+.image-badges > .text-success { color: hsl(142 70% 60%); }
+.image-badges > .text-warning { color: hsl(38 95% 62%); }
+.image-badges > .text-primary { color: hsl(43 85% 62%); }
+.image-badges > .text-muted-foreground,
+.image-badges > .text-foreground,
+.image-chip { color: #fff; }

@@ -126,7 +126,7 @@ export function GlobalOwnershipSection() {
                     loading="lazy"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
-                  <div className="absolute top-3 left-3 right-3 flex items-start justify-between">
+                  <div className="image-badges absolute top-3 left-3 right-3 flex items-start justify-between">
                     <Badge variant={meta.variant} className="gap-1">
                       <Icon className="w-3 h-3" />
                       {ar ? meta.stageAr : meta.stageEn}

@@ -95,7 +95,7 @@ export function PropertyCard({ property, viewMode, index }: PropertyCardProps) {
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
           <div className="absolute inset-0 bg-gradient-to-l from-background/60 to-transparent" />
-          <div className="absolute top-3 start-3 flex flex-col gap-1.5">
+          <div className="image-badges absolute top-3 start-3 flex flex-col items-start gap-1.5">
             <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
             {property.model && (
               <Badge variant="gold" className="gap-1">
@@ -209,14 +209,14 @@ export function PropertyCard({ property, viewMode, index }: PropertyCardProps) {
         <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent" />
         
         {/* Badges */}
-        <div className="absolute top-4 start-4 flex flex-wrap gap-2">
+        <div className="image-badges absolute top-4 start-4 flex flex-wrap gap-2">
           <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
           {property.exitEligible && (
             <Badge variant="exit-eligible">{exitLabel}</Badge>
           )}
         </div>
         {property.model && (
-          <div className="absolute top-4 end-4">
+          <div className="image-badges absolute top-4 end-4">
             <Badge variant="gold" className="gap-1">
               <Sparkles className="w-3 h-3" />
               {language === "ar" ? propertyModelMeta[property.model].labelAr : propertyModelMeta[property.model].label}
