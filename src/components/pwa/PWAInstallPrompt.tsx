@@ -62,7 +62,9 @@ export function PWAInstallPrompt() {
 
   return (
     <div 
-      className={`fixed bottom-4 ${isRTL ? 'left-4' : 'right-4'} z-50 max-w-sm animate-in slide-in-from-bottom-4 duration-300`}
+      // Sits ABOVE the mobile bottom nav and the chat launcher (same corner) on every
+      // screen, full width on phones, so its Install button is never covered.
+      className={`fixed inset-x-4 sm:inset-x-auto ${isRTL ? 'sm:left-4' : 'sm:right-4'} bottom-[calc(9.5rem+env(safe-area-inset-bottom))] lg:bottom-24 z-50 sm:max-w-sm animate-in slide-in-from-bottom-4 duration-300`}
       dir={isRTL ? "rtl" : "ltr"}
     >
       <div className="bg-card border border-border rounded-xl p-4 shadow-elevated">

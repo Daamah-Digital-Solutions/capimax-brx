@@ -250,7 +250,7 @@ export function ChatWidget() {
         onClick={() => setOpen((v) => !v)}
         aria-label={tr("Open chat", "افتح المحادثة")}
         className={cn(
-          "fixed bottom-20 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-gold text-primary-foreground shadow-gold transition-transform hover:scale-105 active:scale-95 md:bottom-6",
+          "fixed bottom-20 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-gold text-primary-foreground shadow-gold transition-transform hover:scale-105 active:scale-95 lg:bottom-6",
           isRTL ? "left-4" : "right-4",
         )}
       >

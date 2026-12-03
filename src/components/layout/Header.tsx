@@ -1,4 +1,5 @@
 import { Bell, Search, Menu, Globe, LogOut, User, Home, Sun, Moon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { isDarkNow, onThemeChange, setThemeMode } from "@/lib/theme";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -36,13 +37,14 @@ export function Header({ onMenuToggle }: HeaderProps) {
 
   return (
     <header className="sticky top-0 z-30 h-16 bg-background/80 backdrop-blur-lg border-b border-border">
-      <div className="h-full flex items-center justify-between px-4 lg:px-6">
-        {/* Left Section */}
-        <div className="flex items-center gap-4">
+      <div className="h-full flex items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
+        {/* Left Section — never shrinks, so the logo and menu button keep their size on
+            narrow phones (they were being squeezed when logged out in Arabic). */}
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="lg:hidden h-9 w-9 sm:h-10 sm:w-10 shrink-0"
             onClick={onMenuToggle}
           >
             <Menu className="w-5 h-5" />
@@ -57,16 +59,16 @@ export function Header({ onMenuToggle }: HeaderProps) {
           </Button>
 
           {/* Platform Logo — official Capimax BRX wordmark (navy on light, white on dark) */}
-          <Link to="/" className="flex items-center">
+          <Link to="/" className="flex items-center shrink-0">
             <img
               src="/capimax-brx-logo-dark.svg"
               alt="Capimax BRX"
-              className="h-8 sm:h-9 w-auto dark:hidden"
+              className="h-6 min-[380px]:h-7 sm:h-9 w-auto max-w-none dark:hidden"
             />
             <img
               src="/capimax-brx-logo-light.svg"
               alt="Capimax BRX"
-              className="h-8 sm:h-9 w-auto hidden dark:block"
+              className="h-6 min-[380px]:h-7 sm:h-9 w-auto max-w-none hidden dark:block"
             />
           </Link>
           
@@ -82,7 +84,7 @@ export function Header({ onMenuToggle }: HeaderProps) {
         </div>
 
         {/* Right Section */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           {/* Install app — persistent, available any time (self-hides once installed) */}
           <InstallAppButton variant="gold-outline" className="hidden sm:inline-flex" />
 
@@ -90,7 +92,7 @@ export function Header({ onMenuToggle }: HeaderProps) {
           <Button 
             variant="ghost" 
             size="icon" 
-            className={user ? undefined : "hidden sm:inline-flex"}
+            className={cn("h-9 w-9 sm:h-10 sm:w-10 shrink-0", !user && "hidden sm:inline-flex")}
             onClick={toggleTheme}
             title={isDark ? (language === "ar" ? "الوضع الفاتح" : "Light mode") : (language === "ar" ? "الوضع الداكن" : "Dark mode")}
           >
@@ -100,7 +102,7 @@ export function Header({ onMenuToggle }: HeaderProps) {
           {/* Language Toggle */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative">
+              <Button variant="ghost" size="icon" className="relative h-9 w-9 sm:h-10 sm:w-10 shrink-0">
                 <Globe className="w-5 h-5" />
               </Button>
             </DropdownMenuTrigger>
@@ -130,7 +132,7 @@ export function Header({ onMenuToggle }: HeaderProps) {
           <Button
             variant="ghost"
             size="icon"
-            className="relative"
+            className={cn("relative h-9 w-9 sm:h-10 sm:w-10 shrink-0", !user && "hidden sm:inline-flex")}
             onClick={() => navigate("/notifications")}
             aria-label={t("notifications.title")}
           >
@@ -183,10 +185,19 @@ export function Header({ onMenuToggle }: HeaderProps) {
               </DropdownMenu>
             ) : (
               <>
-                <Button variant="gold-outline" size="sm" asChild>
-                  <Link to="/auth">{t("auth.login")}</Link>
+                <Button variant="gold-outline" size="sm" asChild className="px-2.5 sm:px-3">
+                  <Link to="/auth">
+                    {language === "ar" ? (
+                      <>
+                        <span className="sm:hidden">دخول</span>
+                        <span className="hidden sm:inline">{t("auth.login")}</span>
+                      </>
+                    ) : (
+                      t("auth.login")
+                    )}
+                  </Link>
                 </Button>
-                <Button variant="hero" size="sm" asChild>
+                <Button variant="hero" size="sm" asChild className="px-2.5 sm:px-3">
                   <Link to="/auth?mode=register">
                     <span className="sm:hidden">{language === "ar" ? "ابدأ الآن" : "Get started"}</span>
                     <span className="hidden sm:inline">{language === "ar" ? "سجّل الآن" : "Register Now"}</span>
