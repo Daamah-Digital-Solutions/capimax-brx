@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Link } from "react-router-dom";
-import { Mail, Landmark, ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
+import { Mail, ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -37,9 +38,9 @@ export default function ForgotPassword() {
     >
       <div className="w-full max-w-md space-y-8">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-12 h-12 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
-            <Landmark className="w-6 h-6 text-primary-foreground" />
-          </div>
+          <Link to="/" aria-label="Capimax BRX">
+            <BrandLogo className="h-12" />
+          </Link>
           <h1 className="font-display text-2xl font-bold text-foreground">
             {ar ? "إعادة تعيين كلمة المرور" : "Reset your password"}
           </h1>

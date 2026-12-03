@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Briefcase,
@@ -9,7 +10,6 @@ import {
   Handshake,
   ArrowRight,
   ArrowLeft,
-  Landmark,
   ShieldCheck,
   CheckCircle2,
   Sparkles,
@@ -212,13 +212,8 @@ export default function RegisterRole() {
       <header className="border-b border-border/50 backdrop-blur-sm bg-background/60 sticky top-0 z-20">
         <div className="container mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
-              <Landmark className="w-5 h-5 text-primary-foreground" />
-            </div>
-            <div className="leading-tight">
-              <div className="font-display text-lg font-bold text-foreground">
-                Capimax BRX
-              </div>
+            <BrandLogo className="h-9" />
+            <div className="leading-tight hidden sm:block border-s border-border/60 ps-3">
               <div className="text-[11px] text-muted-foreground">
                 {language === "ar"
                   ? "ترميز عقاري على البلوكتشين"

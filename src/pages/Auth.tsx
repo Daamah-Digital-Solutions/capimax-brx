@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { 
   Mail, 
@@ -9,7 +10,6 @@ import {
   Phone,
   ArrowRight,
   ArrowLeft,
-  Landmark,
   CheckCircle2,
   Shield,
   Building2,
@@ -253,14 +253,10 @@ export default function Auth() {
         
         <div className="relative z-10 flex flex-col justify-between p-12">
           {/* Logo */}
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
-              <Landmark className="w-6 h-6 text-primary-foreground" />
-            </div>
-            <div>
-              <h1 className="font-display text-2xl font-bold text-foreground">Capimax BRX</h1>
-              <p className="text-sm text-muted-foreground">Real Estate Tokenization</p>
-            </div>
+          <div className="flex flex-col items-start gap-2">
+            <h1 className="sr-only">Capimax BRX</h1>
+            <BrandLogo className="h-14" />
+            <p className="text-sm text-muted-foreground">Real Estate Tokenization</p>
           </div>
 
           {/* Content */}
@@ -307,11 +303,8 @@ export default function Auth() {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-md space-y-8">
           {/* Mobile Logo */}
-          <div className="lg:hidden flex items-center justify-center gap-3 mb-8">
-            <div className="w-10 h-10 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
-              <Landmark className="w-5 h-5 text-primary-foreground" />
-            </div>
-            <span className="font-display text-xl font-bold text-foreground">Capimax BRX</span>
+          <div className="lg:hidden flex items-center justify-center mb-8">
+            <BrandLogo className="h-11" />
           </div>
 
           {/* Email Verification Message */}

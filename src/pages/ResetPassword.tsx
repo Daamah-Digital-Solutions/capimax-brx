@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Lock, Eye, EyeOff, Landmark, AlertTriangle } from "lucide-react";
+import { Lock, Eye, EyeOff, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -61,9 +62,9 @@ export default function ResetPassword() {
     >
       <div className="w-full max-w-md space-y-8">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-12 h-12 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
-            <Landmark className="w-6 h-6 text-primary-foreground" />
-          </div>
+          <Link to="/" aria-label="Capimax BRX">
+            <BrandLogo className="h-12" />
+          </Link>
           <h1 className="font-display text-2xl font-bold text-foreground">
             {ar ? "تعيين كلمة مرور جديدة" : "Set a new password"}
           </h1>
