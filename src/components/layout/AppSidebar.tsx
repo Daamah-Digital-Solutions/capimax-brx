@@ -413,7 +413,9 @@ export function AppSidebar({ isOpen, onToggle }: AppSidebarProps) {
           // pb-16 on phones: the bottom navigation bar must not cover the sidebar's own bottom
           "fixed top-0 z-50 h-full pb-16 lg:pb-0 bg-sidebar border-border transition-all duration-300 flex flex-col",
           language === "ar" ? "right-0 border-l" : "left-0 border-r",
-          isOpen ? "w-72" : "w-0 lg:w-16"
+          // Closed on phones/tablets: zero width AND clipped + hidden — otherwise its own
+          // close (X) button spilled out over the header's menu button.
+          isOpen ? "w-72" : "w-0 max-lg:overflow-hidden max-lg:border-0 max-lg:invisible lg:w-16"
         )}
       >
         {/* Logo Section */}
