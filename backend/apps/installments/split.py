@@ -368,13 +368,16 @@ def split_plan(plan, units: int, to_user, *, inv, acquired_price, cost_source: s
             acquired_price=_q(acquired_price),
             acquired_at=now,
         )
-        InstallmentPayment.objects.bulk_create([
+        created_rows = InstallmentPayment.objects.bulk_create([
             InstallmentPayment(
                 plan=new_plan, sequence=r["sequence"], due_date=r["due_date"],
                 amount=r["amount"], fee_amount=r["fee"], status=r["status"], paid_at=r["paid_at"],
             )
             for r in terms["rows"]
         ])
+        from apps.control.hooks import bulk_created
+
+        bulk_created(InstallmentPayment, created_rows)  # audit + revenue ledger (no signals on bulk_create)
         # The original plan keeps the rest, row by row (so the two add up exactly).
         for r in terms["rows"]:
             p = r["payment"]

@@ -282,6 +282,29 @@ class Property(models.Model):
         max_length=16, choices=ExitAvailability.choices, default=ExitAvailability.SECONDARY
     )
     insurance_active = models.BooleanField(default=False)
+    # --- Control Center data foundation -------------------------------------------------
+    # DF-02: the project this property belongs to and the developer ACCOUNT (not free text).
+    project = models.ForeignKey(
+        "control.Project", on_delete=models.SET_NULL, null=True, blank=True, related_name="properties",
+    )
+    developer_account = models.ForeignKey(
+        "developer.DeveloperProfile", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="properties",
+    )
+    # M04-C1: construction status and offering status, each separately.
+    construction_status = models.CharField(
+        max_length=20, blank=True, default="",
+        choices=[("planned", "Planned"), ("under_construction", "Under construction"), ("completed", "Completed")],
+    )
+    offering_status = models.CharField(
+        max_length=12, blank=True, default="",
+        choices=[("upcoming", "Upcoming"), ("open", "Open"), ("paused", "Paused"),
+                 ("closed", "Closed"), ("sold_out", "Sold out")],
+    )
+    approved_value_currency = models.CharField(max_length=3, default="USD")
+    legal_entity = models.CharField(max_length=160, blank=True, default="")
+    # DF-18: test / demo listing — excluded from live operating reports.
+    is_test = models.BooleanField(default=False, db_index=True)
 
     # narrative
     description = models.TextField(blank=True, default="")
@@ -934,6 +957,12 @@ class PropertyPrice(models.Model):
         related_name="+",
     )
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    # DF-10: when this price takes effect (defaults to when it was recorded) and the offering
+    # phase it belongs to.
+    effective_from = models.DateTimeField(null=True, blank=True, db_index=True)
+    phase = models.ForeignKey(
+        "PropertyPhase", on_delete=models.SET_NULL, null=True, blank=True, related_name="prices",
+    )
 
     class Meta:
         ordering = ("created_at", "id")

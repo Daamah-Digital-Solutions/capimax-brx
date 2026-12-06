@@ -32,6 +32,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Email-verification scaffolding. The flag flips when the verification token
     # is confirmed; a real provider sends the email in a later phase. SPEC §5.2 / §6.
     is_email_verified = models.BooleanField(_("email verified"), default=False)
+    # Control Center DF-18: test / demo account — excluded from live operating reports.
+    is_test = models.BooleanField(default=False, db_index=True)
 
     date_joined = models.DateTimeField(_("date joined"), default=timezone.now)
 

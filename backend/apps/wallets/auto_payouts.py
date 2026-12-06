@@ -156,10 +156,12 @@ def execute(withdrawal_id) -> str:
             metadata={"withdrawal_id": str(wd.pk), "reference": wd.reference},
         )
     except stripe_service.StripeBalanceInsufficient:
-        Withdrawal.objects.filter(pk=wd.pk).update(
-            status=Withdrawal.Status.PENDING,
-            failure_reason="Waiting: the platform's Stripe balance is too low — pay manually or retry.",
-        )
+        reason = "Waiting: the platform's Stripe balance is too low — pay manually or retry."
+        Withdrawal.objects.filter(pk=wd.pk).update(status=Withdrawal.Status.PENDING, failure_reason=reason)
+        from apps.control.audit import log_update
+
+        log_update(Withdrawal, wd.pk, {"status": (Withdrawal.Status.PROCESSING, Withdrawal.Status.PENDING),
+                                       "failure_reason": (wd.failure_reason, reason)})
         log.error("Withdrawal %s could not be funded from the platform Stripe balance", wd.reference)
         return "awaiting_balance"
     except stripe_service.StripeError as exc:
@@ -176,6 +178,10 @@ def execute(withdrawal_id) -> str:
             # the instant fee wasn't earned, so it goes back to the wallet.
             with transaction.atomic():
                 Withdrawal.objects.filter(pk=wd.pk).update(speed="standard", fee_amount=0)
+                from apps.control.audit import log_update
+
+                log_update(Withdrawal, wd.pk, {"speed": (wd.speed, "standard"), "fee_amount": (wd.fee_amount, 0)},
+                           note="instant payout unavailable — instant fee returned")
                 if wd.fee_amount > 0 and not BalanceTransaction.objects.filter(
                     source="instant_fee_refund", reference=str(wd.pk)
                 ).exists():

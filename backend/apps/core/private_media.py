@@ -27,6 +27,8 @@ PRIVATE_PREFIXES = (
     "broker_leads",
     "broker_licenses",
     "certificates",
+    "control_archive",
+    "control_exports",
     "deliverable_documents",
     "deposit_proofs",
     "developer_kyb_documents",
@@ -62,6 +64,9 @@ class PrivateUpload:
         return isinstance(other, PrivateUpload) and other.prefix == self.prefix
 
 
+CONTROL_ONLY_PREFIXES = ("control_archive", "control_exports")
+
+
 def private_media(request, path: str):
     """Serve a private upload to a signed-in admin (Django admin session) — 404 otherwise."""
     user = getattr(request, "user", None)
@@ -70,6 +75,11 @@ def private_media(request, path: str):
     root = os.path.realpath(settings.MEDIA_ROOT)
     full = os.path.realpath(os.path.join(root, path))
     if not full.startswith(root + os.sep) or path.split("/", 1)[0] not in PRIVATE_PREFIXES:
+        raise Http404()
+    if path.split("/", 1)[0] in CONTROL_ONLY_PREFIXES:
+        # Archived identity documents and Control Center exports are served ONLY by the Control
+        # Center endpoints, which check the staff role's document / export permission and
+        # write the access to the audit log — never by this generic staff view.
         raise Http404()
     if not os.path.isfile(full):
         raise Http404()

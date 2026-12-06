@@ -194,6 +194,11 @@ class LPTransaction(models.Model):
     withdrawal_method = models.CharField(max_length=16, blank=True, null=True)  # bank|crypto
     bank_reference = models.CharField(max_length=120, blank=True, null=True)
     crypto_tx_hash = models.CharField(max_length=120, blank=True, null=True)
+    # DF-05: the platform bank account used for this LP deposit / withdrawal.
+    platform_account = models.ForeignKey(
+        "control.PlatformBankAccount", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="lp_transactions",
+    )
     notes = models.CharField(max_length=500, blank=True, null=True)
     # Withdrawals: the amount left current_balance when requested (apps/lp/payouts.py), so a
     # failed one is given back. False on withdrawals from before that rule.

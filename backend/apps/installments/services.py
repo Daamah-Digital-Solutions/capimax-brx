@@ -180,7 +180,7 @@ def build_installment_plan(
         fee_rate=Decimal(fee_rate or 0),
     )
 
-    InstallmentPayment.objects.bulk_create(
+    rows = InstallmentPayment.objects.bulk_create(
         [
             InstallmentPayment(
                 plan=plan,
@@ -193,6 +193,9 @@ def build_installment_plan(
             for row in sched["rows"]
         ]
     )
+    from apps.control.hooks import bulk_created
+
+    bulk_created(InstallmentPayment, rows)  # audit trail for the schedule rows
     return plan
 
 

@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { PWAInstallPrompt } from "@/components/pwa/PWAInstallPrompt";
 import { ChatWidget } from "@/components/chat/ChatWidget";
 import Index from "./pages/Index";
@@ -79,6 +79,19 @@ import InstitutionalPackages from "./pages/InstitutionalPackages";
 import DeveloperHub from "./pages/DeveloperHub";
 import InvestorRelations from "./pages/InvestorRelations";
 import ReferralCapture from "./pages/ReferralCapture";
+import { controlRoutes } from "./control/routes";
+
+/** The public site's floating widgets stay out of the staff Control Center. */
+function SiteWidgets() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith("/control")) return null;
+  return (
+    <>
+      <PWAInstallPrompt />
+      <ChatWidget />
+    </>
+  );
+}
 
 const queryClient = new QueryClient();
 
@@ -88,8 +101,7 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
-        <PWAInstallPrompt />
-        <ChatWidget />
+        <SiteWidgets />
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/marketplace" element={<Marketplace />} />
@@ -180,6 +192,8 @@ const App = () => (
           <Route path="/institutional" element={<InstitutionalPackages />} />
           <Route path="/developers" element={<DeveloperHub />} />
           <Route path="/investor-relations" element={<InvestorRelations />} />
+          {/* Staff Control Center (/control/*) */}
+          {controlRoutes}
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>

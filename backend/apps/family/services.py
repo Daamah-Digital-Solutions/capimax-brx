@@ -253,14 +253,18 @@ def withdraw_family_accrual(owner, member: FamilyAccount, amount=None, *, method
 
         # Release the accrued cash back into the owner's spendable balance, then withdraw it
         # through the canonical path (debits the balance + creates the pending Withdrawal).
-        credit_user_balance(
+        released = credit_user_balance(
             owner, amount, source=FAMILY_RELEASE_SOURCE,
             memo=f"Family accrual release · {member.member_name}",
         )
+        release_entry = released._last_entry
         wd = request_withdrawal(
             owner, amount, method=method,
             notes=notes or f"Family accrual withdrawal · {member.member_name}",
         )
+        from apps.control.ledger import attach
+
+        attach(release_entry, wd)  # DF-03: the release credit points at the withdrawal it funds
 
         # Append-only WITHDRAWAL entry (the draw-down record) + refresh the real field.
         FamilyAccrual.objects.create(

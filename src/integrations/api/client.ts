@@ -176,6 +176,28 @@ export interface AuthResult {
 }
 
 /** The machine-readable `code` of an API error (DRF may wrap it in a list). */
+/**
+ * Authenticated fetch for the Control Center (/api/control/…): attaches the access token, refreshes
+ * it once on a 401 and retries. Returns the raw Response so callers can read JSON, a file (blob) or
+ * send multipart forms. Errors are raised as ApiError with the server's message.
+ */
+export async function authedFetch(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+  const headers = new Headers(init.headers || {});
+  if (tokenStore.access) headers.set("Authorization", `Bearer ${tokenStore.access}`);
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  if (res.status === 401 && retry && tokenStore.refresh) {
+    if (await tryRefresh()) return authedFetch(path, init, false);
+  }
+  if (!res.ok) {
+    const data = await parse(res);
+    throw buildError(messageFromBody(data, `Request failed (${res.status})`), res.status, data);
+  }
+  return res;
+}
+
+/** Parse a successful Response body (JSON, text or empty). */
+export const parseResponse = parse;
+
 export function apiErrorCode(err: unknown): string | undefined {
   const data = (err as ApiError | undefined)?.data as { code?: unknown } | undefined;
   const code = Array.isArray(data?.code) ? data?.code[0] : data?.code;

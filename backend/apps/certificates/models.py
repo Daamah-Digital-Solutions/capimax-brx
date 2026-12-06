@@ -75,6 +75,13 @@ class Certificate(models.Model):
 
     revoked_at = models.DateTimeField(null=True, blank=True)
     revocation_reason = models.CharField(max_length=300, blank=True)
+    # DF-11: the property and the unit-transfer transaction, linked directly.
+    property = models.ForeignKey(
+        "properties.Property", on_delete=models.SET_NULL, null=True, blank=True, related_name="certificates",
+    )
+    transfer = models.ForeignKey(
+        "transfers.UnitTransfer", on_delete=models.SET_NULL, null=True, blank=True, related_name="certificates",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

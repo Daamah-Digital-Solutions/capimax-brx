@@ -97,6 +97,25 @@ class DistributionAdmin(admin.ModelAdmin):
             form = DeclareDistributionForm(request.POST)
             if form.is_valid():
                 data = form.cleaned_data
+                from apps.control.approvals import ApprovalError, maker_checker_enabled, request_approval
+                from apps.control.models import ApprovalRequest
+
+                if maker_checker_enabled():
+                    try:
+                        request_approval(ApprovalRequest.Kind.DISTRIBUTION, maker=request.user, payload={
+                            "property_slug": data["property_slug"],
+                            "pool_amount_usd": str(data["pool_amount_usd"]),
+                            "dist_type": data["dist_type"], "period_label": data["period_label"],
+                            "pay_date": data["pay_date"].isoformat() if data.get("pay_date") else "",
+                        }, reason=f"Distribution {data['period_label'] or ''} filed from the admin panel")
+                    except ApprovalError as exc:
+                        self.message_user(request, f"Not filed: {exc}", messages.WARNING)
+                        return redirect(request.get_full_path())
+                    self.message_user(
+                        request, "Sent for approval — a second staff member reviews the exact split and "
+                                 "approves it in the Control Center before any balance is credited.",
+                        messages.SUCCESS)
+                    return redirect(changelist_url)
                 try:
                     dist = declare_distribution(
                         data["property_slug"],

@@ -405,11 +405,22 @@ def _move_units(t: UnitTransfer, recipient) -> str:
     _recompute_position(rpos, t.property_slug)
     rpos.save()
 
-    record_acquisition_cost(
+    acquired = record_acquisition_cost(
         user=recipient, property_slug=t.property_slug, property_name=t.property_name,
         token_symbol=t.token_symbol, token_amount=t.units, amount_paid=t.amount,
         wallet=recipient_wallet, source=COST_SOURCE[t.kind],
     )
+    if acquired is not None:
+        # Control Center DF-11: the recipient's certificate points at the transfer that made it.
+        from apps.certificates.models import Certificate
+
+        cert_ids = list(Certificate.objects.filter(investment=acquired, transfer__isnull=True)
+                        .values_list("pk", flat=True))
+        Certificate.objects.filter(pk__in=cert_ids).update(transfer=t)
+        from apps.control.audit import log_update
+
+        for cid in cert_ids:
+            log_update(Certificate, cid, {"transfer_id": (None, str(t.pk))}, note=f"issued for transfer {t.reference}")
     for w in (sender_wallet, recipient_wallet):
         WalletTransaction.objects.create(
             wallet=w, tx_hash=tx_hash, tx_type="transfer", amount=t.amount,
@@ -485,9 +496,17 @@ def _after_delivery(t: UnitTransfer, recipient) -> None:
     if t.family_account_id:
         from apps.family.models import FamilyAccount, FamilyTransaction
 
+        from apps.control.audit import log_update
+
+        before = FamilyAccount.objects.filter(pk=t.family_account_id).values_list("total_transferred", flat=True).first()
         FamilyAccount.objects.filter(pk=t.family_account_id).update(
             total_transferred=F("total_transferred") + t.amount)
-        FamilyTransaction.objects.filter(reference_number=t.reference).update(status="completed")
+        if before is not None:
+            log_update(FamilyAccount, t.family_account_id, {"total_transferred": (before, before + t.amount)},
+                       note=f"transfer {t.reference} delivered")
+        for ftx in FamilyTransaction.objects.filter(reference_number=t.reference).exclude(status="completed"):
+            ftx.status = "completed"
+            ftx.save(update_fields=["status"])
 
 
 def deliver_safely(transfer_id) -> str:
@@ -511,7 +530,9 @@ def _close(t: UnitTransfer, status: str, reason: str) -> None:
         if t.family_account_id:
             from apps.family.models import FamilyTransaction
 
-            FamilyTransaction.objects.filter(reference_number=t.reference).update(status="failed")
+            for ftx in FamilyTransaction.objects.filter(reference_number=t.reference).exclude(status="failed"):
+                ftx.status = "failed"
+                ftx.save(update_fields=["status"])
         if t.kind != UnitTransfer.Kind.ESTATE:
             notify(t.sender, NotificationType.TRANSFER_RETURNED,
                    params={"what": describe(t), "kind": KIND_LABEL[t.kind],
@@ -630,6 +651,9 @@ def set_beneficiaries(holder, rows: list[dict]) -> list[Beneficiary]:
             raise ValidationError({"beneficiaries": "An inheritance claim is under review."})
         Beneficiary.objects.filter(holder=holder).delete()
         Beneficiary.objects.bulk_create(clean)
+        from apps.control.hooks import bulk_created
+
+        bulk_created(Beneficiary, clean)
         cert = EstateCertificate.objects.filter(holder=holder).first()
         if clean and cert is None:
             EstateCertificate.objects.create(holder=holder, number=_new_certificate_number())

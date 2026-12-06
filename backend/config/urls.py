@@ -23,6 +23,8 @@ urlpatterns = [
     # Auth foundation: register / login / refresh / logout / session / me + OAuth.
     # SPEC §5.2.
     path("api/auth/", include("apps.core.urls")),
+    # Control Center (staff only, role-based — apps/control).
+    path("api/control/", include("apps.control.urls")),
     # Browser error reports → logs + alert email (apps/core/monitoring.py).
     path("api/monitoring/client-errors/", ClientErrorView.as_view(), name="client-errors"),
     # Property read API (Phase 2): list / detail / featured / funded / stats. SPEC §2.12.

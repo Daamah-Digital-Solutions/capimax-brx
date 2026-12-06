@@ -108,6 +108,10 @@ def handle_now_ipn(payment_id: str, order_id: str, state: str, payload: dict) ->
     received = received_usd(payload)
     if received is not None and received != payment.received_amount:
         Payment.objects.filter(pk=payment.pk).update(received_amount=received)
+        from apps.control.audit import log_update
+
+        log_update(Payment, payment.pk, {"received_amount": (payment.received_amount, received)},
+                   note="amount received reported by the crypto gateway")
 
     if state == "refunded":  # NOW sent the money back to the customer
         _fail_payment(payment, reason="NOW status: refunded")

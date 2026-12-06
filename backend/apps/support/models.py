@@ -63,6 +63,15 @@ class SupportTicket(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # DF-12: owner, handling time, close date, linked transaction.
+    assignee = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_tickets",
+    )
+    first_response_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    linked_type = models.CharField(max_length=80, blank=True, default="")
+    linked_id = models.CharField(max_length=64, blank=True, default="")
+    linked_ref = models.CharField(max_length=40, blank=True, default="")
 
     class Meta:
         db_table = "support_tickets"

@@ -152,13 +152,18 @@ class StripeWebhookView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        from apps.control import gateway
+
         event = stripe_service.verify_and_parse_webhook(raw, signature)
         if event is None:
             log.warning("Rejected Stripe webhook with bad/absent signature.")
+            gateway.record_unverified("stripe", raw)
             return Response(
                 {"detail": "Invalid signature."}, status=status.HTTP_400_BAD_REQUEST
             )
 
+        # Control Center DF-06: every verified notification is stored before it is acted on.
+        logged = gateway.record_stripe(event)
         event_type = event.get("type", "")
         obj = (event.get("data") or {}).get("object") or {}
         intent_id = obj.get("id") or ""
@@ -166,13 +171,19 @@ class StripeWebhookView(APIView):
         if event_type == "payment_intent.succeeded" and intent_id:
             try:
                 process_successful_payment(intent_id)
-            except Exception:  # noqa: BLE001 - ack so Stripe stops retrying; logged
+            except Exception as exc:  # noqa: BLE001 - ack so Stripe stops retrying; logged
                 log.exception("Error processing succeeded intent %s", intent_id)
+                gateway.mark(logged, handled=False, error=f"{type(exc).__name__}: {exc}")
                 return Response({"ok": True, "handled": False})
         elif event_type == "payment_intent.payment_failed" and intent_id:
             reason = (obj.get("last_payment_error") or {}).get("message", "")
             mark_payment_failed(intent_id, reason=reason)
 
+        if event_type in gateway.STRIPE_REVERSALS:
+            # Not processed automatically — left open so it shows up for manual review.
+            gateway.mark(logged, handled=False, error="refund / dispute — needs manual review")
+        else:
+            gateway.mark(logged, handled=True)
         return Response({"ok": True})
 
 
@@ -744,17 +755,23 @@ class NowPaymentsIpnView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        from apps.control import gateway
+
         payload = nowpayments_service.verify_ipn(raw, signature)
         if payload is None:
             log.warning("Rejected NOW Payments IPN with bad/absent signature.")
+            gateway.record_unverified("nowpayments", raw)
             return Response(
                 {"detail": "Invalid signature."}, status=status.HTTP_400_BAD_REQUEST
             )
 
         info = nowpayments_service.parse_ipn(payload)
+        # Control Center DF-06: every verified notification is stored before it is acted on.
+        logged = gateway.record_now(payload, info)
         pid = info["payment_id"]
         state = info["payment_status"]
         if not pid:
+            gateway.mark(logged, handled=False, error="no payment id")
             return Response({"ok": True, "handled": False})
 
         order_id = info.get("order_id", "")
@@ -765,9 +782,11 @@ class NowPaymentsIpnView(APIView):
             from .crypto_amounts import handle_now_ipn
 
             handle_now_ipn(pid, order_id, state, payload)
-        except Exception:  # noqa: BLE001 - ack so NOW stops retrying; logged (→ alert)
+        except Exception as exc:  # noqa: BLE001 - ack so NOW stops retrying; logged (→ alert)
             log.exception("Error processing NOW payment %s", pid)
+            gateway.mark(logged, handled=False, error=f"{type(exc).__name__}: {exc}")
             return Response({"ok": True, "handled": False})
+        gateway.mark(logged, handled=True)
         return Response({"ok": True})
 
 

@@ -143,6 +143,47 @@ def wrap(text, font: str, size: float, max_w: float, max_lines: int | None = Non
     return lines or [""]
 
 
+def balance_widths(heads: list[str], ws: list[float], pad: float, size: float = 5.6) -> list[float]:
+    """Column widths where every header word fits: a column too narrow for its longest header word
+    borrows width from columns with room to spare (each gives at most a third of its width).
+    The total width never changes."""
+    font = "Helvetica-Bold"
+    def units(h):  # a short token ("%", "(USD)" is not short) stays with the word before it
+        out = []
+        for t in h.split():
+            if out and len(t) <= 2:
+                out[-1] += " " + t
+            else:
+                out.append(t)
+        return out
+
+    need = [max((width(t, font, size) for t in units(h)), default=0) + 2 * pad for h in heads]
+    short = sum(max(0.0, n - w) for n, w in zip(need, ws))
+    if short <= 0:
+        return ws
+    spare = [max(0.0, min(w - n, w / 3)) for n, w in zip(need, ws)]
+    total_spare = sum(spare)
+    if total_spare <= 0:
+        return ws
+    take = min(short, total_spare)
+    return [w + (n - w) * take / short if n > w else w - s * take / total_spare
+            for n, w, s in zip(need, ws, spare)]
+
+
+def head_lines(text, max_w: float, size: float = 6.2) -> tuple[list[str], float]:
+    """A table header too long for one line, laid out so it never runs into the next column: two
+    lines at a size down to 5.2pt, else three lines down to 4.8pt; only then is the end cut."""
+    font = "Helvetica-Bold"
+    for n, smallest in ((2, 5.2), (3, 4.8)):
+        s = size
+        while s >= smallest:
+            lines = wrap(text, font, s, max_w)
+            if len(lines) <= n and all(width(ln, font, s) <= max_w for ln in lines):
+                return lines, s
+            s = round(s - 0.2, 1)
+    return [clip(ln, font, 4.8, max_w) for ln in wrap(text, font, 4.8, max_w, max_lines=3)], 4.8
+
+
 def mx(x: float) -> float:
     """An x position in the document's direction (mirrored in Arabic)."""
     return W - x if is_rtl() else x
@@ -320,6 +361,7 @@ class Col:
     wrap: bool = False  # up to 2 lines instead of an ellipsis
     tone: str = ""  # "signed": negatives red, positives green; "status": coloured status
     fmt: str = ""  # "money" | "signed" | "date" | "pct" | "int" — how a raw value is shown
+    raw: bool = False  # shown as stored, never translated (names, e-mails, references)
 
 
 _RIGHT_KEYS = re.compile(r"amount|total|balance|gross|net|fee|value|commission|investment|price|"
@@ -558,7 +600,7 @@ class Doc:
             yy = top - 18 - row * 34
             draw(c, x, yy, str(tr(label)).upper(), "Helvetica", 6.6, MUTED)
             text = tr_value(value)
-            size = fit_size(text, "Helvetica-Bold", 10.5, cw - 22, 8)
+            size = fit_size(text, "Helvetica-Bold", 10.5, cw - 22, 7)
             draw(c, x, yy - 14, clip(text, "Helvetica-Bold", size, cw - 22),
                  "Helvetica-Bold", size, GREEN_D if strong else INK)
         self.y = top - ph - 18
@@ -605,25 +647,38 @@ class Doc:
         cols = [as_col(x) for x in columns]
         c = self.c
         total_w = sum(col.weight for col in cols) or 1
+        pad = 5
+        heads = [tr(col.header).upper() for col in cols]
+        ws = balance_widths(heads, [CONTENT_W * col.weight / total_w for col in cols], pad)
         xs, x = [], LEFT
-        for col in cols:
-            w = CONTENT_W * col.weight / total_w
+        for w in ws:
             xs.append((x, w))
             x += w
-        pad = 5
+
+        # A header too long for its column even at the smallest size goes on two (or three) lines
+        # — the whole header band grows — instead of being cut off with an ellipsis.
+        layouts = [None if width(h, "Helvetica-Bold", 5.4) <= cw - 2 * pad else head_lines(h, cw - 2 * pad)
+                   for h, (_x, cw) in zip(heads, xs)]
+        n_head = max([len(lay[0]) for lay in layouts if lay] or [1])
+        extra = 8 * (n_head - 1) + 1 if n_head > 1 else 0
 
         def header():
             c.setFillColor(INK)
-            c.roundRect(LEFT, self.y - 6, CONTENT_W, 19, 3, stroke=0, fill=1)
-            for col, (cx0, cw) in zip(cols, xs):
+            c.roundRect(LEFT, self.y - 6 - extra, CONTENT_W, 19 + extra, 3, stroke=0, fill=1)
+            for col, head, lay, (cx0, cw) in zip(cols, heads, layouts, xs):
                 tx = cx0 + cw - pad if col.align == "right" else (cx0 + cw / 2 if col.align == "center" else cx0 + pad)
-                head = tr(col.header).upper()
+                if lay:
+                    lines, hs = lay
+                    top = self.y + 1 - 4 * (n_head - len(lines))
+                    for i, ln in enumerate(lines):
+                        draw(c, tx, top - i * 8, ln, "Helvetica-Bold", hs, WHITE, col.align)
+                    continue
                 size = fit_size(head, "Helvetica-Bold", 6.8, cw - 2 * pad, 5.4)
-                draw(c, tx, self.y, clip(head, "Helvetica-Bold", size, cw - 2 * pad),
+                draw(c, tx, self.y - extra / 2, clip(head, "Helvetica-Bold", size, cw - 2 * pad),
                      "Helvetica-Bold", size, WHITE, col.align)
-            self.y -= 21
+            self.y -= 21 + extra
 
-        self.ensure(19 + 40)
+        self.ensure(19 + 40 + extra)
         header()
         self._table_header_again = header
         if not rows:
@@ -633,10 +688,13 @@ class Doc:
             cells = []
             n_lines = 1
             for col, (cx0, cw) in zip(cols, xs):
-                val = tr_value(show(row.get(col.key, ""), col.fmt))
+                val = show(row.get(col.key, ""), col.fmt)
+                if not col.raw:
+                    val = tr_value(val)
                 size = 8.2
                 if col.wrap:
-                    lines = wrap(val, "Helvetica", size, cw - 2 * pad, max_lines=2)
+                    lines = [clip(ln, "Helvetica", size, cw - 2 * pad)
+                             for ln in wrap(val, "Helvetica", size, cw - 2 * pad, max_lines=2)]
                 else:
                     size = fit_size(val, "Helvetica", size, cw - 2 * pad, 6.6)
                     lines = [clip(val, "Helvetica", size, cw - 2 * pad)]
@@ -665,7 +723,7 @@ class Doc:
                     ly -= 10.5
             self.y -= rh
         self._table_header_again = None
-        if totals:
+        if totals and rows:  # no "Total" line under an empty table
             self.ensure(24)
             c.setStrokeColor(GOLD)
             c.setLineWidth(0.9)
@@ -675,7 +733,7 @@ class Doc:
                 if val in (None, ""):
                     continue
                 numeric = col.fmt in ("money", "signed", "int")
-                val = show(val, col.fmt) if numeric else str(tr_value(val))
+                val = show(val, col.fmt) if numeric or col.raw else str(tr_value(val))
                 tx = cx0 + cw - pad if col.align == "right" else cx0 + pad
                 # A label ("Total") may run over its narrow column; the next ones are figures.
                 draw(c, tx, self.y - 6, clip(val, "Helvetica-Bold", 8.6, cw - 2 * pad) if numeric else val,

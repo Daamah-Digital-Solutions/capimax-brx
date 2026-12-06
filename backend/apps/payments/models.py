@@ -105,6 +105,14 @@ class Payment(models.Model):
     pay_amount = models.DecimalField(
         max_digits=36, decimal_places=18, null=True, blank=True
     )
+    # DF-07: reporting-currency conversion kept with the transaction — USD value, the rate
+    # used and the date of that rate (crypto: pay_currency → USD; fiat: currency → USD).
+    amount_usd = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    fx_rate = models.DecimalField(max_digits=24, decimal_places=10, null=True, blank=True)
+    fx_date = models.DateField(null=True, blank=True)
+    # When the payment first reached "succeeded" — set once, never moved (reporting dates
+    # revenue / client money by it, so later edits can't shift a closed period).
+    succeeded_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

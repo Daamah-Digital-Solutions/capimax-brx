@@ -38,3 +38,6 @@ pillow>=11.0
 arabic-reshaper>=3.0
 python-bidi>=0.4
 stripe==15.2.1
+
+# Control Center — Excel exports (apps/control). Pure Python.
+openpyxl>=3.1

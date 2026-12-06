@@ -195,6 +195,10 @@ class WithdrawalAdmin(admin.ModelAdmin):
     def action_pay_stripe(self, request, queryset):
         from django.contrib import messages
 
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return self._file(request, queryset, "withdrawal_pay_stripe", "Send through Stripe")
         from .auto_payouts import execute
 
         results = {}
@@ -229,8 +233,23 @@ class WithdrawalAdmin(admin.ModelAdmin):
 
         self._run(request, queryset, mark_processing, "{n} withdrawal(s) marked processing.")
 
+    def _file(self, request, queryset, action, reason, **extra):
+        """Maker-checker (MC-01): file approval requests instead of settling directly."""
+        from apps.control.approvals import file_from_admin
+        from apps.control.models import ApprovalRequest
+
+        items = [({"action": action, "target_id": str(wd.pk),
+                   **{k: (v(wd) if callable(v) else v) for k, v in extra.items()}},
+                  f"{reason} (filed from the admin panel for {wd.reference})") for wd in queryset]
+        file_from_admin(request, self, ApprovalRequest.Kind.MANUAL_SETTLEMENT, items)
+
     @admin.action(description="Mark as PAID (completed)")
     def action_paid(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return self._file(request, queryset, "withdrawal_paid", "Paid outside the platform",
+                              payout_reference=lambda wd: wd.payout_reference)
         from .payouts import complete_withdrawal
 
         self._run(
@@ -240,6 +259,11 @@ class WithdrawalAdmin(admin.ModelAdmin):
 
     @admin.action(description="Mark as FAILED and return the amount to the wallet")
     def action_failed(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return self._file(request, queryset, "withdrawal_failed", "Payout failed",
+                              failure_reason=lambda wd: wd.failure_reason)
         from .payouts import fail_withdrawal
 
         self._run(
@@ -265,8 +289,21 @@ class DepositAdmin(admin.ModelAdmin):
     )
     actions = ("approve_bank_deposits", "reject_bank_deposits")
 
+    def _file(self, request, queryset, action, reason):
+        from apps.control.approvals import file_from_admin
+        from apps.control.models import ApprovalRequest
+
+        items = [({"action": action, "target_id": str(d.pk)},
+                  f"{reason} (filed from the admin panel for {d.reference or d.pk})")
+                 for d in queryset.filter(payment_method="bank", credited=False, status="pending")]
+        file_from_admin(request, self, ApprovalRequest.Kind.MANUAL_SETTLEMENT, items)
+
     @admin.action(description="Approve selected BANK deposits (verify proof → credit balance)")
     def approve_bank_deposits(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return self._file(request, queryset, "deposit_approve", "Bank transfer proof verified")
         from apps.payments.services import approve_bank_deposit
 
         credited = 0
@@ -284,6 +321,10 @@ class DepositAdmin(admin.ModelAdmin):
 
     @admin.action(description="Reject selected PENDING bank deposits (bad/missing proof)")
     def reject_bank_deposits(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return self._file(request, queryset, "deposit_reject", "Bank transfer proof missing or invalid")
         from apps.payments.services import reject_bank_deposit
 
         rejected = 0

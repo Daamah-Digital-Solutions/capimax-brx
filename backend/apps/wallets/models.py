@@ -205,6 +205,10 @@ class UserBalance(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="balance"
     )
     current_balance = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    # DF-03: money held for withdrawals requested but not yet paid out. A withdrawal request
+    # debits current_balance immediately, so this is NOT part of current_balance: the client's
+    # money on the platform = current_balance (available) + reserved (on its way out).
+    reserved = models.DecimalField(max_digits=18, decimal_places=2, default=0)
     currency = models.CharField(max_length=8, default="USD")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -237,6 +241,16 @@ class BalanceTransaction(models.Model):
     source = models.CharField(max_length=40)
     reference = models.CharField(max_length=64, blank=True, default="")
     memo = models.CharField(max_length=255, blank=True, default="")
+    # --- DF-03 unified ledger: the record that created this entry, status, currency,
+    # running balance. source_type = model label ("investments.investment"), source_id = pk.
+    source_type = models.CharField(max_length=80, blank=True, default="", db_index=True)
+    source_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    status = models.CharField(
+        max_length=10, default="posted",
+        choices=[("pending", "Pending"), ("posted", "Posted"), ("reversed", "Reversed")],
+    )
+    currency = models.CharField(max_length=8, default="USD")
+    balance_after = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -299,6 +313,11 @@ class Withdrawal(models.Model):
     # Set by the operator when closing it (apps/wallets/payouts.py): the bank / chain
     # reference of the payout, or why it failed (a failed withdrawal is refunded).
     payout_reference = models.CharField(max_length=120, blank=True, default="")
+    # DF-05: the platform bank account the payout left from.
+    platform_account = models.ForeignKey(
+        "control.PlatformBankAccount", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="withdrawals",
+    )
     # Automatic payouts (apps/wallets/auto_payouts.py): "stripe" = paid to the investor's
     # Stripe Connect account; "manual" = paid by an operator. Instant = to their debit card,
     # for fee_amount (deducted from what is sent).
@@ -367,6 +386,11 @@ class Deposit(models.Model):
     # Idempotency guard: flipped true the first (and only) time the balance is credited.
     credited = models.BooleanField(default=False)
     credited_at = models.DateTimeField(null=True, blank=True)
+    # DF-05: the platform bank account the money arrived in (bank transfers).
+    platform_account = models.ForeignKey(
+        "control.PlatformBankAccount", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="deposits",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

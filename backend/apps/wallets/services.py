@@ -106,7 +106,7 @@ def load_custodial_signer(wallet: UserWallet):
     return signer
 
 
-def credit_user_balance(user, amount, *, source: str, reference: str = "", memo: str = ""):
+def credit_user_balance(user, amount, *, source: str, reference: str = "", memo: str = "", link=None):
     """
     Credit `amount` USD to a user's internal balance and append a ledger entry, under
     a row lock (race-safe). Phase 6 Wave 2 — a seller's net proceeds land here when
@@ -119,13 +119,19 @@ def credit_user_balance(user, amount, *, source: str, reference: str = "", memo:
     balance, _created = UserBalance.objects.select_for_update().get_or_create(user=user)
     balance.current_balance = (balance.current_balance or Decimal("0")) + Decimal(amount)
     balance.save(update_fields=["current_balance", "updated_at"])
-    BalanceTransaction.objects.create(
+    # Control Center DF-03: link the entry to the record that caused it + running balance.
+    from apps.control.ledger import link_fields
+
+    balance._last_entry = BalanceTransaction.objects.create(
         balance=balance,
         entry_type=BalanceTransaction.EntryType.CREDIT,
         amount=Decimal(amount),
         source=source,
         reference=reference,
         memo=memo,
+        currency=balance.currency or "USD",
+        balance_after=balance.current_balance,
+        **link_fields(source, reference, link),
     )
     return balance
 
@@ -204,7 +210,7 @@ def request_withdrawal(
     from apps.notifications.services import NotificationType, notify
 
     with transaction.atomic():
-        debit_user_balance(
+        debited = debit_user_balance(
             user, amount, source="withdrawal", memo="Withdrawal request"
         )
         wd = Withdrawal.objects.create(
@@ -219,6 +225,9 @@ def request_withdrawal(
             reference="WD-" + _uuid.uuid4().hex[:10].upper(),
             status=Withdrawal.Status.PENDING,
         )
+        from apps.control.ledger import attach
+
+        attach(debited._last_entry, wd)  # DF-03: the debit points at its withdrawal
         notify(
             user, NotificationType.WITHDRAWAL_REQUESTED,
             params={"amount": str(amount), "reference": wd.reference},
@@ -233,7 +242,7 @@ def request_withdrawal(
         return wd
 
 
-def debit_user_balance(user, amount, *, source: str, reference: str = "", memo: str = ""):
+def debit_user_balance(user, amount, *, source: str, reference: str = "", memo: str = "", link=None):
     """
     Debit `amount` USD from a user's internal balance (under a row lock) and append a
     ledger entry. Raises InsufficientBalance if the balance is too low — the caller's
@@ -248,12 +257,17 @@ def debit_user_balance(user, amount, *, source: str, reference: str = "", memo: 
         raise InsufficientBalance()
     balance.current_balance = balance.current_balance - amount
     balance.save(update_fields=["current_balance", "updated_at"])
-    BalanceTransaction.objects.create(
+    from apps.control.ledger import link_fields
+
+    balance._last_entry = BalanceTransaction.objects.create(
         balance=balance,
         entry_type=BalanceTransaction.EntryType.DEBIT,
         amount=amount,
         source=source,
         reference=reference,
         memo=memo,
+        currency=balance.currency or "USD",
+        balance_after=balance.current_balance,
+        **link_fields(source, reference, link),
     )
     return balance

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.contrib.admin.sites import AdminSite
 from django.contrib.messages.storage.fallback import FallbackStorage
-from django.test import RequestFactory, TestCase
+from django.test import override_settings, RequestFactory, TestCase
 from rest_framework.test import APITestCase
 
 from apps.core.models import User
@@ -71,6 +71,27 @@ class InvestorWithdrawalTests(TestCase):
         request.session = {}
         request._messages = FallbackStorage(request)
         self.assertIn("status", ma.get_readonly_fields(request, self.wd))
+        # Maker-checker (Control Center MC-01): the admin action only FILES the request…
+        ma.action_failed(request, Withdrawal.objects.filter(pk=self.wd.pk))
+        self.assertEqual(_balance(self.user), Decimal("300"))
+        from apps.control.approvals import approve
+        from apps.control.models import ApprovalRequest
+
+        req = ApprovalRequest.objects.get(kind="manual_settlement", target_id=str(self.wd.pk))
+        self.assertEqual((req.status, req.payload["action"]), ("pending", "withdrawal_failed"))
+        # …and a second staff member approves it, which refunds the wallet.
+        checker = User.objects.create_superuser(email="ops2@ex.com", password="pw-12345-strong")
+        self.assertEqual(approve(req.pk, checker=checker).status, "approved")
+        self.assertEqual(_balance(self.user), Decimal("500"))
+
+    @override_settings(CONTROL_MAKER_CHECKER=False)
+    def test_admin_action_direct_when_maker_checker_is_off(self):
+        admin_user = User.objects.create_superuser(email="ops@ex.com", password="pw-12345-strong")
+        ma = WithdrawalAdmin(Withdrawal, AdminSite())
+        request = RequestFactory().post("/")
+        request.user = admin_user
+        request.session = {}
+        request._messages = FallbackStorage(request)
         ma.action_failed(request, Withdrawal.objects.filter(pk=self.wd.pk))
         self.assertEqual(_balance(self.user), Decimal("500"))
 

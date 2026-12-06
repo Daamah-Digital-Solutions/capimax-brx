@@ -270,6 +270,14 @@ EVENT_EMAIL_COPY: dict[str, dict] = {
         "cta_path": "{admin_url}",
         "outro": "You get this because you are an administrator of Capimax BRX.",
     },
+    "control_report_ready": {
+        "subject": "Report ready: {report}",
+        "heading": "Your scheduled report is ready",
+        "intro": "{report} for {period} is ready in the Control Center downloads.",
+        "cta_label": "Open downloads",
+        "cta_path": "/control/downloads",
+        "outro": "You get this because you are a recipient of this scheduled report.",
+    },
     "lp_exit_closed": {
         "subject": "Your liquidity exit request for {property} was closed",
         "heading": "Exit request closed",

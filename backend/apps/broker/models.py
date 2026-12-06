@@ -219,6 +219,24 @@ class BrokerCommission(models.Model):
         default=False,
         help_text="True for backfilled rows reconstructed from a pre-existing BalanceTransaction.",
     )
+    # --- DF-08 commission lifecycle: accrued → approved → paid. The money is still credited
+    # at accrual (unchanged broker experience); approval is a staff control and "paid" is the
+    # broker payout that settled it (FIFO against the broker's completed withdrawals, or set
+    # by finance with the payout reference).
+    status = models.CharField(
+        max_length=10, default="accrued", db_index=True,
+        choices=[("accrued", "Accrued"), ("approved", "Approved"), ("paid", "Paid")],
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    payout_reference = models.CharField(max_length=120, blank=True, default="")
+    paid_via_withdrawal = models.ForeignKey(
+        "wallets.Withdrawal", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
