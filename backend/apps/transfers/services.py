@@ -357,11 +357,11 @@ def _move_plan_units(t: UnitTransfer, recipient) -> str:
 
     entry, _at = holder_entry(plan, inv)
     split_plan(plan, t.units, recipient, inv=inv, acquired_price=entry, cost_source=COST_SOURCE[t.kind])
-    for w in (sender_wallet, recipient_wallet):
-        WalletTransaction.objects.create(
-            wallet=w, tx_hash=tx_hash, tx_type="transfer", amount=t.amount,
-            token_symbol=t.token_symbol, status="confirmed", block_number=block, chain_id=chain_id,
-        )
+    from apps.wallets.chain_log import log_transfer
+
+    log_transfer(sender_wallet, recipient_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                 amount=t.amount, symbol=t.token_symbol, units=int(t.units),
+                 property_slug=t.property_slug, source=t)
     return tx_hash
 
 
@@ -421,11 +421,11 @@ def _move_units(t: UnitTransfer, recipient) -> str:
 
         for cid in cert_ids:
             log_update(Certificate, cid, {"transfer_id": (None, str(t.pk))}, note=f"issued for transfer {t.reference}")
-    for w in (sender_wallet, recipient_wallet):
-        WalletTransaction.objects.create(
-            wallet=w, tx_hash=tx_hash, tx_type="transfer", amount=t.amount,
-            token_symbol=t.token_symbol, status="confirmed", block_number=block, chain_id=chain_id,
-        )
+    from apps.wallets.chain_log import log_transfer
+
+    log_transfer(sender_wallet, recipient_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                 amount=t.amount, symbol=t.token_symbol, units=int(t.units),
+                 property_slug=t.property_slug, source=t)
     return tx_hash
 
 

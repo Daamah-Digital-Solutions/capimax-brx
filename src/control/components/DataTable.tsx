@@ -14,10 +14,10 @@ import {
   Info,
   Loader2,
   Search,
+  SearchX,
   X,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
@@ -27,10 +27,11 @@ import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
 import { recordPath } from "../drill";
-import { AR_RECORDS, chartText, countLabel, fmtBucket, humanize, fmtCountry, fmtNumber, fmtUnit, rangeArrow } from "../format";
+import { AR_RECORDS, chartText, countLabel, fmtBucket, humanize, fmtCountry, fmtMoneyIn, fmtNumber, fmtUnit, rangeArrow } from "../format";
 import type { ColumnMeta, DatasetMeta, FilterMeta, GroupResult, QueryParams, QueryResult, Row } from "../types";
 import { CellValue, isNumericType } from "./Cell";
 import { ExportDialog } from "./ExportDialog";
+import { Btn } from "./Page";
 
 export function useDatasetMeta(key: string) {
   return useQuery({
@@ -59,7 +60,7 @@ interface Props {
 const DRILL_KEYS = ["pin", "ids", "where", "dq"] as const;
 
 export function DataTable({ dataset, initial, locked, title, compact, rowActions, onRowClick, hideExport, pageSize }: Props) {
-  const { L, lang, pick, can } = useControl();
+  const { L, lang, pick, can, valueLabel } = useControl();
   const navigate = useNavigate();
   const metaQ = useDatasetMeta(dataset);
   const meta = metaQ.data;
@@ -170,37 +171,37 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
 
   if (metaQ.isError) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+      <div className="rounded-2xl border border-cc-red-600/20 bg-cc-red-100/60 p-4 text-sm text-cc-red-600">
         {L("This list is not available for your role.", "هذه القائمة غير متاحة لصلاحيتك.")}
       </div>
     );
   }
 
   return (
-    <div className={cn("rounded-2xl border border-slate-200 bg-white shadow-sm", compact && "shadow-none")}>
+    <div className={cn("cc-card overflow-hidden", compact && "shadow-none")}>
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-cc-mist-200/70 px-4 py-3">
         {title !== undefined && (
           <div className="me-2 min-w-0">
-            <div className="truncate text-sm font-semibold text-slate-800">{title || (meta ? pick(meta) : "")}</div>
-            <div className="text-[11px] text-slate-500">
+            <div className="truncate text-[14px] font-bold text-cc-ink-900">{title || (meta ? pick(meta) : "")}</div>
+            <div className="text-[11.5px] font-medium text-cc-mist-500">
               {dataQ.isFetching && !res ? "…" : countLabel(total, ["record", "records"], AR_RECORDS)}
             </div>
           </div>
         )}
         {meta?.searchable && (
-          <div className="relative w-full sm:w-56">
-            <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-slate-400" />
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute start-3 top-2.5 h-4 w-4 text-cc-mist-400" />
             <Input
               value={qLive}
               onChange={(e) => setQLive(e.target.value)}
               placeholder={L("Search this list…", "ابحث في القائمة…")}
-              className="h-9 ps-8 text-sm"
+              className="h-9 rounded-xl border-cc-mist-200 bg-cc-mist-50 ps-9 text-[13px] focus-visible:bg-white focus-visible:ring-cc-green-500/40"
             />
           </div>
         )}
         {meta?.has_period && (
-          <div className="flex items-center gap-1 text-xs text-slate-500">
+          <div className="flex h-9 items-center gap-1 rounded-xl border border-cc-mist-200 bg-cc-mist-50 px-1 text-xs text-cc-mist-400">
             <Input
               type="date"
               value={period.from ?? ""}
@@ -208,7 +209,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
                 setPeriod((p) => ({ ...p, from: e.target.value || undefined }));
                 setPage(1);
               }}
-              className="h-9 w-[8.5rem] text-xs"
+              className="h-7 w-[8.25rem] border-0 bg-transparent px-1.5 text-xs text-cc-ink-900 shadow-none focus-visible:ring-0"
               aria-label={L("From", "من")}
             />
             <span>{rangeArrow()}</span>
@@ -219,7 +220,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
                 setPeriod((p) => ({ ...p, to: e.target.value || undefined }));
                 setPage(1);
               }}
-              className="h-9 w-[8.5rem] text-xs"
+              className="h-7 w-[8.25rem] border-0 bg-transparent px-1.5 text-xs text-cc-ink-900 shadow-none focus-visible:ring-0"
               aria-label={L("To", "إلى")}
             />
           </div>
@@ -238,7 +239,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
         )}
         <div className="ms-auto flex items-center gap-1.5">
           {!compact && (
-            <label className="flex items-center gap-1.5 rounded-lg px-2 text-[11px] text-slate-500" title={L("Test records are excluded from live reports unless you include them.", "سجلات الاختبار مستبعدة من التقارير الحية ما لم تضمّنها.")}>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-cc-mist-500" title={L("Test records are excluded from live reports unless you include them.", "سجلات الاختبار مستبعدة من التقارير الحية ما لم تضمّنها.")}>
               <Switch
                 checked={includeTest || !!locked?.include_test}
                 disabled={!!locked?.include_test}
@@ -249,42 +250,47 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
             </label>
           )}
           {meta && (
-            <Button
-              variant={view === "group" ? "default" : "outline"}
+            <Btn
+              variant={view === "group" ? "primary" : "secondary"}
               size="sm"
-              className="h-9 gap-1.5"
+              className="h-9"
               onClick={() => setView(view === "group" ? "list" : "group")}
               title={L("Count and add up by any column", "العدّ والجمع حسب أي عمود")}
             >
               <BarChart3 className="h-4 w-4" />
               <span className="hidden md:inline">{L("Analyse", "تحليل")}</span>
-            </Button>
+            </Btn>
           )}
           {meta && <ColumnsPopover meta={meta} visible={visibleCols.map((c) => c.key)} onChange={setColumns} />}
           {!hideExport && can("export", "masked") && meta && (
-            <Button size="sm" className="h-9 gap-1.5 bg-[#0f2744] text-white hover:bg-[#163a63]" onClick={() => setExportOpen(true)}>
+            <Btn variant="primary" size="sm" className="h-9" onClick={() => setExportOpen(true)}>
               <Download className="h-4 w-4" />
               <span className="hidden md:inline">{L("Export", "تصدير")}</span>
-            </Button>
+            </Btn>
           )}
         </div>
       </div>
 
       {/* Drill-down scope chips */}
       {Object.keys(drill).length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-amber-50/50 px-3 py-2 text-xs">
-          <span className="font-medium text-amber-800">{L("Showing the records behind:", "عرض السجلات المكوّنة لـ:")}</span>
+        <div className="flex flex-wrap items-center gap-2 border-b border-cc-green-200/60 bg-cc-green-50 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-cc-green-700">{L("Showing the records behind:", "عرض السجلات المكوّنة لـ:")}</span>
           {DRILL_KEYS.filter((k) => drill[k]).map((k) => (
-            <span key={k} className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-white px-2 py-0.5 text-amber-800">
+            <span key={k} className="inline-flex items-center gap-1.5 rounded-lg border border-cc-green-200 bg-white px-2 py-1 font-medium text-cc-ink-800">
               {k === "ids"
                 ? countLabel((drill.ids ?? []).length, ["selected record", "selected records"], ["سجل واحد محدد", "سجلان محددان", "سجلات محددة", "سجلاً محدداً", "سجل محدد"])
                 : k === "dq"
                   ? L("data-quality check", "فحص جودة البيانات") + `: ${drill.dq}`
                   : k === "where"
-                    ? Object.entries(drill.where ?? {}).map(([a, b]) => `${colLabel(meta, a, lang)} = ${b ?? "—"}`).join(" · ")
-                    : Object.entries(drill.pin ?? {}).map(([a, b]) => `${a} = ${String(b).slice(0, 12)}`).join(" · ")}
+                    ? Object.entries(drill.where ?? {}).map(([a, b]) => `${colLabel(meta, a, lang)}: ${whereValue(meta, a, b, lang, valueLabel)}`).join(" · ")
+                    : Object.entries(drill.pin ?? {})
+                        .map(([a, b]) => {
+                          const p = res?.pins?.find((x) => x.key === a);
+                          return p ? `${L(p.en, p.ar)} ${L(p.value_en, p.value_ar)}`.trim() : `${a} = ${String(b).slice(0, 12)}`;
+                        })
+                        .join(" · ")}
               <button
-                className="text-amber-500 hover:text-amber-900"
+                className="rounded text-cc-mist-400 transition hover:text-cc-red-600"
                 onClick={() => {
                   setDrill((d) => {
                     const n = { ...d };
@@ -316,13 +322,13 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
         <>
           <div className="relative overflow-x-auto">
             {dataQ.isFetching && (
-              <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-gradient-to-r from-transparent via-[#c9a227] to-transparent" />
+              <div className="absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-gradient-to-r from-transparent via-cc-green-500 to-transparent" />
             )}
-            <table className="w-full text-sm">
+            <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-cc-mist-200/70 bg-cc-mist-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-cc-mist-500 rtl:tracking-normal">
                   {!compact && (
-                    <th className="w-8 px-3 py-2">
+                    <th className="w-10 px-4 py-3">
                       <Checkbox
                         checked={allOnPage}
                         onCheckedChange={(v) => {
@@ -338,47 +344,56 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
                     <th
                       key={c.key}
                       className={cn(
-                        "whitespace-nowrap px-3 py-2 text-start font-semibold",
+                        "whitespace-nowrap px-4 py-3 text-start font-semibold",
                         isNumericType(c.type) && "text-end",
-                        c.sortable && !c.masked && "cursor-pointer select-none hover:text-slate-800",
+                        c.sortable && !c.masked && "cursor-pointer select-none transition hover:text-cc-ink-900",
+                        sort?.replace(/^-/, "") === c.key && "text-cc-ink-900",
                       )}
                       onClick={() => toggleSort(c)}
                       title={pick({ en: c.description_en, ar: c.description_ar }) || undefined}
                     >
                       <span className="inline-flex items-center gap-1">
                         {pick(c)}
-                        {c.masked && <span className="text-slate-400">•</span>}
-                        {c.sortable && !c.masked && (sort === c.key ? <ArrowUp className="h-3 w-3" /> : sort === `-${c.key}` ? <ArrowDown className="h-3 w-3" /> : <ArrowUpDown className="h-3 w-3 opacity-30" />)}
+                        {c.masked && <span className="text-cc-mist-400">•</span>}
+                        {c.sortable && !c.masked && (sort === c.key ? <ArrowUp className="h-3 w-3 text-cc-green-600" /> : sort === `-${c.key}` ? <ArrowDown className="h-3 w-3 text-cc-green-600" /> : <ArrowUpDown className="h-3 w-3 opacity-30" />)}
                       </span>
                     </th>
                   ))}
-                  {rowActions && <th className="px-3 py-2" />}
+                  {rowActions && <th className="px-4 py-3" />}
                 </tr>
               </thead>
               <tbody>
                 {!res && dataQ.isLoading &&
                   Array.from({ length: compact ? 3 : 6 }).map((_, i) => (
-                    <tr key={i} className="border-b border-slate-50">
-                      <td colSpan={visibleCols.length + 2} className="px-3 py-3">
-                        <div className="h-4 animate-pulse rounded bg-slate-100" />
+                    <tr key={i} className="border-b border-cc-mist-100">
+                      <td colSpan={visibleCols.length + 2} className="px-4 py-3.5">
+                        <div className="h-4 animate-pulse rounded-md bg-gradient-to-r from-cc-mist-100 via-cc-mist-50 to-cc-mist-100" style={{ width: `${90 - i * 8}%` }} />
                       </td>
                     </tr>
                   ))}
                 {res && rows.length === 0 && (
                   <tr>
-                    <td colSpan={visibleCols.length + 2} className="px-3 py-10 text-center text-sm text-slate-400">
-                      {L("No records match.", "لا توجد سجلات مطابقة.")}
+                    <td colSpan={visibleCols.length + 2} className="px-4 py-14 text-center">
+                      <div className="flex flex-col items-center gap-2.5 text-cc-mist-500">
+                        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cc-mist-100 text-cc-mist-400">
+                          <SearchX className="h-5 w-5" />
+                        </span>
+                        <span className="text-[13px] font-semibold text-cc-ink-800">{L("No records match.", "لا توجد سجلات مطابقة.")}</span>
+                        {(activeFilterCount > 0 || q || Object.keys(drill).length > 0) && (
+                          <span className="text-[12px]">{L("Try clearing a filter or the search.", "جرّب إزالة فلتر أو مسح البحث.")}</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )}
                 {rows.map((r) => (
                   <tr
                     key={r._id}
-                    className={cn("cursor-pointer border-b border-slate-50 hover:bg-[#fbf7ea]", selected.has(r._id) && "bg-[#fdf8e6]")}
+                    className={cn("group cursor-pointer border-b border-cc-mist-100 transition-colors last:border-b-0 hover:bg-cc-green-50/70", selected.has(r._id) && "bg-cc-green-50")}
                     onClick={() => openRow(r)}
                   >
                     {!compact && (
-                      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={selected.has(r._id)}
                           onCheckedChange={(v) => {
@@ -394,7 +409,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
                       <td
                         key={c.key}
                         className={cn(
-                          "px-3 py-2 align-middle",
+                          "px-4 py-2.5 align-middle text-cc-mist-700",
                           isNumericType(c.type) && "text-end",
                           // Free text keeps a readable width instead of wrapping word by word;
                           // long values wrap at ~22rem.
@@ -406,7 +421,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
                       </td>
                     ))}
                     {rowActions && (
-                      <td className="px-3 py-2 text-end" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-4 py-2.5 text-end" onClick={(e) => e.stopPropagation()}>
                         {rowActions(r, refresh)}
                       </td>
                     )}
@@ -415,13 +430,15 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
               </tbody>
               {res && Object.keys(res.totals ?? {}).length > 0 && rows.length > 0 && (
                 <tfoot>
-                  <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
+                  <tr className="border-t border-cc-mist-200 bg-cc-mist-50 text-[12px] font-bold text-cc-ink-900">
                     {!compact && <td />}
                     {visibleCols.map((c, i) => (
-                      <td key={c.key} className={cn("px-3 py-2", isNumericType(c.type) && "text-end")}>
+                      <td key={c.key} className={cn("px-4 py-3", isNumericType(c.type) && "text-end")}>
                         {c.key in res.totals ? (
-                          <span dir="ltr" className="tabular-nums">
-                            {c.type === "money" ? fmtUnit(res.totals[c.key], "money") : fmtNumber(res.totals[c.key])}
+                          <span dir="ltr" className="cc-num">
+                            {c.type === "money"
+                              ? fmtMoneyIn(res.totals[c.key], (res.totals._ccy as unknown as Record<string, string> | undefined)?.[c.key])
+                              : fmtNumber(res.totals[c.key])}
                           </span>
                         ) : i === 0 ? (
                           <span title={L("Totals cover every matching record, not only this page.", "الإجماليات تشمل كل السجلات المطابقة وليس هذه الصفحة فقط.")}>
@@ -438,10 +455,10 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
           </div>
 
           {/* Footer / pagination */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-cc-mist-200/70 px-4 py-2.5 text-[12px] font-medium text-cc-mist-500">
             <div className="flex items-center gap-2">
               {selected.size > 0 && (
-                <span className="rounded-full bg-[#0f2744] px-2 py-0.5 text-white">
+                <span className="inline-flex items-center rounded-lg bg-cc-ink-900 px-2.5 py-1 text-[11.5px] font-semibold text-white">
                   {selected.size} {L("selected", "محدد")}
                   <button className="ms-1.5 opacity-70 hover:opacity-100" onClick={() => setSelected(new Set())}>
                     ×
@@ -456,7 +473,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
             </div>
             <div className="flex items-center gap-1">
               <Select value={String(size)} onValueChange={(v) => { setSize(Number(v)); setPage(1); }}>
-                <SelectTrigger className="h-8 w-[4.5rem] text-xs">
+                <SelectTrigger className="h-8 w-[4.75rem] rounded-lg border-cc-mist-200 text-xs" aria-label={L("Rows per page", "عدد الصفوف في الصفحة")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -467,15 +484,15 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
                   ))}
                 </SelectContent>
               </Select>
-              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              <Btn variant="secondary" size="sm" className="h-8 w-8 px-0" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label={L("Previous page", "الصفحة السابقة")}>
                 <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
-              </Button>
-              <span className="tabular-nums">
+              </Btn>
+              <span className="cc-num min-w-[3.5rem] text-center text-cc-ink-900">
                 {page} / {pages}
               </span>
-              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+              <Btn variant="secondary" size="sm" className="h-8 w-8 px-0" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label={L("Next page", "الصفحة التالية")}>
                 <ChevronRight className="h-4 w-4 rtl:rotate-180" />
-              </Button>
+              </Btn>
             </div>
           </div>
         </>
@@ -497,8 +514,27 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
   );
 }
 
+const PERIOD_UNIT: Record<string, [string, string]> = {
+  day: ["Day", "اليوم"], week: ["Week", "الأسبوع"], month: ["Month", "الشهر"], quarter: ["Quarter", "الربع"], year: ["Year", "السنة"],
+};
+
+/** A drill-down value as words: "June 2026", "Liquidity market fee", a country name — never raw. */
+function whereValue(meta: DatasetMeta | undefined, key: string, v: unknown, lang: string, valueLabel: (s: string) => string | undefined) {
+  if (v === null || v === undefined || v === "") return lang === "ar" ? "(غير محدد)" : "(none)";
+  if (key.startsWith("period:")) return fmtBucket(key, v);
+  const c = meta?.columns.find((x) => x.key === key);
+  const ch = c?.choices?.[String(v)];
+  if (ch) return lang === "ar" ? ch[1] : ch[0];
+  if (c?.type === "country") return fmtCountry(v);
+  if (typeof v === "boolean") return v ? (lang === "ar" ? "نعم" : "Yes") : lang === "ar" ? "لا" : "No";
+  return valueLabel(String(v)) ?? String(v);
+}
+
 function colLabel(meta: DatasetMeta | undefined, key: string, lang: string) {
-  if (key.startsWith("period:")) return key.replace("period:", lang === "ar" ? "الفترة: " : "period: ");
+  if (key.startsWith("period:")) {
+    const u = PERIOD_UNIT[key.slice(7).split("@")[0]];
+    return u ? (lang === "ar" ? u[1] : u[0]) : lang === "ar" ? "الفترة" : "Period";
+  }
   const c = meta?.columns.find((x) => x.key === key);
   return c ? (lang === "ar" ? c.ar : c.en) : key;
 }
@@ -506,7 +542,7 @@ function colLabel(meta: DatasetMeta | undefined, key: string, lang: string) {
 // --------------------------------------------------------------------------- //
 // Filters
 // --------------------------------------------------------------------------- //
-function FiltersPopover({
+export function FiltersPopover({
   meta,
   values,
   locked,
@@ -529,22 +565,22 @@ function FiltersPopover({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="h-9 gap-1.5">
+        <Btn variant="secondary" size="sm" className={cn("h-9", count > 0 && "border-cc-green-400 bg-cc-green-50")}>
           <Filter className="h-4 w-4" />
           {L("Filters", "الفلاتر")}
-          {count > 0 && <span className="rounded-full bg-[#c9a227] px-1.5 text-[10px] font-bold text-white">{count}</span>}
-        </Button>
+          {count > 0 && <span className="cc-num flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-cc-green-500 px-1 text-[10px] font-bold text-cc-ink-900">{count}</span>}
+        </Btn>
       </PopoverTrigger>
-      <PopoverContent className="max-h-[70vh] w-80 overflow-y-auto p-0" align="start">
-        <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="text-sm font-semibold">{L("Filters", "الفلاتر")}</span>
+      <PopoverContent className="max-h-[70vh] w-80 overflow-y-auto rounded-2xl border-cc-mist-200 p-0 shadow-xl" align="start">
+        <div className="flex items-center justify-between border-b border-cc-mist-200/70 px-4 py-3">
+          <span className="text-[13px] font-bold text-cc-ink-900">{L("Filters", "الفلاتر")}</span>
           {count > 0 && (
-            <button className="text-xs text-rose-600 hover:underline" onClick={() => onChange({})}>
+            <button className="text-xs font-semibold text-cc-red-600 hover:underline" onClick={() => onChange({})}>
               {L("Clear all", "مسح الكل")}
             </button>
           )}
         </div>
-        <div className="space-y-3 p-3">
+        <div className="space-y-4 p-4">
           {meta.filters
             .filter((f) => !(locked && f.key in locked))
             .map((f) => (
@@ -562,7 +598,7 @@ function FilterField({ f, value, onChange, label }: { f: FilterMeta; value: unkn
   const lab = (c: [string, string]) => (lang === "ar" ? c[1] : c[0]);
   return (
     <div>
-      <div className="mb-1 text-xs font-medium text-slate-600">{label}</div>
+      <div className="mb-1.5 text-[12px] font-semibold text-cc-mist-600">{label}</div>
       {f.type === "multi" && choices.length > 0 ? (
         <div className="flex flex-wrap gap-1">
           {choices.map(([k, c]) => {
@@ -574,8 +610,8 @@ function FilterField({ f, value, onChange, label }: { f: FilterMeta; value: unkn
                 type="button"
                 onClick={() => onChange(on ? arr.filter((x) => x !== k) : [...arr, k])}
                 className={cn(
-                  "rounded-full border px-2 py-0.5 text-[11px]",
-                  on ? "border-[#c9a227] bg-[#c9a227] text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                  "rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition",
+                  on ? "border-cc-green-500 bg-cc-green-500 text-cc-ink-900" : "border-cc-mist-200 bg-white text-cc-mist-600 hover:border-cc-green-300",
                 )}
               >
                 {lab(c)}
@@ -595,8 +631,8 @@ function FilterField({ f, value, onChange, label }: { f: FilterMeta; value: unkn
               type="button"
               onClick={() => onChange(v)}
               className={cn(
-                "rounded-md border px-2.5 py-1 text-xs",
-                value === v ? "border-[#0f2744] bg-[#0f2744] text-white" : "border-slate-200 text-slate-600",
+                "rounded-lg border px-3 py-1 text-xs font-medium transition",
+                value === v ? "border-cc-ink-900 bg-cc-ink-900 text-white" : "border-cc-mist-200 text-cc-mist-600 hover:border-cc-green-300",
               )}
             >
               {t as string}
@@ -653,20 +689,20 @@ function ColumnsPopover({ meta, visible, onChange }: { meta: DatasetMeta; visibl
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="h-9 gap-1.5" title={L("Columns", "الأعمدة")}>
+        <Btn variant="secondary" size="sm" className="h-9" title={L("Columns", "الأعمدة")}>
           <Columns3 className="h-4 w-4" />
           <span className="hidden md:inline">{L("Columns", "الأعمدة")}</span>
-        </Button>
+        </Btn>
       </PopoverTrigger>
-      <PopoverContent className="max-h-[70vh] w-72 overflow-y-auto p-0" align="end">
-        <div className="flex items-center justify-between border-b px-3 py-2 text-sm font-semibold">
-          {L("Columns", "الأعمدة")} <span className="text-xs font-normal text-slate-400">{visible.length}/{meta.columns.length}</span>
+      <PopoverContent className="max-h-[70vh] w-72 overflow-y-auto rounded-2xl border-cc-mist-200 p-0 shadow-xl" align="end">
+        <div className="flex items-center justify-between border-b border-cc-mist-200/70 px-4 py-3 text-[13px] font-bold text-cc-ink-900">
+          {L("Columns", "الأعمدة")} <span className="cc-num text-xs font-medium text-cc-mist-400">{visible.length}/{meta.columns.length}</span>
         </div>
         <div className="space-y-0.5 p-2">
           {meta.columns.map((c) => {
             const on = visible.includes(c.key);
             return (
-              <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">
+              <label key={c.key} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] text-cc-ink-800 hover:bg-cc-mist-50">
                 <Checkbox
                   checked={on}
                   onCheckedChange={(v) => {
@@ -675,16 +711,16 @@ function ColumnsPopover({ meta, visible, onChange }: { meta: DatasetMeta; visibl
                   }}
                 />
                 <span className="flex-1">{pick(c)}</span>
-                {c.masked && <span className="text-[10px] text-slate-400">{L("masked", "محجوب")}</span>}
+                {c.masked && <span className="text-[10px] text-cc-mist-400">{L("masked", "محجوب")}</span>}
               </label>
             );
           })}
         </div>
-        <div className="flex justify-between border-t px-3 py-2">
-          <button className="text-xs text-slate-500 hover:underline" onClick={() => onChange(undefined)}>
+        <div className="flex justify-between border-t border-cc-mist-200/70 px-4 py-2.5">
+          <button className="text-xs font-semibold text-cc-mist-500 hover:text-cc-ink-900" onClick={() => onChange(undefined)}>
             {L("Default", "الافتراضي")}
           </button>
-          <button className="text-xs text-slate-500 hover:underline" onClick={() => onChange(meta.columns.map((c) => c.key))}>
+          <button className="text-xs font-semibold text-cc-green-700 hover:text-cc-green-600" onClick={() => onChange(meta.columns.map((c) => c.key))}>
             {L("All columns", "كل الأعمدة")}
           </button>
         </div>
@@ -746,12 +782,12 @@ function GroupView({ meta, params, onPick }: { meta: DatasetMeta; params: QueryP
   const totalV = data.reduce((a, b) => a + (key === "n" ? b.n : b.v), 0);
 
   return (
-    <div className="p-4">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
+    <div className="p-5">
+      <div className="mb-5 flex flex-wrap items-end gap-3">
         <div>
-          <div className="mb-1 text-xs text-slate-500">{L("Group by", "التجميع حسب")}</div>
+          <div className="mb-1.5 text-[12px] font-semibold text-cc-mist-600">{L("Group by", "التجميع حسب")}</div>
           <Select value={by} onValueChange={setBy}>
-            <SelectTrigger className="h-9 w-56 text-sm">
+            <SelectTrigger className="h-9 w-56 rounded-xl border-cc-mist-200 text-[13px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -769,9 +805,9 @@ function GroupView({ meta, params, onPick }: { meta: DatasetMeta; params: QueryP
           </Select>
         </div>
         <div>
-          <div className="mb-1 text-xs text-slate-500">{L("Measure", "المقياس")}</div>
+          <div className="mb-1.5 text-[12px] font-semibold text-cc-mist-600">{L("Measure", "المقياس")}</div>
           <Select value={measure} onValueChange={setMeasure}>
-            <SelectTrigger className="h-9 w-64 text-sm">
+            <SelectTrigger className="h-9 w-64 rounded-xl border-cc-mist-200 text-[13px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -789,33 +825,33 @@ function GroupView({ meta, params, onPick }: { meta: DatasetMeta; params: QueryP
             </SelectContent>
           </Select>
         </div>
-        <div className="ms-auto flex items-center gap-1 text-xs text-slate-500">
+        <div className="ms-auto flex items-center gap-1.5 text-[12px] text-cc-mist-500">
           <Info className="h-3.5 w-3.5" />
           {L("Click a bar or a row to open its records.", "اضغط على أي عمود أو صف لفتح سجلاته.")}
         </div>
       </div>
       {q.isLoading ? (
-        <div className="flex h-64 items-center justify-center text-slate-400">
+        <div className="flex h-64 items-center justify-center text-cc-mist-400">
           <Loader2 className="h-5 w-5 animate-spin" />
         </div>
       ) : data.length === 0 ? (
-        <div className="py-10 text-center text-sm text-slate-400">{L("No records match.", "لا توجد سجلات مطابقة.")}</div>
+        <div className="py-12 text-center text-sm text-cc-mist-400">{L("No records match.", "لا توجد سجلات مطابقة.")}</div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-5">
-          <div className="h-72 lg:col-span-3" dir="ltr">
+          <div className="h-80 rounded-2xl border border-cc-mist-200/70 bg-cc-mist-50/50 p-3 lg:col-span-3" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data.slice(0, 40)} margin={{ top: 8, right: 8, left: 8, bottom: 40 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" vertical={false} />
-                <XAxis dataKey="name" tickFormatter={chartText} tick={{ fontSize: 10 }} angle={-30} textAnchor="end" interval={0} height={60} />
-                <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => fmtUnit(v, unit, true)} width={64} />
-                <RTooltip formatter={(v: number) => fmtUnit(v, unit)} />
-                <Bar dataKey={key} fill="#c9a227" radius={[6, 6, 0, 0]} cursor="pointer" onClick={(d: { raw?: unknown }) => onPick(by, d.raw ?? null)} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E4E9E7" vertical={false} />
+                <XAxis dataKey="name" tickFormatter={chartText} tick={{ fontSize: 10, fill: "#6B7B78" }} axisLine={false} tickLine={false} angle={-30} textAnchor="end" interval={0} height={60} />
+                <YAxis tick={{ fontSize: 10, fill: "#6B7B78" }} axisLine={false} tickLine={false} tickFormatter={(v) => fmtUnit(v, unit, true)} width={64} />
+                <RTooltip cursor={{ fill: "rgba(47,173,111,0.08)" }} contentStyle={{ borderRadius: 12, border: "1px solid #E4E9E7", boxShadow: "0 10px 30px -12px rgba(10,41,40,0.25)", fontSize: 12 }} formatter={(v: number) => fmtUnit(v, unit)} />
+                <Bar dataKey={key} fill="#2FAD6F" maxBarSize={44} radius={[8, 8, 0, 0]} cursor="pointer" onClick={(d: { raw?: unknown }) => onPick(by, d.raw ?? null)} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-100 lg:col-span-2">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-slate-50 text-[11px] uppercase text-slate-500">
+          <div className="max-h-80 overflow-y-auto rounded-2xl border border-cc-mist-200/70 lg:col-span-2">
+            <table className="w-full text-[13px]">
+              <thead className="sticky top-0 bg-cc-mist-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-cc-mist-500 rtl:tracking-normal">
                 <tr>
                   <th className="px-3 py-2 text-start">{by.startsWith("period:") ? L("Period", "الفترة") : col ? pick(col) : by}</th>
                   <th className="px-3 py-2 text-end">{L("Records", "السجلات")}</th>
@@ -825,21 +861,21 @@ function GroupView({ meta, params, onPick }: { meta: DatasetMeta; params: QueryP
               </thead>
               <tbody>
                 {data.map((d, i) => (
-                  <tr key={i} className="cursor-pointer border-t border-slate-50 hover:bg-[#fbf7ea]" onClick={() => onPick(by, d.raw ?? null)}>
-                    <td className="px-3 py-1.5">{d.name}</td>
-                    <td className="px-3 py-1.5 text-end tabular-nums">{fmtNumber(d.n)}</td>
-                    {key === "v" && <td className="px-3 py-1.5 text-end tabular-nums">{fmtUnit(d.v, unit)}</td>}
-                    <td className="px-3 py-1.5 text-end tabular-nums text-slate-500">
+                  <tr key={i} className="cursor-pointer border-t border-cc-mist-100 transition-colors hover:bg-cc-green-50/70" onClick={() => onPick(by, d.raw ?? null)}>
+                    <td className="px-3 py-2 font-medium text-cc-ink-800">{d.name}</td>
+                    <td className="cc-num px-3 py-2 text-end">{fmtNumber(d.n)}</td>
+                    {key === "v" && <td className="cc-num px-3 py-2 text-end font-semibold text-cc-ink-900" dir="ltr">{fmtUnit(d.v, unit)}</td>}
+                    <td className="cc-num px-3 py-2 text-end text-cc-mist-500">
                       {totalV ? ((100 * (key === "n" ? d.n : d.v)) / totalV).toFixed(1) : "—"}
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 bg-slate-50 font-semibold">
-                  <td className="px-3 py-1.5">{L("Total", "الإجمالي")}</td>
-                  <td className="px-3 py-1.5 text-end tabular-nums">{fmtNumber(q.data?.totals?.n)}</td>
-                  {key === "v" && <td className="px-3 py-1.5 text-end tabular-nums">{fmtUnit(q.data?.totals?.v, unit)}</td>}
+                <tr className="border-t border-cc-mist-200 bg-cc-mist-50 font-bold text-cc-ink-900">
+                  <td className="px-3 py-2">{L("Total", "الإجمالي")}</td>
+                  <td className="cc-num px-3 py-2 text-end">{fmtNumber(q.data?.totals?.n)}</td>
+                  {key === "v" && <td className="cc-num px-3 py-2 text-end" dir="ltr">{fmtUnit(q.data?.totals?.v, unit)}</td>}
                   <td />
                 </tr>
               </tfoot>

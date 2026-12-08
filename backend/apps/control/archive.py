@@ -87,9 +87,8 @@ def archive_sumsub_applicant(kyc) -> dict:
         if not image_id:
             continue
         existing = Doc.objects.filter(origin="sumsub", origin_id=image_id).first()
-        if existing and existing.archive_status == Doc.ArchiveStatus.ARCHIVED:
-            out["skipped"] += 1
-            continue
+        kept = bool(existing and existing.archive_status == Doc.ArchiveStatus.ARCHIVED)
+        before = _meta(existing) if kept else None
         d = it.get("idDocDef") or {}
         meta = id_docs.get((d.get("idDocType"), d.get("country")), {})
         doc = existing or Doc(origin="sumsub", origin_id=image_id)
@@ -112,6 +111,15 @@ def archive_sumsub_applicant(kyc) -> dict:
             if dtv and timezone.is_naive(dtv):
                 dtv = timezone.make_aware(dtv, dt.timezone.utc)
             doc.submitted_at = dtv
+        _expire_if_due(doc)
+        if kept:  # C6: Sumsub never changes an image's bytes (a new upload is a new image id), so
+            # only what Sumsub says about it is refreshed: review answer, deactivation, expiry.
+            if _meta(doc) == before:
+                out["skipped"] += 1
+            else:
+                doc.save()
+                out["refreshed"] = out.get("refreshed", 0) + 1
+            continue
         insp = str(it.get("inspectionId") or inspection_id or "")
         if not insp:
             doc.archive_status = Doc.ArchiveStatus.FAILED
@@ -166,19 +174,51 @@ def _local_model(label):
         return None
 
 
+# What a refresh may change on an archived copy (C6). The file itself is never overwritten.
+META_FIELDS = ("party_type", "party_user_id", "document_type", "document_label", "country", "issued_on",
+               "expires_on", "review_status", "is_approved_version", "submitted_at", "verification_ref")
+SUPERSEDED_MARK = "@v"  # an older file of the same upload is kept as "<origin_id>@v<version>"
+
+
+def _meta(doc):
+    return tuple(getattr(doc, f) for f in META_FIELDS)
+
+
+def _expire_if_due(doc):
+    if doc.expires_on and doc.expires_on < timezone.now().date():
+        doc.review_status = Doc.ReviewStatus.EXPIRED
+        doc.is_approved_version = False
+
+
+def _keep_old_version(doc):
+    """C6: the upload's file changed at the source. The copy already archived is kept as its own
+    record (same stored file, never deleted), no longer the approved version, so the history of
+    what was submitted stays complete; the main record then takes the new file as version + 1."""
+    old = Doc.objects.get(pk=doc.pk)
+    old.pk = None
+    old.id = None
+    old._state.adding = True
+    old.origin_id = f"{doc.origin_id}{SUPERSEDED_MARK}{doc.version}"[:120]
+    old.is_approved_version = False
+    old.save()
+    doc.version = (doc.version or 1) + 1
+
+
 def archive_local(obj, spec) -> str:
+    """Archive (or refresh) one platform upload. Returns archived | new_version | refreshed |
+    skipped | failed."""
     label, ffield, party_type, user_path, type_src, review_field = spec
     f = getattr(obj, ffield, None)
     if not f or not getattr(f, "name", ""):
         return "skipped"
     origin = f"{obj._meta.label_lower}.{ffield}"
-    existing = Doc.objects.filter(origin=origin, origin_id=str(obj.pk)).first()
-    if existing and existing.archive_status == Doc.ArchiveStatus.ARCHIVED and existing.sha256:
-        return "skipped"
     user = _resolve(obj, user_path)
     if user is None:
         return "skipped"
+    existing = Doc.objects.filter(origin=origin, origin_id=str(obj.pk)).first()
+    kept = bool(existing and existing.archive_status == Doc.ArchiveStatus.ARCHIVED and existing.sha256)
     doc = existing or Doc(origin=origin, origin_id=str(obj.pk))
+    before = _meta(doc) if kept else None
     if label == "roles.RoleApplicationDocument":  # the role the applicant applied for
         applied = (getattr(obj.application, "role", "") or "").lower()
         party_type = applied if applied in Doc.PartyType.values else party_type
@@ -189,24 +229,59 @@ def archive_local(obj, spec) -> str:
     review = (str(_resolve(obj, review_field) or "")).lower() if review_field else ""
     doc.review_status = LOCAL_REVIEW.get(review, Doc.ReviewStatus.PENDING)
     doc.is_approved_version = doc.review_status == Doc.ReviewStatus.APPROVED
-    doc.submitted_at = getattr(obj, "uploaded_at", None) or getattr(obj, "created_at", None)
+    # when the file was submitted: its upload time, a broker's licence submission, else the record's
+    doc.submitted_at = (getattr(obj, "uploaded_at", None) or getattr(obj, "license_submitted_at", None)
+                        or getattr(obj, "created_at", None))
     for fld in ("expires_on", "expiry_date", "valid_until", "license_expiry"):
         if getattr(obj, fld, None):
             doc.expires_on = getattr(obj, fld)
+    _expire_if_due(doc)
     try:
         f.open("rb")
         try:
             content = f.read()
         finally:
             f.close()
-        _save_file(doc, content, os.path.basename(f.name), "")
-        result = "archived"
     except Exception as exc:
+        if kept:  # the source file is gone or unreadable: the archived copy is exactly what it is for
+            if _meta(doc) == before:
+                return "skipped"
+            doc.save()
+            return "refreshed"
         doc.archive_status = Doc.ArchiveStatus.FAILED
         doc.archive_error = f"{type(exc).__name__}: {exc}"[:255]
-        result = "failed"
+        doc.save()
+        return "failed"
+    if kept and hashlib.sha256(content).hexdigest() == doc.sha256:
+        if _meta(doc) == before:
+            return "skipped"
+        doc.save()
+        return "refreshed"
+    result = "archived"
+    if kept:
+        _keep_old_version(doc)
+        result = "new_version"
+    _save_file(doc, content, os.path.basename(f.name), "")
     doc.save()
     return result
+
+
+APPLICANT_ORIGIN = "sumsub_applicant"   # a stand-in row: the applicant's documents could not be read
+
+
+def _applicant_failed(kyc, exc):
+    Doc.objects.update_or_create(
+        origin=APPLICANT_ORIGIN, origin_id=str(kyc.sumsub_applicant_id)[:120],
+        defaults={"party_type": Doc.PartyType.INVESTOR, "party_user_id": kyc.user_id, "document_type": "OTHER",
+                  "document_label": "Sumsub applicant — documents could not be read",
+                  "verification_ref": str(kyc.sumsub_applicant_id)[:120],
+                  "archive_status": Doc.ArchiveStatus.FAILED, "archive_error": f"{type(exc).__name__}: {exc}"[:255],
+                  "review_status": Doc.ReviewStatus.PENDING, "is_approved_version": False})
+
+
+def _applicant_read(kyc):
+    # read now: its own documents are listed, so the stand-in goes (it never held a file)
+    Doc.objects.filter(origin=APPLICANT_ORIGIN, origin_id=str(kyc.sumsub_applicant_id)[:120]).delete()
 
 
 def run_archive(*, sumsub=True, local=True) -> dict:
@@ -228,13 +303,22 @@ def run_archive(*, sumsub=True, local=True) -> dict:
 
             if ss.is_configured():
                 UserKYC = apps.get_model("kyc", "UserKYC")
-                totals = {"archived": 0, "provider_only": 0, "failed": 0, "skipped": 0, "applicants": 0}
+                totals = {"archived": 0, "refreshed": 0, "provider_only": 0, "failed": 0, "skipped": 0,
+                          "applicants": 0}
                 for kyc in UserKYC.objects.exclude(sumsub_applicant_id__isnull=True).exclude(sumsub_applicant_id=""):
                     try:
                         r = archive_sumsub_applicant(kyc)
                     except Exception as exc:
                         log.warning("Sumsub archive failed for %s: %s", kyc.pk, type(exc).__name__)
                         r = {"failed": 1}
+                        # C13: a whole applicant that could not be read is named in the job result
+                        # and listed with the documents that failed, until a later run reads it.
+                        failed = totals.setdefault("failed_applicants", [])
+                        if len(failed) < 200:
+                            failed.append({"user_id": str(kyc.user_id), "error": type(exc).__name__})
+                        _applicant_failed(kyc, exc)
+                    else:
+                        _applicant_read(kyc)
                     totals["applicants"] += 1
                     for k, v in r.items():
                         totals[k] = totals.get(k, 0) + v
@@ -242,7 +326,7 @@ def run_archive(*, sumsub=True, local=True) -> dict:
             else:
                 out["sumsub"] = {"not_configured": True}
     for d in Doc.objects.filter(expires_on__lt=timezone.now().date()).exclude(review_status=Doc.ReviewStatus.EXPIRED):
-        Doc.objects.filter(pk=d.pk).update(review_status=Doc.ReviewStatus.EXPIRED)
+        Doc.objects.filter(pk=d.pk).update(review_status=Doc.ReviewStatus.EXPIRED, is_approved_version=False)
     return out
 
 
@@ -251,6 +335,26 @@ def run_archive(*, sumsub=True, local=True) -> dict:
 # --------------------------------------------------------------------------- #
 from .jobs import enqueue, handler  # noqa: E402
 from .schedules import RECURRING  # noqa: E402
+
+
+class RetentionError(Exception):
+    pass
+
+
+def guard_retention(sender, instance, **kwargs):
+    """C13: an archived document is kept for the whole retention period (archiving settings) —
+    deleting it, or the account it belongs to, is refused until then."""
+    import datetime as _dt
+
+    if instance.origin == APPLICANT_ORIGIN and not instance.file and not instance.sha256:
+        return   # a failed-read stand-in holds no document
+    kept_since = instance.archived_at or instance.created_at
+    if kept_since is None:
+        return
+    years = int(ArchivePolicy.get().retention_years or 7)
+    if timezone.now() < kept_since + _dt.timedelta(days=365 * years):
+        raise RetentionError(
+            f"Document {instance.pk} is within its {years}-year retention period and cannot be deleted.")
 
 
 @handler("archive_documents")

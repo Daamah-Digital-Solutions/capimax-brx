@@ -95,11 +95,13 @@ class Command(BaseCommand):
                     if diff <= 0:
                         continue
                     result = service.mint(address, pos.wallet.wallet_address, diff)
-                    WalletTransaction.objects.create(
-                        wallet=pos.wallet, tx_hash=result["tx_hash"], tx_type="mint",
+                    from apps.wallets.chain_log import log_mint
+
+                    log_mint(
+                        pos.wallet, tx_hash=result["tx_hash"], block=result.get("block_number"),
+                        chain_id=result.get("chain_id"),
                         amount=(Decimal(diff) * price).quantize(Decimal("0.01"), ROUND_HALF_UP),
-                        token_symbol=pos.token_symbol, status="confirmed",
-                        block_number=result.get("block_number"), chain_id=result.get("chain_id"),
+                        symbol=pos.token_symbol, units=int(diff), property_slug=pos.property_id, source=pos,
                     )
                 self.stdout.write(f"  minted {diff} → tx {result['tx_hash']}")
             except ChainError as exc:

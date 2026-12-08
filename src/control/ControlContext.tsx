@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { capi, setControlLang } from "./api";
 import { setFormatLang } from "./format";
@@ -37,6 +37,15 @@ export function ControlProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
   }, [lang]);
+  // The server names things in the reader's language (property names, lists, labels): switching
+  // language refetches what is on screen instead of showing the other language from the cache.
+  const qc = useQueryClient();
+  const firstLang = useRef(lang);
+  useEffect(() => {
+    if (firstLang.current === lang) return;
+    firstLang.current = lang;
+    void qc.invalidateQueries({ queryKey: ["control"] });
+  }, [lang, qc]);
 
   const meQ = useQuery({
     queryKey: ["control", "me"],

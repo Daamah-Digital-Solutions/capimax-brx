@@ -9,15 +9,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { capi, cdownload, cpreview, errorMessage } from "../api";
 import { useControl } from "../ControlContext";
 import type { Row } from "../types";
+import { Btn } from "./Page";
 import { StatusBadge } from "./StatusBadge";
 
 /** Preview / download an archived document — separate permissions, every access logged (M03-C7). */
-export function DocumentActions({ row }: { row: Row; refresh?: () => void }) {
+export function DocumentActions({ row, hero }: { row: Row; refresh?: () => void; hero?: boolean }) {
   const { L, can } = useControl();
   const [busy, setBusy] = useState<"" | "view" | "download">("");
   const kept = row.archive === undefined || row.archive === "archived";
-  if (!can("id_documents", "view")) return <span className="text-[11px] text-slate-300">{L("No access", "لا صلاحية")}</span>;
-  if (!kept) return <span className="text-[11px] text-slate-400">{L("Not kept at Capimax", "غير محفوظ لدى كابيماكس")}</span>;
+  if (!can("id_documents", "view")) return <span className={hero ? "text-[12px] text-white/50" : "text-[11px] text-cc-mist-300"}>{L("No access", "لا صلاحية")}</span>;
+  if (!kept) return <span className={hero ? "text-[12px] text-white/60" : "text-[11px] text-cc-mist-400"}>{L("Not kept at Capimax", "غير محفوظ لدى كابيماكس")}</span>;
   const run = async (kind: "view" | "download") => {
     setBusy(kind);
     try {
@@ -29,6 +30,23 @@ export function DocumentActions({ row }: { row: Row; refresh?: () => void }) {
       setBusy("");
     }
   };
+  if (hero) {
+    // On the document's own page: the two actions, side by side in the header.
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Btn variant="accent" onClick={() => run("view")} disabled={!!busy}>
+          {busy === "view" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
+          {L("Preview", "معاينة")}
+        </Btn>
+        {can("id_documents", "full") && (
+          <Btn variant="secondary" onClick={() => run("download")} disabled={!!busy}>
+            {busy === "download" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {L("Download", "تنزيل")}
+          </Btn>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex justify-end gap-1">
       <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => run("view")} disabled={!!busy}>
@@ -45,16 +63,23 @@ export function DocumentActions({ row }: { row: Row; refresh?: () => void }) {
 }
 
 /** Work an exception: assign an owner, record the action taken and its result (M12-C5). */
-export function ExceptionActions({ row, refresh }: { row: Row; refresh: () => void }) {
+export function ExceptionActions({ row, refresh, hero }: { row: Row; refresh: () => void; hero?: boolean }) {
   const { L, can } = useControl();
   const [open, setOpen] = useState(false);
   if (!(can("edit", "full") || can("approve", "full"))) return null;
   return (
     <>
-      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setOpen(true)}>
-        <Wrench className="h-3 w-3" />
-        {L("Work", "معالجة")}
-      </Button>
+      {hero ? (
+        <Btn variant="accent" onClick={() => setOpen(true)}>
+          <Wrench className="h-4 w-4" />
+          {L("Work this exception", "معالجة الاستثناء")}
+        </Btn>
+      ) : (
+        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setOpen(true)}>
+          <Wrench className="h-3 w-3" />
+          {L("Work", "معالجة")}
+        </Button>
+      )}
       {open && <ExceptionDialog row={row} onClose={() => setOpen(false)} onDone={refresh} />}
     </>
   );
@@ -91,7 +116,7 @@ function ExceptionDialog({ row, onClose, onDone }: { row: Row; onClose: () => vo
         </DialogHeader>
         <div className="space-y-4">
           <div>
-            <div className="mb-1 text-xs font-medium text-slate-600">{L("Owner", "المسؤول")}</div>
+            <div className="mb-1 text-xs font-medium text-cc-mist-600">{L("Owner", "المسؤول")}</div>
             <div className="flex gap-2">
               <Select value={assignee} onValueChange={setAssignee}>
                 <SelectTrigger className="h-9 flex-1 text-sm">
@@ -111,7 +136,7 @@ function ExceptionDialog({ row, onClose, onDone }: { row: Row; onClose: () => vo
             </div>
           </div>
           <div>
-            <div className="mb-1 text-xs font-medium text-slate-600">{L("Action taken / result", "الإجراء المتخذ / النتيجة")}</div>
+            <div className="mb-1 text-xs font-medium text-cc-mist-600">{L("Action taken / result", "الإجراء المتخذ / النتيجة")}</div>
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={L("What was done and what came of it…", "ما الذي تم وما نتيجته…")} />
           </div>
         </div>
@@ -132,10 +157,10 @@ function ExceptionDialog({ row, onClose, onDone }: { row: Row; onClose: () => vo
             </Button>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" className="text-slate-600" disabled={note.trim().length < 5 || !!busy} onClick={() => act("dismiss")}>
+            <Button variant="outline" className="text-cc-mist-600" disabled={note.trim().length < 5 || !!busy} onClick={() => act("dismiss")}>
               {L("Dismiss", "استبعاد")}
             </Button>
-            <Button className="bg-emerald-600 hover:bg-emerald-700" disabled={note.trim().length < 5 || !!busy} onClick={() => act("resolve")}>
+            <Button className="bg-cc-green-600 hover:bg-cc-green-700" disabled={note.trim().length < 5 || !!busy} onClick={() => act("resolve")}>
               {busy === "resolve" && <Loader2 className="me-1 h-4 w-4 animate-spin" />}
               {L("Resolve", "حلّ")}
             </Button>

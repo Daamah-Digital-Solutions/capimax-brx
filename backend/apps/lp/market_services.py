@@ -42,6 +42,7 @@ from apps.notifications.services import NotificationType, notify
 from apps.properties.models import Property
 from apps.wallets.models import OwnershipToken, UserWallet, WalletTransaction
 from apps.wallets.services import (
+    units_held,
     credit_user_balance,
     get_or_create_custodial_wallet,
     load_custodial_signer,
@@ -512,12 +513,11 @@ def purchase_listing(*, buyer_user, listing_id) -> dict:
         )
 
         # ---- WalletTransaction 'transfer' rows (REAL chain values) ---- #
-        for w in (seller_wallet, buyer_wallet):
-            WalletTransaction.objects.create(
-                wallet=w, tx_hash=tx_hash, tx_type="transfer",
-                amount=total, token_symbol=listing.token_symbol,
-                status="confirmed", block_number=block, chain_id=chain_id,
-            )
+        from apps.wallets.chain_log import log_transfer
+
+        log_transfer(seller_wallet, buyer_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                     amount=total, symbol=listing.token_symbol, units=int(listing.token_amount),
+                     property_slug=listing.property_id, source=listing)
 
         # ---- LP holding + listing completion ---- #
         holding = LPHolding.objects.create(
@@ -539,9 +539,10 @@ def purchase_listing(*, buyer_user, listing_id) -> dict:
         listing.purchased_at = now
         listing.completed_at = now
         listing.settlement_tx_hash = tx_hash
+        listing.seller_units_after = units_held(listing.seller_id, listing.property_id)   # D14
         listing.save(update_fields=[
             "status", "lp", "purchased_at", "completed_at", "settlement_tx_hash",
-            "updated_at",
+            "seller_units_after", "updated_at",
         ])
         lp_accounting.sync_listed(listing.seller, listing.property_id)
 
@@ -738,12 +739,11 @@ def _purchase_plan_part(listing: LPMarketListing, buyer_user) -> dict:
         plan, units, lp.user, inv=inv, acquired_price=listing.unit_price, cost_source="lp_market",
     )
 
-    for w in (seller_wallet, buyer_wallet):
-        WalletTransaction.objects.create(
-            wallet=w, tx_hash=tx_hash, tx_type="transfer", amount=cash,
-            token_symbol=listing.token_symbol, status="confirmed", block_number=block,
-            chain_id=chain_id,
-        )
+    from apps.wallets.chain_log import log_transfer
+
+    log_transfer(seller_wallet, buyer_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                 amount=cash, symbol=listing.token_symbol, units=int(units),
+                 property_slug=listing.property_id, source=listing)
     holding = LPHolding.objects.create(
         lp=lp, listing=listing, property_id=listing.property_id,
         property_name=listing.property_name, token_symbol=listing.token_symbol,
@@ -767,6 +767,7 @@ def _purchase_plan_part(listing: LPMarketListing, buyer_user) -> dict:
     listing.platform_fee_amount = q["fee"]
     listing.net_amount = q["net"]
     listing.assumed_principal = q["assumed_principal"]
+    listing.seller_units_after = units_held(listing.seller_id, listing.property_id)   # D14
     listing.save()
     lp_accounting.sync_listed(listing.seller, listing.property_id)
 

@@ -103,7 +103,87 @@ def _exec_balance_adjustment(req):
 
 
 SETTLEMENT_ACTIONS = ("deposit_approve", "deposit_reject", "withdrawal_paid", "withdrawal_failed",
-                      "withdrawal_pay_stripe")
+                      "withdrawal_pay_stripe", "lp_withdrawal_paid", "lp_withdrawal_failed", "transfer_cancel",
+                      "estate_approve")
+OTHER_SETTLEMENTS = ("lp_withdrawal_paid", "lp_withdrawal_failed", "transfer_cancel", "estate_approve")
+
+
+def _settlement_target(action, target_id):
+    """The record an LP-withdrawal / transfer / estate settlement acts on, or None."""
+    if action.startswith("lp_withdrawal"):
+        from apps.lp.models import LPTransaction
+
+        return LPTransaction.objects.select_related("lp").filter(pk=target_id, tx_type="withdrawal").first()
+    if action == "transfer_cancel":
+        from apps.transfers.models import UnitTransfer
+
+        return UnitTransfer.objects.filter(pk=target_id).first()
+    from apps.transfers.models import EstateClaim
+
+    return EstateClaim.objects.select_related("holder").filter(pk=target_id).first()
+
+
+def _prep_other_settlement(action, payload):
+    obj = _settlement_target(action, payload.get("target_id"))
+    if obj is None:
+        raise ApprovalError("Record not found.", "not_found")
+    if action.startswith("lp_withdrawal"):
+        if obj.status not in ("pending", "processing"):
+            raise ApprovalError(f"This withdrawal is already {obj.status}.", "state")
+        bal = obj.lp.current_balance
+        before = {"status": obj.status, "lp_balance": str(bal)}
+        after = ({"status": "completed", "lp_balance": str(bal)} if action == "lp_withdrawal_paid"
+                 else {"status": "failed", "lp_balance": str(bal + obj.amount)})
+    elif action == "transfer_cancel":
+        from apps.transfers.models import UnitTransfer
+
+        if obj.status not in UnitTransfer.OPEN or obj.kind == UnitTransfer.Kind.ESTATE:
+            raise ApprovalError(f"This transfer is already {obj.status}.", "state")
+        before = {"status": obj.status}
+        after = {"status": "cancelled", "returned_to": "sender"}
+    else:
+        if obj.status != "submitted":
+            raise ApprovalError(f"This claim is already {obj.status}.", "state")
+        before = {"status": obj.status}
+        after = {"status": "approved", "beneficiaries": obj.holder.beneficiaries.count()}
+    clean = {"action": action, "target_id": str(obj.pk),
+             "payout_reference": (payload.get("payout_reference") or "").strip()[:120],
+             "failure_reason": (payload.get("failure_reason") or "").strip()[:300]}
+    return obj, before, after, clean
+
+
+def _exec_other_settlement(req):
+    from rest_framework.exceptions import ValidationError
+
+    p = req.payload
+    action = p["action"]
+    try:
+        if action.startswith("lp_withdrawal"):
+            from apps.lp.payouts import LPWithdrawalError, complete_lp_withdrawal, fail_lp_withdrawal
+
+            try:
+                tx = (complete_lp_withdrawal(p["target_id"], payout_reference=p.get("payout_reference", ""))
+                      if action == "lp_withdrawal_paid"
+                      else fail_lp_withdrawal(p["target_id"], reason=p.get("failure_reason") or req.reason))
+            except LPWithdrawalError as exc:
+                raise ApprovalError(str(exc), "state")
+            return {"status": tx.status}
+        if action == "transfer_cancel":
+            from apps.transfers import services as tsv
+            from apps.transfers.models import UnitTransfer
+
+            t = UnitTransfer.objects.get(pk=p["target_id"])
+            if t.status not in UnitTransfer.OPEN:
+                raise ApprovalError(f"This transfer is already {t.status}.", "state")
+            tsv._close(t, UnitTransfer.Status.CANCELLED, "Cancelled by the platform.")
+            t.refresh_from_db()
+            return {"status": t.status}
+        from apps.transfers import services as tsv
+
+        claim = tsv.approve_claim(p["target_id"], req.checker)
+        return {"status": claim.status}
+    except ValidationError as exc:
+        raise ApprovalError(str(exc.detail), "state")
 
 
 def _prep_manual_settlement(payload):
@@ -112,6 +192,8 @@ def _prep_manual_settlement(payload):
     action = payload.get("action")
     if action not in SETTLEMENT_ACTIONS:
         raise ApprovalError("Unknown settlement action.")
+    if action in OTHER_SETTLEMENTS:
+        return _prep_other_settlement(action, payload)
     target_id = payload.get("target_id")
     if action.startswith("deposit"):
         obj = Deposit.objects.filter(pk=target_id).first()
@@ -167,6 +249,8 @@ def _exec_manual_settlement(req):
 
     p = req.payload
     action = p["action"]
+    if action in OTHER_SETTLEMENTS:
+        return _exec_other_settlement(req)
     if action == "deposit_approve":
         dep = Deposit.objects.get(pk=p["target_id"])
         if not approve_bank_deposit(dep):
@@ -310,7 +394,10 @@ def _exec_distribution(req):
     if p.get("rent_period_id"):
         from .models import RentPeriod
 
-        RentPeriod.objects.filter(pk=p["rent_period_id"]).update(distribution=dist)
+        from .audit import audited_update
+
+        audited_update(RentPeriod.objects.filter(pk=p["rent_period_id"]), note="distribution approved",
+                       distribution=dist)
     return {"distribution_id": str(dist.pk), "distribution_ref": ref(dist),
             "holders": dist.payouts.count(), "status": dist.status}
 
@@ -372,6 +459,11 @@ def _exec_commission(req):
         for c in rows:
             c.status, c.approved_at, c.approved_by = "approved", now, req.checker
             c.save(update_fields=["status", "approved_at", "approved_by"])
+        # an approved commission the broker already cashed out in full becomes "paid" now
+        from .linking import settle_commissions_fifo
+
+        for broker_id in {c.broker_id for c in rows}:
+            settle_commissions_fifo(broker_id)
     else:
         if any(c.status == "paid" for c in rows):
             raise ApprovalError("Some commissions were paid since the request.", "state")
@@ -408,7 +500,8 @@ def request_approval(kind, *, maker, payload, reason) -> ApprovalRequest:
     if kind not in EXECUTORS:
         raise ApprovalError("Unknown request type.")
     g = grant_for(maker)
-    if not g or not (g.level("edit") == Access.FULL or g.level("approve") == Access.FULL):
+    if not g or g.level("edit") != Access.FULL:
+        # §08: filing a request is an edit; a role that may only approve (e.g. executive) checks, never makes.
         raise ApprovalError("Your role cannot file this request.", "forbidden")
     # Every request moves money: its maker must be allowed to see the figures they are filing.
     if g.column_mode("numbers") != "raw":
@@ -441,6 +534,19 @@ def _beneficiaries(kind, payload, after) -> set[str]:
 
     if kind == ApprovalRequest.Kind.BALANCE_ADJUSTMENT:
         return {str(payload.get("user_id"))}
+    if kind == ApprovalRequest.Kind.MANUAL_SETTLEMENT and payload.get("action") in OTHER_SETTLEMENTS:
+        obj = _settlement_target(payload["action"], payload.get("target_id"))
+        if obj is None:
+            return set()
+        if payload["action"].startswith("lp_withdrawal"):
+            return {str(obj.lp.user_id)}
+        if payload["action"] == "transfer_cancel":
+            return {str(u) for u in (obj.sender_id, obj.recipient_id) if u}
+        from apps.core.models import User
+
+        emails = list(obj.holder.beneficiaries.values_list("email", flat=True))
+        return {str(obj.holder_id), str(obj.claimant_id)} | {
+            str(u) for u in User.objects.filter(email__in=emails).values_list("id", flat=True)}
     if kind == ApprovalRequest.Kind.MANUAL_SETTLEMENT:
         model = Deposit if str(payload.get("action", "")).startswith("deposit") else Withdrawal
         uid = model.objects.filter(pk=payload.get("target_id")).values_list("user_id", flat=True).first()

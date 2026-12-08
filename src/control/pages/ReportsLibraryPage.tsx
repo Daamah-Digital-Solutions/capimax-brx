@@ -43,20 +43,20 @@ export default function ReportsLibraryPage() {
         )}
         actions={
           <>
-            <Link to="/control/reports/builder" className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f2744] px-3 py-2 text-sm font-medium text-white hover:bg-[#163a63]">
+            <Link to="/control/reports/builder" className="inline-flex items-center gap-1.5 rounded-lg bg-cc-ink-900 px-3 py-2 text-sm font-medium text-white hover:bg-cc-ink-800">
               <Layers className="h-4 w-4" />
               {L("Custom report", "تقرير مخصص")}
             </Link>
-            <Link to="/control/reports/templates" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <Link to="/control/reports/templates" className="inline-flex items-center gap-1.5 rounded-lg border border-cc-mist-200 bg-white px-3 py-2 text-sm text-cc-mist-700 hover:bg-cc-mist-50">
               {L("Saved templates", "القوالب المحفوظة")}
             </Link>
           </>
         }
       />
 
-      <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white/70 p-3 lg:flex-row lg:items-center">
+      <div className="mb-5 flex flex-col gap-3 cc-card/70 p-3 lg:flex-row lg:items-center">
         <div className="relative lg:w-72">
-          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-cc-mist-400" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search reports…", "ابحث في التقارير…")} className="ps-9" />
         </div>
         <div className="flex flex-wrap gap-1">
@@ -71,9 +71,9 @@ export default function ReportsLibraryPage() {
       <div className="space-y-7">
         {grouped.map(({ c, items }) => (
           <section key={c.key}>
-            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-[#9a7a12]">
+            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-cc-green-700">
               {pick(c)}
-              <span className="rounded-full bg-[#c9a227]/10 px-2 text-[11px] tabular-nums">{items.length}</span>
+              <span className="rounded-full bg-cc-green-500/10 px-2 text-[11px] tabular-nums">{items.length}</span>
             </h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {items.map((r) => (
@@ -93,11 +93,11 @@ function Chip({ active, onClick, label, n }: { active: boolean; onClick: () => v
       onClick={onClick}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition",
-        active ? "bg-[#0f2744] font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-100",
+        active ? "bg-cc-ink-900 font-medium text-white shadow-sm" : "text-cc-mist-600 hover:bg-cc-mist-100",
       )}
     >
       {label}
-      <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", active ? "bg-white/20" : "bg-slate-100 text-slate-500")}>{n}</span>
+      <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", active ? "bg-white/20" : "bg-cc-mist-100 text-cc-mist-500")}>{n}</span>
     </button>
   );
 }
@@ -111,39 +111,39 @@ function ReportTile({ r }: { r: LibraryReport }) {
   return (
     <Link
       to={to}
-      className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[#c9a227]/60 hover:shadow-md"
+      className="group flex flex-col cc-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-cc-green-500/60 hover:shadow-md"
     >
       <div className="mb-2 flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0f2744] to-[#1d4f91] text-[#e9cf74]">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cc-ink-900 to-cc-ink-600 text-[#e9cf74]">
           <Icon className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] font-semibold text-[#9a7a12]">{r.code}</span>
-            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{lang === "ar" ? kind[1] : kind[0]}</span>
+            <span className="font-mono text-[11px] font-semibold text-cc-green-700">{r.code}</span>
+            <span className="rounded-md bg-cc-mist-100 px-1.5 py-0.5 text-[10px] text-cc-mist-500">{lang === "ar" ? kind[1] : kind[0]}</span>
           </div>
-          <h3 className="mt-0.5 text-sm font-semibold leading-snug text-[#0b1f3a] group-hover:text-[#1d4f91]">{lang === "ar" ? r.ar : r.en}</h3>
+          <h3 className="mt-0.5 text-sm font-semibold leading-snug text-cc-ink-900 group-hover:text-cc-green-700">{lang === "ar" ? r.ar : r.en}</h3>
         </div>
       </div>
-      <p className="line-clamp-2 flex-1 text-xs leading-relaxed text-slate-500">{lang === "ar" ? r.description_ar : r.description_en}</p>
-      <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
+      <p className="line-clamp-2 flex-1 text-xs leading-relaxed text-cc-mist-500">{lang === "ar" ? r.description_ar : r.description_en}</p>
+      <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-cc-mist-500">
         {r.subject && (
-          <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-sky-700">
+          <span className="rounded-full border border-cc-mist-200 bg-cc-mist-100 px-2 py-0.5 text-cc-ink-700">
             {L("Per", "لكل")} {lang === "ar" ? r.subject_ar : r.subject_en}
           </span>
         )}
-        {r.uses_period && <span className="rounded-full border border-slate-200 px-2 py-0.5">{L("By period", "حسب الفترة")}</span>}
+        {r.uses_period && <span className="rounded-full border border-cc-mist-200 px-2 py-0.5">{L("By period", "حسب الفترة")}</span>}
         {r.sections.length > 1 && (
-          <span className="rounded-full border border-slate-200 px-2 py-0.5">
+          <span className="rounded-full border border-cc-mist-200 px-2 py-0.5">
             {r.sections.length} {L("sections", "أقسام")}
           </span>
         )}
         {r.kpis.length > 0 && (
-          <span className="rounded-full border border-slate-200 px-2 py-0.5">
+          <span className="rounded-full border border-cc-mist-200 px-2 py-0.5">
             {r.kpis.length} {L("indicators", "مؤشرات")}
           </span>
         )}
-        {isPack && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">{L("Prepared in funding packs", "يُجهَّز في حزم التمويل")}</span>}
+        {isPack && <span className="rounded-full border border-cc-amber-600/25 bg-cc-amber-100 px-2 py-0.5 text-cc-amber-600">{L("Prepared in funding packs", "يُجهَّز في حزم التمويل")}</span>}
       </div>
     </Link>
   );

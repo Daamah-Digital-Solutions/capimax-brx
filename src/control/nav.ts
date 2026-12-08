@@ -30,6 +30,8 @@ export interface Screen {
 
 export interface Module {
   code: string;
+  /** The short menu label (the full proposal name stays on the page header). */
+  short: [string, string];
   icon: LucideIcon;
   screens: Screen[];
 }
@@ -39,6 +41,7 @@ const s = (code: string, en: string, ar: string, to?: string): Screen => ({ code
 export const MODULES: Module[] = [
   {
     code: "M01",
+    short: ["Dashboards", "لوحات المؤشرات"],
     icon: Gauge,
     screens: [
       s("M01-S1", "Executive summary", "الملخص التنفيذي", "/control/dashboard/summary"),
@@ -54,6 +57,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M02",
+    short: ["Investors", "المستثمرون"],
     icon: Search,
     screens: [
       s("M02-S1", "Unified search", "البحث الموحّد", "/control/search"),
@@ -63,6 +67,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M03",
+    short: ["KYC & documents", "التحقق والمستندات"],
     icon: BadgeCheck,
     screens: [
       s("M03-S1", "Verification register", "سجل التحقق"),
@@ -74,17 +79,19 @@ export const MODULES: Module[] = [
   },
   {
     code: "M04",
+    short: ["Properties", "العقارات"],
     icon: Building2,
     screens: [
       s("M04-S1", "Property register", "سجل العقارات"),
       s("M04-S2", "Property profile", "ملف العقار", "/control/pick/property"),
-      s("M04-S3", "Buyers & holders statement", "كشف المشترين وحاملي الحصص", "/control/reports/run/R-12"),
+      s("M04-S3", "Buyers & holders statement", "كشف المشترين والحائزين", "/control/reports/run/R-12"),
       s("M04-S4", "Price & valuation history", "سجل الأسعار والتقييم"),
       s("M04-S5", "Rental returns", "العوائد الإيجارية", "/control/rent-periods"),
     ],
   },
   {
     code: "M05",
+    short: ["Developers & owners", "المطورون والملاك"],
     icon: Handshake,
     screens: [
       s("M05-S1", "Developers register", "سجل المطورين"),
@@ -97,6 +104,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M06",
+    short: ["Brokers & commissions", "الوسطاء والعمولات"],
     icon: HandCoins,
     screens: [
       s("M06-S1", "Brokers register", "سجل الوسطاء"),
@@ -108,6 +116,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M07",
+    short: ["Secondary market", "السوق الثانوي"],
     icon: Repeat,
     screens: [
       s("M07-S1", "Secondary market dashboard", "لوحة السوق الثانوي", "/control/markets/secondary"),
@@ -118,6 +127,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M08",
+    short: ["Liquidity market", "سوق السيولة"],
     icon: Waves,
     screens: [
       s("M08-S1", "Liquidity market dashboard", "لوحة سوق السيولة", "/control/markets/liquidity"),
@@ -129,6 +139,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M09",
+    short: ["Finance & banks", "المالية والبنوك"],
     icon: Landmark,
     screens: [
       s("M09-S1", "Platform bank accounts", "حسابات المنصة البنكية", "/control/finance/accounts"),
@@ -145,6 +156,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M10",
+    short: ["Wallets & ledger", "المحافظ والقيود"],
     icon: Wallet,
     screens: [
       s("M10-S1", "Wallets register", "سجل المحافظ"),
@@ -155,6 +167,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M11",
+    short: ["Blockchain", "البلوك تشين"],
     icon: Link2,
     screens: [
       s("M11-S1", "Smart contracts register", "سجل العقود الذكية"),
@@ -167,6 +180,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M12",
+    short: ["Operations", "العمليات"],
     icon: LifeBuoy,
     screens: [
       s("M12-S1", "Installments & collection", "الأقساط والتحصيل"),
@@ -179,6 +193,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M13",
+    short: ["Reports", "التقارير"],
     icon: BarChart3,
     screens: [
       s("M13-S1", "Reports library", "مكتبة التقارير", "/control/reports"),
@@ -190,6 +205,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M14",
+    short: ["Data & history", "البيانات والسجل التاريخي"],
     icon: Database,
     screens: [
       s("M14-S1", "Data dictionary", "دليل البيانات", "/control/dictionary"),
@@ -200,6 +216,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M15",
+    short: ["Access & audit", "الصلاحيات والتدقيق"],
     icon: ShieldCheck,
     screens: [
       s("M15-S1", "Users & roles", "المستخدمون والأدوار", "/control/staff"),
@@ -211,6 +228,7 @@ export const MODULES: Module[] = [
   },
   {
     code: "M16",
+    short: ["Funding pack", "حزمة التمويل"],
     icon: FileStack,
     screens: [
       s("M16-S1", "Pack builder", "منشئ الحزمة", "/control/packs/new"),
@@ -251,6 +269,9 @@ const t = (key: string, dataset: string, en?: string, ar?: string, params?: Quer
   actions,
 });
 
+// The verification register shows who each party is and where its verification stands — not its money.
+const KYB_COLUMNS = ["ref", "company", "contact", "email", "country", "status", "kyb", "applied", "approved"];
+
 export const DATA_SCREENS: Record<string, DataScreen> = {
   "M02-S2": {
     intro_en: "Every investor. Open one for the 360° profile: identity, purchases, plans, holdings, wallet, withdrawals, certificates, documents and requests.",
@@ -262,11 +283,11 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     intro_ar: "حالة التحقق لكل طرف (Sumsub للمستثمرين والتحقق التجاري للشركات) مربوطة بسجل كل طرف.",
     tabs: [
       t("investors", "investors", "Investors", "المستثمرون", { columns: ["ref", "name", "email", "residence", "nationality", "kyc", "kyc_approved", "joined"] }),
-      t("developers", "developers", "Developers", "المطورون"),
-      t("owners", "owners", "Owners", "الملاك"),
-      t("brokers", "brokers", "Brokers", "الوسطاء"),
-      t("lps", "lps", "Liquidity providers", "مزودو السيولة"),
-      t("partners", "partners", "Partners", "الشركاء"),
+      t("developers", "developers", "Developers", "المطورون", { columns: KYB_COLUMNS }),
+      t("owners", "owners", "Owners", "الملاك", { columns: KYB_COLUMNS }),
+      t("brokers", "brokers", "Brokers", "الوسطاء", { columns: ["ref", "name", "email", "status", "license", "license_expiry", "applied"] }),
+      t("lps", "lps", "Liquidity providers", "مزودو السيولة", { columns: ["ref", "company", "provider", "contact", "email", "country", "status", "kyb", "applied", "approved"] }),
+      t("partners", "partners", "Partners", "الشركاء", { columns: KYB_COLUMNS }),
     ],
   },
   "M03-S2": {
@@ -284,11 +305,18 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     intro_en: "Documents that are missing, expired, about to expire, or could not be archived.",
     intro_ar: "المستندات الناقصة أو المنتهية أو التي توشك على الانتهاء أو التي تعذرت أرشفتها.",
     tabs: [
-      t("expired", "documents", "Expired", "منتهية", { filters: { expired: true } }, "documents"),
-      t("expiring", "documents", "Expiring soon", "تنتهي قريباً", { filters: { expiring: true } }, "documents"),
+      // the party's current document only — an expired copy already replaced needs nothing
+      t("expired", "documents", "Expired", "منتهية", { filters: { expired: true, current: true } }, "documents"),
+      t("expiring", "documents", "Expiring soon", "تنتهي قريباً", { filters: { expiring: true, current: true } }, "documents"),
       t("failed", "documents", "Archiving failed", "تعذرت أرشفتها", { filters: { archive: ["failed"] } }, "documents"),
       t("sumsub", "documents", "Only at Sumsub", "متاحة لدى Sumsub فقط", { filters: { archive: ["provider_only"] } }, "documents"),
-      t("no_docs", "investors", "Investors without documents", "مستثمرون بلا مستندات", { filters: { no_documents: true } }),
+      t("no_docs", "investors", "Investors without documents", "مستثمرون بلا مستندات", { filters: { no_documents: true }, columns: ["ref", "name", "email", "residence", "nationality", "kyc", "kyc_approved", "joined"] }),
+      // M03-C6: every kind of party, not investors only
+      t("no_docs_dev", "developers", "Developers without documents", "مطورون بلا مستندات", { filters: { no_documents: true } }),
+      t("no_docs_owner", "owners", "Owners without documents", "ملاك بلا مستندات", { filters: { no_documents: true } }),
+      t("no_docs_broker", "brokers", "Brokers without documents", "وسطاء بلا مستندات", { filters: { no_documents: true } }),
+      t("no_docs_lp", "lps", "Liquidity providers without documents", "مزودو سيولة بلا مستندات", { filters: { no_documents: true } }),
+      t("no_docs_partner", "partners", "Partners without documents", "شركاء بلا مستندات", { filters: { no_documents: true } }),
       t("no_expiry", "documents", "No expiry date", "بلا تاريخ انتهاء", { dq: "document_no_expiry" }, "documents"),
     ],
   },
@@ -298,9 +326,15 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     tabs: [t("properties", "properties")],
   },
   "M04-S4": {
-    intro_en: "Unit price across offering phases with the effective date of each price.",
-    intro_ar: "سعر الوحدة عبر مراحل الطرح مع تاريخ سريان كل سعر.",
-    tabs: [t("prices", "prices")],
+    intro_en: "Unit price across offering phases with the effective date of each price, the approved valuations, and the prices units changed hands at on the secondary market.",
+    intro_ar: "سعر الوحدة عبر مراحل الطرح مع تاريخ سريان كل سعر، والتقييمات المعتمدة، والأسعار التي انتقلت بها الوحدات في السوق الثانوي.",
+    tabs: [
+      t("prices", "prices", "Offering prices", "أسعار الطرح"),
+      t("valuations", "valuations", "Valuations", "التقييمات"),
+      t("secondary", "secondary_deals", "Secondary-market prices", "أسعار السوق الثانوي", {
+        filters: { status: ["completed"] }, columns: ["ref", "completed", "property", "units", "unit_price", "value"], sort: "-completed",
+      }),
+    ],
     links: [{ en: "Price history report (R-13)", ar: "تقرير سجل الأسعار (R-13)", to: "/control/reports/run/R-13" }],
   },
   "M05-S1": { intro_en: "Developers with their projects, properties and sales.", intro_ar: "المطورون بمشروعاتهم وعقاراتهم ومبيعاتهم.", tabs: [t("developers", "developers")] },

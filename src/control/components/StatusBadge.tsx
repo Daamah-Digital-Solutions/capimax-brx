@@ -34,21 +34,21 @@ export function StatusBadge({ value, label, className }: { value: string; label?
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5",
-        tone === "good" && "border-emerald-200 bg-emerald-50 text-emerald-700",
-        tone === "wait" && "border-amber-200 bg-amber-50 text-amber-700",
-        tone === "bad" && "border-rose-200 bg-rose-50 text-rose-700",
-        tone === "neutral" && "border-slate-200 bg-slate-50 text-slate-600",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-0.5 text-[11.5px] font-semibold leading-5",
+        tone === "good" && "bg-cc-green-100 text-cc-green-700",
+        tone === "wait" && "bg-cc-amber-100 text-cc-amber-600",
+        tone === "bad" && "bg-cc-red-100 text-cc-red-600",
+        tone === "neutral" && "bg-cc-mist-100 text-cc-mist-600",
         className,
       )}
     >
       <span
         className={cn(
           "h-1.5 w-1.5 rounded-full",
-          tone === "good" && "bg-emerald-500",
-          tone === "wait" && "bg-amber-500",
-          tone === "bad" && "bg-rose-500",
-          tone === "neutral" && "bg-slate-400",
+          tone === "good" && "bg-cc-green-500",
+          tone === "wait" && "bg-cc-amber-600",
+          tone === "bad" && "bg-cc-red-600",
+          tone === "neutral" && "bg-cc-mist-400",
         )}
       />
       {shown}

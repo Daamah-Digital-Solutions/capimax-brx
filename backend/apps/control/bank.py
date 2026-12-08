@@ -24,6 +24,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.apps import apps
 from django.db import transaction
+from django.db.models import Q
 
 from .models import BankStatementLine, PlatformBankAccount
 
@@ -131,11 +132,18 @@ def import_lines(account: PlatformBankAccount, rows: list[dict], errors: list[st
     """Store the lines (a line already imported for this account is skipped) and match them."""
     batch = uuid.uuid4().hex[:12]
     imported = duplicates = 0
+    seen: dict[tuple, int] = {}
     with transaction.atomic():
         for row in rows:
-            dup = BankStatementLine.objects.filter(account=account, booked_on=row["booked_on"], amount=row["amount"],
-                                                   reference=row["reference"], description=row["description"]).exists()
-            if dup:
+            # A line counts as already imported only against EARLIER imports, and only as many times as it
+            # appeared there: two genuine identical lines in one statement (e.g. two equal fees on the same
+            # day) are both kept, and re-importing the same file adds nothing.
+            key = (row["booked_on"], row["amount"], row["reference"], row["description"])
+            seen[key] = seen.get(key, 0) + 1
+            before = BankStatementLine.objects.filter(
+                account=account, booked_on=row["booked_on"], amount=row["amount"], reference=row["reference"],
+                description=row["description"]).exclude(import_batch=batch).count()
+            if seen[key] <= before:
                 duplicates += 1
                 continue
             BankStatementLine.objects.create(account=account, currency=row["currency"] or account.currency,
@@ -153,6 +161,9 @@ def _ref_in(ref: str, line: BankStatementLine) -> bool:
     return ref == line.reference.strip().lower() or ref in line.description.lower() or ref in line.reference.lower()
 
 
+GATEWAY_PAYOUT = "gateway_payout"  # matched_id = the gateway's own payout reference
+
+
 def _taken(label):
     return set(BankStatementLine.objects.filter(matched_type=label).values_list("matched_id", flat=True))
 
@@ -164,14 +175,22 @@ def match(account: PlatformBankAccount | None = None) -> int:
     lines = BankStatementLine.objects.filter(matched_type="")
     if account is not None:
         lines = lines.filter(account=account)
+    LPTransaction = apps.get_model("lp", "LPTransaction")
     used_dep, used_wd = _taken("wallets.deposit"), _taken("wallets.withdrawal")
+    used_lp = _taken("lp.lptransaction")
     n = 0
     for line in lines.order_by("booked_on"):
         lo = dt.datetime.combine(line.booked_on - WINDOW, dt.time.min)
         hi = dt.datetime.combine(line.booked_on + WINDOW, dt.time.max)
         hit = None
+        same_account = Q(platform_account__isnull=True) | Q(platform_account=line.account_id)
         if line.amount > 0:
-            cands = Deposit.objects.filter(payment_method="bank", created_at__date__gte=lo.date(),
+            # Only money that was actually credited to the client can reconcile a bank receipt; a pending or
+            # failed deposit stays unmatched so the line surfaces as "received, not credited". Deposits are USD.
+            if (line.currency or "USD") != "USD":
+                continue
+            cands = Deposit.objects.filter(same_account, payment_method="bank", status="completed", credited=True,
+                                           created_at__date__gte=lo.date(),
                                            created_at__date__lte=hi.date()).exclude(pk__in=used_dep)
             by_ref = [d for d in cands if _ref_in(d.reference, line) and abs(d.amount - line.amount) <= TOLERANCE]
             by_amount = [d for d in cands if abs(d.amount - line.amount) <= TOLERANCE]
@@ -179,7 +198,8 @@ def match(account: PlatformBankAccount | None = None) -> int:
             label, used = "wallets.deposit", used_dep
         else:
             out = -line.amount
-            cands = Withdrawal.objects.filter(method="bank", status="completed").exclude(pk__in=used_wd)
+            cands = Withdrawal.objects.filter(same_account, method="bank", status="completed",
+                                              currency=line.currency or "USD").exclude(pk__in=used_wd)
             cands = [w for w in cands if w.processed_at and lo.date() <= w.processed_at.date() <= hi.date()]
 
             def same(w):
@@ -190,6 +210,16 @@ def match(account: PlatformBankAccount | None = None) -> int:
             by_amount = [w for w in cands if same(w)]
             hit = by_ref[0] if by_ref else (by_amount[0] if len(by_amount) == 1 else None)
             label, used = "wallets.withdrawal", used_wd
+            if hit is None and not by_amount:
+                # D12: a liquidity provider's bank withdrawal (USD).
+                lps = LPTransaction.objects.filter(same_account, tx_type="withdrawal", withdrawal_method="bank",
+                                                   status="completed",
+                                                   currency=line.currency or "USD").exclude(pk__in=used_lp)
+                lps = [t for t in lps if t.processed_at and lo.date() <= t.processed_at.date() <= hi.date()
+                       and abs(t.amount - out) <= TOLERANCE]
+                by_ref = [t for t in lps if _ref_in(t.bank_reference, line)]
+                hit = by_ref[0] if by_ref else (lps[0] if len(lps) == 1 else None)
+                label, used = "lp.lptransaction", used_lp
         if hit is not None:
             line.matched_type, line.matched_id = label, str(hit.pk)
             line.save(update_fields=["matched_type", "matched_id"])
@@ -202,10 +232,21 @@ def set_match(line: BankStatementLine, kind: str | None, pk: str | None):
     """Manual match / unmatch by staff (the reconciliation run picks it up)."""
     if not kind:
         line.matched_type, line.matched_id = "", ""
+    elif kind == "gateway_payout":
+        # D12: money the card / crypto gateway paid out to the platform's account in one transfer
+        # (many payments together) — there is no single platform record, so staff name the payout.
+        payout = str(pk or "").strip()
+        if len(payout) < 4:
+            raise StatementError("Enter the gateway's payout reference (e.g. Stripe po_…).")
+        if line.amount <= 0:
+            raise StatementError("A gateway payout is money coming in.")
+        line.matched_type, line.matched_id = GATEWAY_PAYOUT, payout[:64]
     else:
-        label = {"deposit": "wallets.deposit", "withdrawal": "wallets.withdrawal"}.get(kind)
+        label = {"deposit": "wallets.deposit", "withdrawal": "wallets.withdrawal",
+                 "lp_withdrawal": "lp.lptransaction"}.get(kind)
         if label is None:
-            raise StatementError("Match a line to a deposit or a withdrawal.")
+            raise StatementError("Match a line to a deposit, a withdrawal, a liquidity provider's withdrawal "
+                                 "or a gateway payout.")
         model = apps.get_model(label)
         obj = model.objects.filter(pk=pk).first()
         if obj is None:
@@ -214,6 +255,14 @@ def set_match(line: BankStatementLine, kind: str | None, pk: str | None):
             raise StatementError("That record is already matched to another bank line.")
         if (label == "wallets.deposit") != (line.amount > 0):
             raise StatementError("Incoming lines match deposits; outgoing lines match withdrawals.")
+        if label == "lp.lptransaction" and not (obj.tx_type == "withdrawal" and obj.status == "completed"):
+            raise StatementError("Only a completed withdrawal can be matched.")
+        if label == "wallets.deposit" and not (obj.status == "completed" and obj.credited):
+            raise StatementError("Only a completed deposit credited to the client can be matched.")
+        if label == "wallets.withdrawal" and obj.status != "completed":
+            raise StatementError("Only a completed withdrawal can be matched.")
+        if obj.platform_account_id and obj.platform_account_id != line.account_id:
+            raise StatementError("That record belongs to another platform bank account.")
         line.matched_type, line.matched_id = label, str(obj.pk)
     line.save(update_fields=["matched_type", "matched_id"])
     return line

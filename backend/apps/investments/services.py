@@ -25,7 +25,7 @@ from apps.notifications.services import NotificationType, notify
 from apps.properties.models import Property
 from apps.wallets.models import OwnershipToken, UserWallet, WalletTransaction
 
-from .models import RESALE_PAYMENT_METHODS, Investment, PaymentStatus
+from .models import PLAN_SPLIT_METHOD, RESALE_PAYMENT_METHODS, Investment, PaymentStatus
 
 log = logging.getLogger(__name__)
 
@@ -861,15 +861,15 @@ def mint_investment(investment: Investment) -> dict:
         # tx to record; the OwnershipToken + Investment + BalanceTransaction are the
         # trail (the same shape seed_demo produces for ledger holdings).
         if result is not None:
-            WalletTransaction.objects.create(
-                wallet=wallet,
+            from apps.wallets.chain_log import log_mint
+
+            log_mint(
+                wallet,
                 tx_hash=result["tx_hash"],          # REAL chain hash
-                tx_type="mint",
-                amount=inv.amount_invested,
-                token_symbol=inv.token_symbol,
-                status="confirmed",
-                block_number=result.get("block_number"),  # REAL block
+                block=result.get("block_number"),   # REAL block
                 chain_id=result.get("chain_id"),
+                amount=inv.amount_invested, symbol=inv.token_symbol, units=int(inv.token_amount),
+                property_slug=prop.slug, source=inv,
             )
 
         inv.tokens_minted = True
@@ -978,13 +978,18 @@ def _refund_to_wallet(inv: Investment, reason: str) -> None:
     inv.save(update_fields=["payment_status", "refunded_at", "refund_reason", "updated_at"])
     if inv.installment_plan_id:
         # The down-payment never settled, so the plan never started: void it + its schedule.
-        voided = InstallmentPlan.objects.filter(
-            pk=inv.installment_plan_id, status=InstallmentPlanStatus.DRAFT
-        ).update(status=InstallmentPlanStatus.CANCELLED, updated_at=timezone.now())
+        from apps.control.audit import audited_update
+
+        voided = audited_update(
+            InstallmentPlan.objects.filter(pk=inv.installment_plan_id, status=InstallmentPlanStatus.DRAFT),
+            note="down payment refunded", status=InstallmentPlanStatus.CANCELLED,
+        )
         if voided:
-            InstallmentPayment.objects.filter(
-                plan_id=inv.installment_plan_id, status=InstallmentPaymentStatus.PENDING
-            ).update(status=InstallmentPaymentStatus.CANCELLED)
+            audited_update(
+                InstallmentPayment.objects.filter(
+                    plan_id=inv.installment_plan_id, status=InstallmentPaymentStatus.PENDING),
+                note="plan voided (down payment refunded)", status=InstallmentPaymentStatus.CANCELLED,
+            )
     notify(
         inv.user, Notification.Type.PURCHASE_REFUNDED,
         params={
@@ -1028,9 +1033,55 @@ def settle_investment(investment: Investment) -> dict:
     return mint_investment(inv)
 
 
+def plan_holding(plan):
+    """The purchase row holding `plan` now: the latest open takeover of the whole plan, else the
+    plan's own purchase (the original one, or a part bought from another plan) — None if closed."""
+    taken = (Investment.objects.filter(assumed_plan=plan, closed_at__isnull=True, payment_status=PaymentStatus.COMPLETED)
+             .order_by("-created_at").first())
+    if taken is not None:
+        return taken
+    return (Investment.objects.filter(installment_plan=plan, is_installment=True, closed_at__isnull=True)
+            .order_by("created_at").first())
+
+
+def holding_figures(inv, plan) -> dict:
+    """What a holding of `plan` stands at now (the Control Center's purchase figures):
+    a takeover = the seller's cash at the takeover (value − the installments not paid before it,
+    never below 0) + the installments paid since; the plan's own purchase = the down payment + the
+    installments paid (a part bought from another plan: with the part already paid when bought)."""
+    from apps.installments.models import InstallmentPaymentStatus as S
+
+    rows = list(plan.payments.all())
+    paid = [r for r in rows if r.status == S.PAID]
+    zero = Decimal("0")
+    if inv.assumed_plan_id == plan.pk:
+        before = sum((Decimal(r.amount) for r in paid if r.paid_at and r.paid_at < inv.created_at), zero)
+        owed_then = sum((Decimal(r.amount) for r in rows), zero) - before
+        cash = max(zero, Decimal(inv.amount_invested) - owed_then)
+        since = sum((Decimal(r.amount) for r in paid if r.paid_at and r.paid_at >= inv.created_at), zero)
+        return {"paid": cash + since, "upfront": cash}
+    down = Decimal(inv.down_payment_amount or 0) if inv.payment_status == PaymentStatus.COMPLETED else zero
+    upfront = down
+    if inv.payment_method == PLAN_SPLIT_METHOD:
+        upfront += sum((Decimal(r.amount) for r in paid if r.paid_at and r.paid_at < inv.created_at), zero)
+    return {"paid": down + sum((Decimal(r.amount) for r in paid), zero), "upfront": upfront}
+
+
+def close_plan_holding(plan, at=None):
+    """The whole plan changes hands: freeze its current holding as it stands (see the fields)."""
+    inv = plan_holding(plan)
+    if inv is None:
+        return None
+    f = holding_figures(inv, plan)
+    Investment.objects.filter(pk=inv.pk).update(
+        closed_at=at or timezone.now(), closed_units=inv.token_amount, closed_value=inv.amount_invested,
+        closed_paid=f["paid"], closed_upfront=f["upfront"])
+    return inv
+
+
 def record_acquisition_cost(
     *, user, property_slug, property_name, token_symbol, token_amount,
-    amount_paid, wallet=None, source,
+    amount_paid, wallet=None, source, plan=None,
 ):
     """
     Record a COST-BASIS row (a completed `Investment`) for tokens acquired on the
@@ -1051,6 +1102,8 @@ def record_acquisition_cost(
     prop = Property.objects.filter(slug=property_slug).first()
     if prop is None:
         return None
+    if plan is not None:
+        close_plan_holding(plan)   # the seller's holding, frozen before the plan's rows move on
     inv = Investment.objects.create(
         user=user,
         property=prop,
@@ -1065,6 +1118,7 @@ def record_acquisition_cost(
         tokens_minted=True,
         minted_at=timezone.now(),
         wallet=wallet,
+        assumed_plan=plan,
     )
     # Units that reach the investor by a market purchase, transfer or gift get their
     # ownership certificate at once — already fully paid, so it is final.

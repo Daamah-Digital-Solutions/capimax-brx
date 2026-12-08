@@ -15,12 +15,13 @@ import io
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
+from django.db.models import Q
 from django.utils import timezone
 
 from . import kpis
 from .datasets import base as ds_base
 from .exports import (PDF_MAX_ROWS, PLATFORM, pdf_label, pdf_raw, period_text, ExportError, _header, _label, _PDF_WEIGHT, collect,
-                      export_grant)
+                      export_grant, xl_format, xl_value)
 from .permissions import grant_for
 
 CATEGORIES = {
@@ -44,6 +45,64 @@ SUBJECTS = {
 }
 
 
+PDF_MAX_COLS = 9   # what an A4 page shows legibly; a section may name its own (Section.pdf)
+
+# What each wide list prints on an A4 PDF page (Excel/CSV keep every column): who or what the row is,
+# then the figures and statuses the report is read for. A one-subject report leaves out the subject
+# itself (it is in the header). Keyed by (report code, section dataset); grouped sections never use it.
+PDF_COLUMNS = {
+    ("R-01", "investors"): ("ref", "name", "email", "residence", "kyc", "joined", "purchases", "invested", "balance"),
+    ("R-03", "investors"): ("ref", "name", "email", "joined", "kyc", "first_deposit", "first_purchase", "stage",
+                            "invested"),
+    ("R-09", "properties"): ("name", "country", "construction", "offering", "value", "supply", "sold", "sales",
+                             "holders"),
+    ("R-12", "purchases"): ("ref", "date", "investor", "units", "unit_price", "value", "paid", "remaining", "owned"),
+    ("R-12", "holdings"): ("ref", "holder", "holder_role", "units", "locked", "value", "pct", "acquired", "status"),
+    ("R-14", "rent_periods"): ("property", "period", "collected", "expenses", "distributed", "remaining",
+                               "expected_yield", "realised_yield"),
+    ("R-19", "installment_plans"): ("ref", "investor", "property", "total", "paid", "outstanding", "overdue",
+                                    "next_due", "status"),
+    ("R-21", "secondary_deals"): ("ref", "seller", "buyer", "property", "units", "value", "seller_cash", "status",
+                                  "completed"),
+    ("R-23", "secondary_deals"): ("ref", "completed", "seller", "buyer", "property", "units", "value", "seller_cash",
+                                  "seller_units_after"),
+    ("R-23", "lp_deals"): ("ref", "completed", "seller", "lp", "property", "units", "unit_price", "value",
+                           "seller_units_after"),
+    ("R-24", "lp_transactions"): ("ref", "date", "lp", "type", "money_in", "money_out", "currency", "status",
+                                  "reference"),
+    ("R-25", "lp_transactions"): ("ref", "date", "type", "money_in", "money_out", "currency", "status", "method",
+                                  "reference"),
+    ("R-25", "lp_deals"): ("ref", "listed", "seller", "property", "units", "unit_price", "value", "fee", "status"),
+    ("R-25", "lp_positions"): ("property", "units", "cost", "value", "status", "bought", "sold", "deal"),
+    ("R-29", "deposits"): ("ref", "date", "party", "method", "amount", "reference", "account", "status",
+                           "credited_at"),
+    ("R-30", "withdrawals"): ("ref", "date", "party", "amount", "currency", "method", "destination", "status",
+                              "processed"),
+    ("R-32", "gateway_events"): ("received", "provider", "type", "payment", "amount", "currency", "status",
+                                 "duplicate", "handled"),
+    ("R-33", "exceptions"): ("ref", "detected", "kind", "party", "property", "amount", "status", "assignee",
+                             "age_days"),
+    ("R-37", "commissions"): ("ref", "date", "broker", "investor", "property", "commission", "status",
+                              "paid_amount", "remaining"),
+    ("R-39", "commissions"): ("ref", "date", "investor", "property", "commission", "status", "paid_amount",
+                              "remaining", "paid_at"),
+    ("R-39", "withdrawals"): ("ref", "date", "amount", "currency", "method", "destination", "status", "processed",
+                              "payout_ref"),
+    ("R-40", "contracts"): ("property", "address", "network", "standard", "deployed", "supply", "onchain_supply",
+                            "state", "audit_ref"),
+    ("R-41", "chain_txs"): ("date", "hash", "type", "direction", "party", "property", "units", "amount", "status"),
+    ("R-42", "exceptions"): ("ref", "detected", "kind", "party", "property", "amount", "status", "assignee",
+                             "age_days"),
+    ("R-44", "developers"): ("company", "country", "status", "kyb", "projects", "properties", "sales", "credited",
+                             "wallet_balance"),
+    ("R-44", "owners"): ("company", "country", "status", "kyb", "properties", "sales", "credited", "paid_out",
+                         "wallet_balance"),
+    ("R-44", "lps"): ("company", "country", "status", "kyb", "committed", "balance", "used", "units",
+                      "positions_value"),
+    ("R-44", "brokers"): ("name", "email", "status", "code", "rate", "referrals", "commissions", "paid", "applied"),
+}
+
+
 @dataclass(frozen=True)
 class Section:
     dataset: str
@@ -55,6 +114,10 @@ class Section:
     measures: tuple | None = None         # ((as, fn, column, unit, en, ar), …)
     pin: Callable | None = None           # subject object → {path: value}
     use_period: bool = True               # the report period applies to this section's dataset date
+    no_totals: bool = False               # a grand total would add unlike things (e.g. different books)
+    period_filter: str | None = None      # a daterange filter that takes the period instead of the dataset date
+    pdf: tuple = ()                       # the columns a PDF page has room for (Excel/CSV keep them all);
+                                          # empty → the first PDF_MAX_COLS of the section's columns
 
 
 @dataclass(frozen=True)
@@ -96,10 +159,13 @@ LIBRARY: list[Report] = [
                     measures=(("n", "count", None, COUNT, "Investors", "المستثمرون"),
                               ("v", "sum", "invested", MONEY, "Invested (USD)", "المستثمر (دولار)"))),)),
     Report("R-03", "investors", "Verification & activation path", "مسار التحقق والتفعيل",
-           "Registration, verification and first purchase of each investor registered in the period.",
-           "التسجيل والتحقق وأول شراء لكل مستثمر مسجل خلال الفترة.",
-           (Section("investors", columns=C("ref", "name", "email", "joined", "kyc", "kyc_approved", "purchases",
-                                           "invested", "balance")),
+           "Registration, verification, first deposit and first purchase of each investor registered in the period, "
+           "and how many reached each stage.",
+           "التسجيل والتحقق وأول إيداع وأول شراء لكل مستثمر مسجل خلال الفترة، وعدد من بلغ كل مرحلة.",
+           (Section("investors", columns=C("ref", "name", "email", "joined", "kyc", "kyc_approved", "first_deposit",
+                                           "first_purchase", "stage", "purchases", "invested", "balance")),
+            Section("investors", "By stage reached", "حسب المرحلة التي بلغها", group_by=("stage",),
+                    measures=(("n", "count", None, COUNT, "Investors", "المستثمرون"),)),
             Section("investors", "By verification status", "حسب حالة التحقق", group_by=("kyc",),
                     measures=(("n", "count", None, COUNT, "Investors", "المستثمرون"),)))),
     Report("R-04", "investors", "Current unit holders", "حملة الوحدات حالياً",
@@ -123,14 +189,22 @@ LIBRARY: list[Report] = [
     Report("R-07", "investors", "Individual investor statement", "كشف حساب مستثمر",
            "Everything one investor did: purchases, installments, holdings, wallet, withdrawals, certificates.",
            "كل ما قام به مستثمر واحد: المشتريات والأقساط والملكية والمحفظة والسحوبات والشهادات.",
-           (Section("purchases", "Purchases", "المشتريات", pin=lambda u: {"user_id": u.pk}),
-            Section("installments", "Installments", "الأقساط", pin=lambda u: {"plan__investor_id": u.pk}),
+           # Every row is the same investor (named once in the header), so the PDF spends its columns
+           # on the figures: fees, paid and remaining are what a statement is read for.
+           (Section("purchases", "Purchases", "المشتريات", pin=lambda u: {"user_id": u.pk},
+                    pdf=("ref", "date", "property", "units", "value", "fees", "paid", "remaining", "status")),
+            Section("installments", "Installments", "الأقساط", pin=lambda u: {"held_by_id": u.pk},
+                    pdf=("ref", "property", "sequence", "due", "amount", "status", "paid_at", "days_overdue")),
             Section("holdings", "Units held", "الوحدات المملوكة", pin=lambda u: {"wallet__user_id": u.pk},
-                    use_period=False),
-            Section("wallet_entries", "Wallet movements", "حركة المحفظة", pin=lambda u: {"balance__user_id": u.pk}),
-            Section("withdrawals", "Withdrawals", "السحوبات", pin=lambda u: {"user_id": u.pk}),
-            Section("distribution_payouts", "Returns", "العوائد", pin=lambda u: {"user_id": u.pk}),
-            Section("certificates", "Certificates", "الشهادات", pin=lambda u: {"user_id": u.pk})),
+                    use_period=False, pdf=("property", "units", "locked", "value", "pct", "acquired", "status")),
+            Section("wallet_entries", "Wallet movements", "حركة المحفظة", pin=lambda u: {"balance__user_id": u.pk},
+                    pdf=("ref", "date", "type", "amount", "balance_after", "status", "linked", "memo")),
+            Section("withdrawals", "Withdrawals", "السحوبات", pin=lambda u: {"user_id": u.pk},
+                    pdf=("ref", "date", "amount", "currency", "method", "destination", "status", "processed")),
+            Section("distribution_payouts", "Returns", "العوائد", pin=lambda u: {"user_id": u.pk},
+                    pdf=("property", "period", "units", "pct", "amount", "credited", "date")),
+            Section("certificates", "Certificates", "الشهادات", pin=lambda u: {"user_id": u.pk},
+                    pdf=("number", "property", "units", "value", "purchase", "status", "issued"))),
            subject="investor", kind="statement"),
     Report("R-08", "investors", "Registrations by referral source", "التسجيلات حسب مصدر الإحالة",
            "Investors registered in the period by source (broker code or direct), with what they invested.",
@@ -141,7 +215,7 @@ LIBRARY: list[Report] = [
     # ------------------------------------------------------------ properties (6)
     Report("R-09", "properties", "Property portfolio", "محفظة العقارات",
            "Every property with value, offering, units sold and holders.",
-           "كل عقار مع القيمة والطرح والوحدات المباعة والحملة.",
+           "كل عقار مع القيمة والطرح والوحدات المباعة والحائزين.",
            (Section("properties", columns=C("ref", "name", "country", "city", "project", "developer", "model",
                                             "construction", "offering", "value", "price", "supply", "sold",
                                             "remaining", "sales", "buyers", "holders", "expected_yield"),
@@ -153,7 +227,7 @@ LIBRARY: list[Report] = [
                               ("v", "sum", "value", MONEY, "Approved value (USD)", "القيمة المعتمدة (دولار)"))),)),
     Report("R-11", "properties", "Sales by property", "المبيعات حسب العقار",
            "Completed primary sales of each property in the period.", "المبيعات الأولية المكتملة لكل عقار خلال الفترة.",
-           (Section("purchases", group_by=("property",), params={"filters": {"status": ["completed"], "primary": True}},
+           (Section("purchases", group_by=("property",), params={"filters": {"status": ["completed"], "primary": True}}, period_filter="sold_on",
                     measures=(("v", "sum", "value", MONEY, "Sales (USD)", "المبيعات (دولار)"),
                               ("u", "sum", "units", COUNT, "Units", "الوحدات"),
                               ("b", "distinct", "investor", COUNT, "Buyers", "المشترون"),
@@ -163,13 +237,20 @@ LIBRARY: list[Report] = [
            "كل مشترٍ لعقار واحد مع الوحدات والقيمة والمدفوع والمتبقي.",
            (Section("purchases", "Purchases", "المشتريات", columns=C(
                "ref", "date", "investor", "channel", "units", "unit_price", "value", "fees", "paid", "remaining",
-               "status"), params={"filters": {"status": ["completed"]}}, pin=lambda p: {"property_id": p.pk}),
-            Section("holdings", "Current holders", "الحملة الحاليون", pin=lambda p: {"property_id": p.slug},
+               "owned", "status"), params={"filters": {"status": ["completed"]}}, pin=lambda p: {"property_id": p.pk}),
+            Section("holdings", "Current holders", "الحائزون الحاليون", pin=lambda p: {"property_id": p.slug},
                     use_period=False)),
            subject="property", kind="statement"),
     Report("R-13", "properties", "Price & valuation history", "سجل الأسعار والتقييم",
-           "Every unit-price change with its effective date and offering phase.",
-           "كل تغيير في سعر الوحدة مع تاريخ سريانه ومرحلة الطرح.", (Section("prices"),)),
+           "Every unit-price change with its effective date and offering phase, every valuation on record, "
+           "and the prices units changed hands for on the secondary market.",
+           "كل تغيير في سعر الوحدة مع تاريخ سريانه ومرحلة الطرح، وكل تقييم مسجل، وأسعار تداول الوحدات في "
+           "السوق الثانوي.",
+           (Section("prices"), Section("valuations", "Valuations", "التقييمات"),
+            # M04-C6: what units actually changed hands for on the secondary market
+            Section("secondary_deals", "Secondary-market prices", "أسعار السوق الثانوي",
+                    columns=C("ref", "completed", "property", "units", "unit_price", "value"),
+                    params={"filters": {"status": ["completed"]}}, period_filter="completed"))),
     Report("R-14", "properties", "Expected vs realised yield", "العائد المتوقع مقابل المحقق",
            "Rent collected and distributed per period, with expected and realised yield.",
            "الإيجار المحصل والموزع لكل فترة مع العائد المتوقع والمحقق.",
@@ -178,13 +259,13 @@ LIBRARY: list[Report] = [
     # ------------------------------------------------------------ sales & collection (6)
     Report("R-15", "sales", "Daily & monthly primary sales", "المبيعات الأولية اليومية والشهرية",
            "Completed primary sales per day and per month in the period.", "المبيعات الأولية المكتملة يومياً وشهرياً خلال الفترة.",
-           (Section("purchases", "By day", "يومياً", group_by=("period:day",),
-                    params={"filters": {"status": ["completed"], "primary": True}},
+           (Section("purchases", "By day", "يومياً", group_by=("period:day@sold_at",),
+                    params={"filters": {"status": ["completed"], "primary": True}}, period_filter="sold_on",
                     measures=(("v", "sum", "value", MONEY, "Sales (USD)", "المبيعات (دولار)"),
                               ("u", "sum", "units", COUNT, "Units", "الوحدات"),
                               ("n", "count", None, COUNT, "Purchases", "عمليات الشراء"))),
-            Section("purchases", "By month", "شهرياً", group_by=("period:month",),
-                    params={"filters": {"status": ["completed"], "primary": True}},
+            Section("purchases", "By month", "شهرياً", group_by=("period:month@sold_at",),
+                    params={"filters": {"status": ["completed"], "primary": True}}, period_filter="sold_on",
                     measures=(("v", "sum", "value", MONEY, "Sales (USD)", "المبيعات (دولار)"),
                               ("u", "sum", "units", COUNT, "Units", "الوحدات"),
                               ("n", "count", None, COUNT, "Purchases", "عمليات الشراء"))))),
@@ -230,9 +311,21 @@ LIBRARY: list[Report] = [
                                                  "age_days"),
                     params={"filters": {"status": ["listed"]}, "sort": "-age_days"}, use_period=False),)),
     Report("R-23", "markets", "Partial exit", "الخروج الجزئي",
-           "Sales of installment positions (all or part of a plan) on the secondary market.",
-           "بيع مراكز التقسيط (كل الخطة أو جزء منها) في السوق الثانوي.",
-           (Section("secondary_deals", params={"filters": {"plan": True}}),)),
+           "Investors who sold part of their units and kept the rest — on the secondary market (fully paid units or "
+           "part of an installment plan) and to liquidity providers — with the units first offered, the units they "
+           "held right after the sale, the units they hold today and, for plans, the principal paid and taken over.",
+           "المستثمرون الذين باعوا جزءاً من وحداتهم واحتفظوا بالباقي — في السوق الثانوي (وحدات مدفوعة بالكامل أو جزء "
+           "من خطة تقسيط) ولمزودي السيولة — مع الوحدات المعروضة أصلاً والوحدات التي بقيت معهم بعد البيع مباشرة "
+           "والتي يملكونها اليوم، وللخطط الأصل المسدد والمنتقل.",
+           (Section("secondary_deals", "Secondary market", "السوق الثانوي",
+                    columns=C("ref", "completed", "seller", "buyer", "property", "units", "unit_price", "value",
+                              "seller_cash", "plan", "plan_part", "paid_principal", "assumed_principal",
+                              "offered_units", "seller_units_after", "seller_units_now"),
+                    params={"filters": {"status": ["completed"], "partial": True}}, period_filter="completed"),
+            Section("lp_deals", "Liquidity providers", "مزودو السيولة",
+                    columns=C("ref", "completed", "seller", "lp", "property", "units", "unit_price", "value",
+                              "seller_units_after", "seller_units_now"),
+                    params={"filters": {"status": ["completed"], "partial": True}}, period_filter="completed"))),
     Report("R-24", "markets", "LP transactions", "عمليات مزودي السيولة",
            "Deposits, withdrawals and settlements of liquidity providers.", "إيداعات وسحوبات وتسويات مزودي السيولة.",
            (Section("lp_transactions"),)),
@@ -263,7 +356,8 @@ LIBRARY: list[Report] = [
     Report("R-31", "finance", "Bank reconciliation", "المطابقة البنكية",
            "Bank statement lines and what they were matched to.", "حركات كشف الحساب البنكي وما طوبقت معه.",
            (Section("statement_lines"),
-            Section("recon_runs", "Reconciliation runs", "عمليات المطابقة"))),
+            Section("recon_runs", "Bank reconciliation runs", "عمليات المطابقة البنكية",
+                    params={"filters": {"kind": ["bank"]}}))),
     Report("R-32", "finance", "Gateway reconciliation", "مطابقة بوابات الدفع",
            "Every Stripe and NOWPayments notification, duplicates and reversals.",
            "كل إشعارات Stripe وNOWPayments والمكرر والمعكوس منها.", (Section("gateway_events"),)),
@@ -277,7 +371,7 @@ LIBRARY: list[Report] = [
     Report("R-35", "finance", "Statements by legal entity", "القوائم حسب الكيان القانوني",
            "Money in each book (revenue, client money, payables) per legal entity in the period.",
            "الأموال في كل دفتر (الإيرادات وأموال العملاء والمستحقات) لكل كيان قانوني خلال الفترة.",
-           (Section("platform_ledger", group_by=("entity", "book"),
+           (Section("platform_ledger", group_by=("entity", "book"), no_totals=True,
                     measures=(("v", "sum", "amount", MONEY, "Net (USD)", "الصافي (دولار)"),
                               ("n", "count", None, COUNT, "Entries", "القيود"))),)),
     # ------------------------------------------------------------ brokers (4)
@@ -306,8 +400,16 @@ LIBRARY: list[Report] = [
            subject="broker", kind="statement"),
     # ------------------------------------------------------------ digital ownership (4)
     Report("R-40", "ownership", "Smart contracts register", "سجل العقود الذكية",
-           "Every property contract on the blockchain with network, standard and verification.",
-           "كل عقد ذكي للعقارات على البلوكتشين مع الشبكة والمعيار والتحقق.", (Section("contracts", use_period=False),)),
+           "Every property contract on the blockchain: property, network, address, standard, version, deployment, "
+           "units (register and on-chain), state and audit report — and the properties with no contract yet.",
+           "كل عقد ذكي للعقارات على البلوكتشين: العقار والشبكة والعنوان والمعيار والإصدار والنشر والوحدات (السجل "
+           "والبلوكشين) والحالة وتقرير التدقيق — والعقارات التي لا عقد لها بعد.",
+           (Section("contracts", columns=C("property", "address", "network", "standard", "version", "deployed", "tx",
+                                           "supply", "onchain_supply", "state", "audit_ref", "explorer"),
+                    use_period=False),
+            Section("properties", "Properties without a smart contract", "عقارات بلا عقد ذكي",
+                    columns=C("ref", "name", "country", "published", "supply"),
+                    params={"filters": {"no_contract": True}}, use_period=False))),
     Report("R-41", "ownership", "Blockchain transactions", "معاملات البلوكتشين",
            "Every on-chain transaction of client wallets.", "كل معاملات محافظ العملاء على البلوكتشين.",
            (Section("chain_txs"),)),
@@ -324,13 +426,23 @@ LIBRARY: list[Report] = [
             Section("pending_certificates", "Pending", "المعلقة", use_period=False))),
     # ------------------------------------------------------------ compliance & audit (4)
     Report("R-44", "compliance", "Missing & expired documents", "المستندات الناقصة والمنتهية",
-           "Documents expired or expiring within 30 days, and verified investors with no document archived.",
-           "المستندات المنتهية أو التي تنتهي خلال 30 يوماً، والمستثمرون المتحقق منهم بلا مستندات مؤرشفة.",
-           (Section("documents", "Expired or expiring", "منتهية أو قاربت", params={"filters": {"expiring": True}},
+           "Current documents expired or expiring within the warning period (archiving settings), documents that "
+           "could not be archived, and approved investors, companies, providers and brokers with no document archived.",
+           "المستندات الحالية المنتهية أو التي تنتهي خلال فترة التنبيه (إعدادات الأرشفة)، والمستندات التي تعذرت "
+           "أرشفتها، والمستثمرون والشركات والمزودون والوسطاء المعتمدون بلا مستندات مؤرشفة.",
+           (Section("documents", "Expired or expiring", "منتهية أو قاربت",
+                    params={"filters": {"expiring": True, "current": True}},
                     use_period=False),
+            Section("documents", "Archiving failed", "تعذرت أرشفتها",
+                    params={"filters": {"archive": ["failed"]}}, use_period=False),
             Section("investors", "Verified, no document archived", "متحقق منهم بلا مستند مؤرشف",
                     columns=C("ref", "name", "email", "kyc", "kyc_approved"),
-                    params={"filters": {"kyc": ["approved"], "no_documents": True}}, use_period=False))),
+                    params={"filters": {"kyc": ["approved"], "no_documents": True}}, use_period=False),
+            *[Section(ds, f"{en}: approved, no document archived", f"{ar}: معتمدون بلا مستند مؤرشف",
+                      params={"filters": {"status": ["approved"], "no_documents": True}}, use_period=False)
+              for ds, en, ar in (("developers", "Developers", "المطورون"), ("owners", "Owners", "الملاك"),
+                                 ("lps", "Liquidity providers", "مزودو السيولة"), ("partners", "Partners", "الشركاء"),
+                                 ("brokers", "Brokers", "الوسطاء"))])),
     Report("R-45", "compliance", "Documents archive status", "حالة أرشيف المستندات",
            "Archived documents by archive status and party type.", "المستندات المؤرشفة حسب حالة الأرشفة ونوع الطرف.",
            (Section("documents", group_by=("archive", "party_type"), use_period=False,
@@ -384,14 +496,19 @@ def section_params(section: Section, period: dict | None, subject=None, extra: d
     if section.columns:
         params["columns"] = list(section.columns)
     if period and section.use_period:
-        params["period"] = dict(period)
+        if section.period_filter:
+            params.setdefault("filters", {})[section.period_filter] = dict(period)
+        else:
+            params["period"] = dict(period)
     if section.pin and subject is not None:
         params["pin"] = {k: str(v) for k, v in section.pin(subject).items()}
         params["include_test"] = True   # a statement shows the subject's own records
     if extra:
+        fixed = set((raw.get("filters") or {}).keys()) if isinstance(raw, dict) else set()
         for k, v in extra.items():
             if k == "filters":
-                params.setdefault("filters", {}).update(v)
+                # a person's filter narrows the section; it never replaces what defines the report
+                params.setdefault("filters", {}).update({fk: fv for fk, fv in v.items() if fk not in fixed})
             else:
                 params[k] = v
     if section.group_by:
@@ -409,7 +526,7 @@ def run_section(section: Section, grant, period, subject=None, page=1, page_size
                                                           if k not in ("group_by", "measures")}}
     if section.group_by:
         res = ds_base.group(ds, params, grant)
-        head.update({"by": res["by"], "groups": res["groups"], "totals": res["totals"],
+        head.update({"by": res["by"], "groups": res["groups"], "totals": {} if section.no_totals else res["totals"],
                      "series": [{"key": m[0], "fn": m[1], "column": m[2], "unit": m[3], "en": m[4], "ar": m[5]}
                                 for m in section.measures],
                      "labels": {**res.get("labels", {}),
@@ -421,7 +538,7 @@ def run_section(section: Section, grant, period, subject=None, page=1, page_size
     return head
 
 
-def describe_report(r: Report):
+def describe_report(r: Report, grant=None):
     return {"code": r.code, "category": r.category, "category_en": CATEGORIES[r.category][0],
             "category_ar": CATEGORIES[r.category][1], "en": r.en, "ar": r.ar, "description_en": r.desc_en,
             "description_ar": r.desc_ar, "kind": r.kind, "subject": r.subject,
@@ -429,23 +546,272 @@ def describe_report(r: Report):
             "subject_ar": SUBJECTS[r.subject][2] if r.subject else None,
             "subject_dataset": SUBJECTS[r.subject][0] if r.subject else None,
             "sections": [{"dataset": s.dataset, "en": s.en or ds_base.get(s.dataset).en,
-                          "ar": s.ar or ds_base.get(s.dataset).ar, "grouped": bool(s.group_by)} for s in r.sections],
+                          "ar": s.ar or ds_base.get(s.dataset).ar, "grouped": bool(s.group_by),
+                          "scope": ds_base.scope_supported(ds_base.get(s.dataset)),
+                          "filters": [f.key for f in ds_base.get(s.dataset).filters
+                                      if ds_base.filter_usable(f, grant) and f.key not in ((s.params.get("filters") or {}) if isinstance(s.params, dict)
+                                                       else {})]}
+                         for s in r.sections],
             "kpis": list(r.kpi_codes),
             "uses_period": any(s.use_period and ds_base.get(s.dataset).date_field for s in r.sections) or bool(r.kpi_codes)}
 
 
-def run(report: Report, grant, period=None, subject_id=None, page=1, page_size=50):
+def subject_label(report: Report, subject, grant, lang: str = "en") -> str:
+    """The statement's subject as a person reads it — and masked exactly like that role sees the
+    person in the lists (a property's name is not personal data)."""
+    from .permissions import mask_text
+
+    if subject is None:
+        return ""
+    if report.subject == "property":
+        return (getattr(subject, "name_ar", "") if lang == "ar" else "") or subject.name
+    if report.subject == "investor":
+        prof = getattr(subject, "profile", None)
+        raw = (getattr(prof, "full_name", "") or "") or subject.email
+    else:   # lp / broker
+        raw = (getattr(subject, "company_name", "") or getattr(subject, "contact_name", "")
+               or getattr(subject, "email", "") or "")
+    if grant is None or grant.column_mode("personal") == "raw":
+        return raw
+    return mask_text(raw)
+
+
+# --------------------------------------------------------------------------- #
+# Report options (E1): a scope over every section (property · property country · party ·
+# investor residence) and each section's own dataset filters (status, channel…).
+# --------------------------------------------------------------------------- #
+def clean_options(sections, options) -> dict:
+    options = options if isinstance(options, dict) else {}
+    scope = {k: str(v) for k, v in (options.get("scope") or {}).items()
+             if k in ds_base.SCOPE_KEYS and v not in (None, "", [])}
+    per = {}
+    for k, v in (options.get("section_filters") or {}).items():
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= i < len(sections)) or not isinstance(v, dict):
+            continue
+        keys = {f.key for f in ds_base.get(sections[i].dataset).filters}
+        f = {fk: fv for fk, fv in v.items() if fk in keys and fv not in (None, "", [], {})}
+        if f:
+            per[str(i)] = f
+    # E16: each list section pages and sorts on its own ("2": 3 → section 2 on page 3; "-date" newest first)
+    pages, sorts = {}, {}
+    for k, v in (options.get("section_pages") or {}).items():
+        try:
+            i, n = int(k), int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < len(sections) and n >= 1:
+            pages[str(i)] = n
+    for k, v in (options.get("section_sort") or {}).items():
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= i < len(sections)) or sections[i].group_by or not isinstance(v, str):
+            continue
+        col = ds_base.get(sections[i].dataset).col(v.lstrip("-"))
+        if col is not None and col.sortable:
+            sorts[str(i)] = v
+    out = {"scope": scope, "section_filters": per}
+    # M02-D: a statement of just some of its parts (investments only, wallet only…) — by section number
+    only = set()
+    for v in (options.get("only") or []) if isinstance(options.get("only"), (list, tuple)) else []:
+        try:
+            i = int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < len(sections):
+            only.add(i)
+    if only and len(only) < len(sections):
+        out["only"] = sorted(only)
+    if pages:
+        out["section_pages"] = pages
+    if sorts:
+        out["section_sort"] = sorts
+    return out
+
+
+def section_extra(options, i):
+    extra = {}
+    if (options or {}).get("scope"):
+        extra["scope"] = options["scope"]
+    f = ((options or {}).get("section_filters") or {}).get(str(i))
+    if f:
+        extra["filters"] = f
+    srt = ((options or {}).get("section_sort") or {}).get(str(i))
+    if srt:
+        extra["sort"] = srt
+    return extra or None
+
+
+def section_included(options, i) -> bool:
+    only = (options or {}).get("only")
+    return not only or i in only
+
+
+def options_text(sections, options, lang, grant=None) -> str:
+    """What a file was filtered by, in words (E4) — '' when nothing beyond the period."""
+    ar = lang == "ar"
+    names = {"property": ("Property", "العقار"), "country": ("Property country", "دولة العقار"),
+             "party": ("Account", "الحساب"), "residence": ("Investor residence", "دولة إقامة المستثمر")}
+    parts = []
+    scope = (options or {}).get("scope") or {}
+    for k, v in scope.items():
+        shown = v
+        if k == "property":
+            from apps.properties.models import Property
+
+            try:
+                p = Property.objects.filter(Q(pk=v) | Q(slug=v)).first()
+            except Exception:  # noqa: BLE001 — a slug that is not a pk
+                p = Property.objects.filter(slug=v).first()
+            shown = (p.name_ar or p.name) if (p and ar) else (p.name if p else v)
+        elif k == "party":
+            shown = "•••"   # never a person's identity in the file header
+        parts.append(f"{names[k][1 if ar else 0]}: {shown}")
+        unsupported = [(s.ar or ds_base.get(s.dataset).ar) if ar else (s.en or ds_base.get(s.dataset).en)
+                       for i, s in enumerate(sections)
+                       if section_included(options, i) and not ds_base.scope_supported(ds_base.get(s.dataset))[k]]
+        if unsupported:
+            parts.append(("غير مطبق على: " + "، ".join(unsupported)) if ar
+                         else ("not applicable to: " + ", ".join(unsupported)))
+    for i, f in ((options or {}).get("section_filters") or {}).items():
+        s = sections[int(i)]
+        ds = ds_base.get(s.dataset)
+        title = (s.ar or ds.ar) if ar else (s.en or ds.en)
+        bits = []
+        for fk, fv in f.items():
+            flt = next((x for x in ds.filters if x.key == fk), None)
+            if flt is not None and not ds_base.filter_usable(flt, grant):
+                continue   # never applied for this role, so never named
+            label = (flt.ar if ar else flt.en) if flt else fk
+            val = ", ".join(map(str, fv)) if isinstance(fv, (list, tuple)) else (
+                "–".join(str(fv.get(x, "")) for x in ("from", "to", "min", "max") if fv.get(x) not in (None, ""))
+                if isinstance(fv, dict) else str(fv))
+            bits.append(f"{label} = {val}")
+        if bits:
+            parts.append(f"{title}: " + "; ".join(bits))
+    if (options or {}).get("only"):
+        names = [(sections[i].ar or ds_base.get(sections[i].dataset).ar) if ar
+                 else (sections[i].en or ds_base.get(sections[i].dataset).en) for i in options["only"]]
+        parts.insert(0, ("الأقسام: " + "، ".join(names)) if ar else ("Sections: " + ", ".join(names)))
+    return " · ".join(parts)
+
+
+def run(report: Report, grant, period=None, subject_id=None, page=1, page_size=50, options=None):
     period = kpis.resolve_period(period) if period else None
     subject = subject_object(report, subject_id)
-    out = {"report": describe_report(report), "period": period,
-           "subject": {"id": str(subject.pk), "label": str(subject)} if subject is not None else None}
+    options = clean_options(report.sections, options)
+    out = {"report": describe_report(report, grant), "period": period, "options": options,
+           "subject": {"id": str(subject.pk), "label": subject_label(report, subject, grant, ds_base.LANG.get())}
+           if subject is not None else None}
     if report.kind == "kpis":
         p = period or kpis.resolve_period(None)
         out["period"] = p
         out["kpis"] = [kpis.compute(kpis.BY_CODE[c], grant, p, "previous") for c in report.kpi_codes]
         return out
-    out["sections"] = [run_section(s, grant, period, subject, page, page_size) for s in report.sections]
+    bal = statement_balances(report, subject, period)
+    if bal is not None:
+        bal["whole_account"] = bool(options["scope"])   # balances are the account's, never narrowed by a scope
+        out["balances"] = bal
+    out["sections"] = []
+    for i, s in enumerate(report.sections):
+        if not section_included(options, i):
+            continue
+        sp = (options.get("section_pages") or {}).get(str(i), page)
+        head = run_section(s, grant, period, subject, sp, page_size, section_extra(options, i))
+        sup = ds_base.scope_supported(ds_base.get(s.dataset))
+        head["scope_not_applied"] = [k for k in options["scope"] if not sup[k]]
+        head["index"] = i   # the section's number in the report, for its own filters/pages when some are left out
+        out["sections"].append(head)
     return out
+
+
+def statement_balances(report: Report, subject, period) -> dict | None:
+    """D7: a statement's opening balance, money in, money out and closing balance for the period,
+    added up from the account's own ledger (the investor's / broker's wallet entries; the
+    provider's completed account entries) — and the balance held now, so a gap shows."""
+    from decimal import Decimal
+
+    from django.db.models import Case, DecimalField, F, Q as _Q, Sum, Value, When
+
+    if subject is None or report.kind != "statement" or report.subject not in ("investor", "broker", "lp"):
+        return None
+    from .datasets.base import _parse_dt
+
+    start = _parse_dt(period.get("from")) if period else None
+    end = _parse_dt(period.get("to"), end=True) if period else None
+    money = DecimalField(max_digits=20, decimal_places=2)
+    if report.subject == "lp":
+        from apps.lp.models import LPTransaction
+
+        from .datasets.markets import LP_OUT
+
+        qs = LPTransaction.objects.filter(lp=subject, status="completed")
+        out_q, date = _Q(tx_type__in=LP_OUT), "created_at"
+        now = subject.current_balance
+        src = ("The provider's completed account entries.", "قيود حساب المزود المكتملة.")
+    else:
+        from apps.wallets.models import BalanceTransaction, UserBalance
+
+        user = subject if report.subject == "investor" else subject.user
+        qs = BalanceTransaction.objects.filter(balance__user=user, status="posted")
+        out_q, date = _Q(entry_type="debit"), "created_at"
+        bal = UserBalance.objects.filter(user=user).first()
+        now = bal.current_balance if bal else Decimal("0")
+        src = ("The wallet's ledger entries.", "قيود دفتر المحفظة.")
+    signed = Case(When(out_q, then=-F("amount")), default=F("amount"), output_field=money)
+    inflow = Case(When(out_q, then=Value(0)), default=F("amount"), output_field=money)
+    outflow = Case(When(out_q, then=F("amount")), default=Value(0), output_field=money)
+    z = Decimal("0")
+
+    def total(q, expr):
+        return q.aggregate(v=Sum(expr))["v"] or z
+
+    opening = total(qs.filter(**{f"{date}__lt": start}), signed) if start else z
+    window = qs
+    if start:
+        window = window.filter(**{f"{date}__gte": start})
+    if end:
+        window = window.filter(**{f"{date}__lte": end})
+    m_in, m_out = total(window, inflow), total(window, outflow)
+    closing = opening + m_in - m_out
+    ledger_now = total(qs, signed)
+    q2 = Decimal("0.01")
+    return {"opening": str(opening.quantize(q2)), "money_in": str(m_in.quantize(q2)),
+            "money_out": str(m_out.quantize(q2)), "closing": str(closing.quantize(q2)),
+            "balance_now": str(Decimal(now or 0).quantize(q2)),
+            "ledger_matches_balance": ledger_now.quantize(q2) == Decimal(now or 0).quantize(q2),
+            "source_en": src[0], "source_ar": src[1]}
+
+
+def balances_meta(b: dict | None, lang) -> list:
+    if not b:
+        return []
+    L = (lambda en, a: a if lang == "ar" else en)
+
+    def money(v):  # 31305 → "31,305.00", as every other amount in the file reads
+        from decimal import Decimal
+
+        try:
+            return f"{Decimal(str(v)):,.2f}"
+        except Exception:
+            return v
+
+    rows = [(L("Opening balance (USD)", "الرصيد الافتتاحي (دولار)"), money(b["opening"])),
+            (L("Money in (USD)", "الوارد (دولار)"), money(b["money_in"])),
+            (L("Money out (USD)", "الصادر (دولار)"), money(b["money_out"])),
+            (L("Closing balance (USD)", "الرصيد الختامي (دولار)"), money(b["closing"]))]
+    if b.get("whole_account"):
+        rows.append((L("Balances", "الأرصدة"), L("The whole account — not narrowed by the filters above.",
+                                                  "للحساب كاملاً — لا تتأثر بعوامل التصفية أعلاه.")))
+    if not b["ledger_matches_balance"]:
+        rows.append((L("Note", "ملاحظة"), L(f"The ledger does not add up to the balance held now ({money(b['balance_now'])}).",
+                                            f"مجموع القيود لا يساوي الرصيد الحالي ({money(b['balance_now'])}).")))
+    return rows
 
 
 def template_section(config: dict) -> Section:
@@ -513,17 +879,23 @@ def bucket_label(key: str, v, lang: str):
     return f"{names[d.month - 1]} {d.year}" if names else d.strftime("%B %Y")
 
 
-def section_rows(section: Section, grant, period, subject, job=None, lang=None):
+def section_rows(section: Section, grant, period, subject, job=None, lang=None, extra=None):
     """(title_en, title_ar, cols, rows, totals, params) for a file. In a breakdown, the bucket of
     records with no value is named ("Not set") instead of an empty cell."""
     ds = ds_base.get(section.dataset)
-    params = section_params(section, period, subject)
+    params = section_params(section, period, subject, extra)
     if section.group_by:
         res = ds_base.group(ds, params, grant)
         if not res["by"]:
-            raise ExportError("Your role cannot see this breakdown (it groups by data your role sees masked).")
+            # The screen shows this section empty for the role; the file says why instead of failing.
+            from .datasets.base import Col
+
+            msg = ("لا يمكن لدورك رؤية هذا التقسيم (يعتمد على بيانات تظهر لك مقنّعة)." if lang == "ar" else
+                   "Your role cannot see this breakdown (it groups by data your role sees masked).")
+            return (section.en or ds.en, section.ar or ds.ar, [(Col("note", "Note", "ملاحظة"), "raw")],
+                    [{"note": msg}], {}, params)
         cols = _group_cols(ds, section, res["by"])
-        totals = {k: v for k, v in res["totals"].items()}
+        totals = {} if section.no_totals else {k: v for k, v in res["totals"].items()}
         rows = res["groups"]
         if lang:  # files in one language; the funding pack keeps raw values and labels them later
             not_set = "غير محدد" if lang == "ar" else "Not set"
@@ -537,14 +909,21 @@ def section_rows(section: Section, grant, period, subject, job=None, lang=None):
     return section.en or ds.en, section.ar or ds.ar, cols, rows, totals, params
 
 
-def _meta(report_en, report_ar, period, subject, lang):
+def _meta(report_en, report_ar, period, subject, lang, subject_text="", filters_text="", as_of=False):
     ar = lang == "ar"
     L = (lambda en, a: a if ar else en)
-    p = period_text(period["from"], period["to"], ar) if period else L("All dates", "كل الفترات")
+    if as_of:
+        # E18: every section is a current position — the requested period does not apply.
+        now = timezone.localtime().strftime("%Y-%m-%d %H:%M %Z")
+        p = L(f"As of {now} (current position — the period does not apply)",
+              f"في {now} (الموقف الحالي — لا تنطبق الفترة)")
+    else:
+        p = period_text(period["from"], period["to"], ar) if period else L("All dates", "كل الفترات")
     rows = [(L("Platform", "المنصة"), PLATFORM), (L("Report", "التقرير"), report_ar if ar else report_en),
             (L("Period", "الفترة"), p)]
     if subject is not None:
-        rows.append((L("Subject", "الموضوع"), str(subject)))
+        rows.append((L("Subject", "الموضوع"), subject_text))
+    rows.append((L("Filters", "عوامل التصفية"), filters_text or L("None", "لا يوجد")))
     data = (L("Every record of this subject", "كل سجلات صاحب الكشف") if subject is not None
             else L("Live data only (test data excluded)", "بيانات حية فقط (بدون بيانات الاختبار)"))
     rows += [(L("Data", "البيانات"), data),
@@ -553,8 +932,13 @@ def _meta(report_en, report_ar, period, subject, lang):
     return rows
 
 
+def now_only(sections) -> bool:
+    """True when no section of the report is filtered by the period (all current positions)."""
+    return not any(s.use_period and ds_base.get(s.dataset).date_field for s in sections)
+
+
 def build_report_file(report: Report | None, user, fmt, lang="en", period=None, subject_id=None,
-                      template_config=None, title=None, job=None):
+                      template_config=None, title=None, job=None, options=None):
     """Bytes, file name, row count — the whole report (every section, every row)."""
     grant = export_grant(grant_for(user))
     period = kpis.resolve_period(period) if period else None
@@ -566,8 +950,22 @@ def build_report_file(report: Report | None, user, fmt, lang="en", period=None, 
     sections = report.sections if report is not None else (template_section(template_config),)
     name_en = title or (report.en if report else "Custom report")
     name_ar = title or (report.ar if report else "تقرير مخصص")
-    parts = [section_rows(s, grant, period, subject, job, lang) for s in sections]
-    meta = _meta(name_en, name_ar, period, subject, lang)
+    options = clean_options(sections, options if report is not None else
+                            {"scope": (template_config or {}).get("scope")})
+    parts = [section_rows(s, grant, period, subject, job, lang, section_extra(options, i))
+             for i, s in enumerate(sections) if section_included(options, i)]
+    code = report.code if report is not None else ""
+    # A grouped section prints its own group and measure columns, never a list's column choice.
+    pdf_cols = [() if s.group_by else (s.pdf or PDF_COLUMNS.get((code, s.dataset), ()))
+                for i, s in enumerate(sections) if section_included(options, i)]
+    meta = _meta(name_en, name_ar, period, subject, lang,
+                 subject_label(report, subject, grant, lang) if subject is not None else "",
+                 options_text(sections, options, lang, grant), as_of=bool(period) and now_only(sections))
+    if report is not None:
+        bal = statement_balances(report, subject, period)
+        if bal is not None:
+            bal["whole_account"] = bool(options["scope"])
+        meta += balances_meta(bal, lang)
     who = f"{user.email} ({grant.role_name_ar if lang == 'ar' else grant.role_name_en})"
     n = sum(len(p[3]) for p in parts)
     if fmt == "xlsx":
@@ -575,7 +973,7 @@ def build_report_file(report: Report | None, user, fmt, lang="en", period=None, 
     elif fmt == "csv":
         data = _csv(parts, meta, lang, who)
     elif fmt == "pdf":
-        data = _pdf(parts, meta, lang, who, name_ar if lang == "ar" else name_en)
+        data = _pdf(parts, meta, lang, who, name_ar if lang == "ar" else name_en, pdf_cols)
     else:
         raise ExportError("Unknown file format.")
     stamp = timezone.localtime().strftime("%Y%m%d-%H%M")
@@ -629,7 +1027,7 @@ def _xlsx(parts, meta, lang, who):
             cell.fill, cell.font = head_fill, head_font
             cell.alignment = Alignment(vertical="center", wrap_text=True)
         for r in rows:
-            ws.append([_cellv(r.get(c.key), c, lang) for c, _m in cols])
+            ws.append([xl_value(r.get(c.key), c, lang) for c, _m in cols])
         if totals:
             ws.append([("الإجمالي" if ar else "Total") if i == 0 and c.key not in totals else
                        (_label(totals.get(c.key), c, lang) if c.key in totals else "") for i, (c, _m) in enumerate(cols)])
@@ -639,9 +1037,7 @@ def _xlsx(parts, meta, lang, who):
             from openpyxl.utils import get_column_letter
 
             ws.column_dimensions[get_column_letter(i)].width = max(12, min(40, len(_header(c, lang)) + 6))
-            if c.type == "money":
-                for row in ws.iter_rows(min_row=2, min_col=i, max_col=i):
-                    row[0].number_format = "#,##0.00"
+            xl_format(ws, i, c, 2)
         ws.freeze_panes = "A2"
     buf = io.BytesIO()
     wb.save(buf)
@@ -668,7 +1064,7 @@ def _csv(parts, meta, lang, who):
     return buf.getvalue().encode("utf-8-sig")
 
 
-def _pdf(parts, meta, lang, who, title):
+def _pdf(parts, meta, lang, who, title, pdf_cols=None):
     from apps.reports import brand
     from apps.reports.doc_lang import doc_language
 
@@ -678,9 +1074,12 @@ def _pdf(parts, meta, lang, who, title):
         from .exports import pdf_summary_fields
 
         doc.summary(pdf_summary_fields([(k, v) for k, v in meta[2:]], who, lang), cols=3)
-        for t_en, t_ar, cols, rows, totals, _p in parts:
+        for n, (t_en, t_ar, cols, rows, totals, _p) in enumerate(parts):
             doc.section(t_ar if lang == "ar" else t_en)
-            use = cols[:8]
+            keys = pdf_cols[n] if pdf_cols and n < len(pdf_cols) else ()
+            # A section's own PDF columns (in their order) when it names them — only those the role
+            # may see, as `cols` already is — else the first PDF_MAX_COLS.
+            use = [x for k in keys for x in cols if x[0].key == k] or cols[:PDF_MAX_COLS]
             bcols = [brand.Col(key=c.key, header=_header(c, lang), fmt=fmt.get(c.type, ""), raw=pdf_raw(c),
                                weight=_PDF_WEIGHT.get(c.type, 1.2),
                                align="right" if c.type in ("money", "int", "number", "percent") else "left",
@@ -696,10 +1095,10 @@ def _pdf(parts, meta, lang, who, title):
                 doc.paragraph(f"يعرض الملف أول {PDF_MAX_ROWS} صف من هذا القسم — للصفوف كاملة استخدم Excel."
                               if lang == "ar" else
                               f"This PDF shows the first {PDF_MAX_ROWS} rows of this section — use Excel for all rows.")
-            elif len(cols) > 8:
-                doc.paragraph(f"يعرض الملف أول 8 أعمدة من {len(cols)} — للأعمدة كاملة استخدم Excel."
+            if len(use) < len(cols):
+                doc.paragraph(f"يعرض الملف {len(use)} أعمدة من {len(cols)} — للأعمدة كاملة استخدم Excel."
                               if lang == "ar" else
-                              f"This PDF shows 8 of the {len(cols)} columns — use Excel for every column.")
+                              f"This PDF shows {len(use)} of the {len(cols)} columns — use Excel for every column.")
         return doc.finish()
 
 
@@ -903,7 +1302,10 @@ def recipients_of(schedule):
         users[u.pk] = u
     emails = [str(e).strip().lower() for e in (schedule.recipients or []) if str(e).strip()]
     if emails:
-        for u in User.objects.filter(email__in=emails):
+        from django.db.models.functions import Lower
+
+        # stored lower-cased; staff accounts may have capitals → compare case-insensitively
+        for u in User.objects.annotate(_email_lc=Lower("email")).filter(_email_lc__in=emails):
             users[u.pk] = u
     out = []
     for u in users.values():
@@ -925,14 +1327,18 @@ def _scheduled_report_job(job):
     period = p.get("period") or schedule_period(sched.frequency)
     progress(job, 5)
     report = BY_CODE.get(tpl.library_code) if tpl.library_code and not tpl.config.get("dataset") else None
-    data, name, n = build_report_file(report, job.requested_by, sched.file_format, p.get("lang") or sched.language,
+    lang = p.get("lang") or sched.language
+    data, name, n = build_report_file(report, job.requested_by, sched.file_format, lang,
                                       period=period, subject_id=tpl.config.get("subject_id"),
-                                      template_config=None if report else tpl.config, title=tpl.name, job=job)
+                                      template_config=None if report else tpl.config, title=tpl.name, job=job,
+                                      options=tpl.config if report else None)
     job.file.save(name, ContentFile(data), save=False)
     job.file_name = name
     job.row_count = n
+    # E18: the e-mail is in the schedule's language, like the file it announces
     emailed = send_event_email(job.requested_by, "control_report_ready",
-                               {"report": tpl.name, "period": f"{period['from']} → {period['to']}"})
+                               {"report": tpl.name, "period": period_text(period["from"], period["to"], lang == "ar")},
+                               lang=lang)
     job.result = {"schedule": str(sched.pk), "template": str(tpl.pk), "report": tpl.library_code,
                   "format": sched.file_format, "period": period, "rows": n, "emailed": bool(emailed)}
     audit.log_event(AuditLog.Action.EXPORT, target_type="control.report", target_id=str(tpl.pk),
@@ -969,8 +1375,10 @@ def _enqueue_due_schedules(now):
         due = list(ReportSchedule.objects.select_for_update(skip_locked=True, of=("self",))
                    .select_related("template", "created_by").filter(is_active=True, next_run_at__lte=now))
         for s in due:
-            if s.created_by is None or grant_for(s.created_by) is None:
-                # The person who set it up lost access: stop it instead of sending data on.
+            g = grant_for(s.created_by) if s.created_by is not None else None
+            if g is None or not g.can("numbers") or g.level("export") == "none":
+                # The person who set it up lost access to figures or downloads: stop it instead of
+                # sending data on in their name.
                 s.is_active = False
                 s.save(update_fields=["is_active"])
                 continue

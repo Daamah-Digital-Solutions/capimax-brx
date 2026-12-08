@@ -105,8 +105,9 @@ def render_branded_email(
     cta_label: str,
     cta_url: str,
     outro: str,
+    lang: str = "en",
 ) -> tuple[str, str]:
-    """Build the branded ``(html, text)`` bodies for a transactional email."""
+    """Build the branded ``(html, text)`` bodies for a transactional email (``lang="ar"`` → right-to-left)."""
     safe_heading = _html.escape(heading)
     safe_intro = _html.escape(intro)
     safe_outro = _html.escape(outro)
@@ -148,7 +149,7 @@ def render_branded_email(
 
     html_body = f"""\
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{'ar' if lang == 'ar' else 'en'}"{' dir="rtl"' if lang == 'ar' else ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -160,7 +161,7 @@ def render_branded_email(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:{PAGE_BG};">
   <tr>
     <td align="center" style="padding:32px 16px;">
-      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:{CARD_BG};border:1px solid {BORDER};border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"{' dir="rtl"' if lang == 'ar' else ''} style="width:100%;max-width:600px;background-color:{CARD_BG};border:1px solid {BORDER};border-radius:12px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
 {_brand_header()}
         <tr>
           <td style="padding:36px 40px 8px 40px;">

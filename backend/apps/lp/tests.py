@@ -553,6 +553,8 @@ class LPMarketPurchaseTests(APITestCase):
         listing = LPMarketListing.objects.get(pk=self.listing_id)
         self.assertEqual(listing.status, "completed")
         self.assertEqual(listing.settlement_tx_hash, _FAKE_TRANSFER["tx_hash"])
+        # D14: the units first offered and the seller's units right after the sale, frozen
+        self.assertEqual((listing.offered_units, listing.seller_units_after), (4, 6))
         self.assertEqual(
             WalletTransaction.objects.filter(
                 tx_hash=_FAKE_TRANSFER["tx_hash"], tx_type="transfer"

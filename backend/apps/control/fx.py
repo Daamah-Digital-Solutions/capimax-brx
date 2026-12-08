@@ -17,7 +17,7 @@ def payment_fx(pay):
     """(amount_usd, fx_rate, fx_date) for a succeeded payment, or None.
 
     Crypto: the rate is the gateway's quote — USD price ÷ coin amount asked (`amount /
-    pay_amount`); the USD that arrived is `received_amount` (NOW: price × actually_paid ÷
+    pay_amount`, dated the day the payment was opened); the USD that arrived is `received_amount` (NOW: price × actually_paid ÷
     pay_amount), so an under/over-payment changes the USD value, never the rate. The coin
     amount actually paid is therefore amount_usd ÷ fx_rate.
     """
@@ -27,7 +27,9 @@ def payment_fx(pay):
     usd = pay.received_amount if pay.received_amount is not None else pay.amount
     if pay.pay_currency and pay.pay_amount:
         rate = (Decimal(pay.amount) / Decimal(pay.pay_amount)).quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_UP)
-        return Decimal(usd), rate, when
+        # D19: the rate is the gateway's quote, fixed when the payment was opened — its date is the
+        # quote date, not the (possibly later) settlement date.
+        return Decimal(usd), rate, pay.created_at.date()
     if (pay.currency or "usd").lower() == "usd":
         return Decimal(usd), Decimal("1"), when
     from .models import FxRate

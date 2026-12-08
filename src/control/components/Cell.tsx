@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 import { Check, Copy, ExternalLink, Minus } from "lucide-react";
 import { toast } from "sonner";
 import { useControl } from "../ControlContext";
-import { recordPath } from "../drill";
-import { fmtCountry, fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct, shortHash } from "../format";
+import { drillPath, recordPath } from "../drill";
+import { fmtCountry, fmtDate, fmtDateTime, fmtMoneyIn, fmtNumber, fmtPct, humanize, shortHash } from "../format";
 import type { ColumnMeta, Row } from "../types";
 import { StatusBadge } from "./StatusBadge";
 
@@ -16,7 +16,7 @@ function CopyBtn({ text }: { text: string }) {
     <button
       type="button"
       title={L("Copy", "نسخ")}
-      className="text-slate-400 hover:text-slate-700"
+      className="text-cc-mist-400 hover:text-cc-ink-900"
       onClick={(e) => {
         e.stopPropagation();
         navigator.clipboard?.writeText(text);
@@ -28,13 +28,21 @@ function CopyBtn({ text }: { text: string }) {
   );
 }
 
-export function ChainValue({ value }: { value: string }) {
+/** A hash or address: shortened, copyable, with an explorer link — and, when `to` is given, the
+ * short text itself opens the record (kept apart so no link sits inside another). */
+export function ChainValue({ value, to }: { value: string; to?: string }) {
   const { me, L } = useControl();
   const base = me?.explorer || "https://testnet.bscscan.com";
   const href = TX.test(value) ? `${base}/tx/${value}` : ADDR.test(value) ? `${base}/address/${value}` : null;
   return (
     <span className="inline-flex items-center gap-1.5 font-mono text-[12px]" dir="ltr">
-      <span title={value}>{shortHash(value, 8)}</span>
+      {to ? (
+        <Link to={to} onClick={(e) => e.stopPropagation()} title={value} className="font-semibold text-cc-ink-800 underline decoration-cc-green-300 decoration-2 underline-offset-4 hover:text-cc-green-700">
+          {shortHash(value, 8)}
+        </Link>
+      ) : (
+        <span title={value}>{shortHash(value, 8)}</span>
+      )}
       <CopyBtn text={value} />
       {href && (
         <a
@@ -43,7 +51,7 @@ export function ChainValue({ value }: { value: string }) {
           rel="noreferrer"
           onClick={(e) => e.stopPropagation()}
           title={L("Open in the block explorer", "فتح في مستكشف البلوكتشين")}
-          className="text-sky-600 hover:text-sky-800"
+          className="text-cc-green-600 hover:text-cc-green-700"
         >
           <ExternalLink className="h-3 w-3" />
         </a>
@@ -56,8 +64,8 @@ export function ChainValue({ value }: { value: string }) {
 export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown; row?: Row }) {
   const { lang, L, valueLabel } = useControl();
   if (value === null || value === undefined || value === "") {
-    if (col.masked) return <span className="text-slate-400" title={L("Hidden by your role", "محجوب حسب صلاحيتك")}>•••</span>;
-    return <Minus className="h-3 w-3 text-slate-300" />;
+    if (col.masked) return <span className="text-cc-mist-400" title={L("Hidden by your role", "محجوب حسب صلاحيتك")}>•••</span>;
+    return <Minus className="h-3 w-3 text-cc-mist-300" />;
   }
   const link = row?._links?.[col.key];
   let content: React.ReactNode;
@@ -66,7 +74,7 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
     case "money":
     case "credit":
     case "debit":
-      content = <span className="tabular-nums" dir="ltr">{fmtMoney(value)}</span>;
+      content = <span className="cc-num font-semibold text-cc-ink-900" dir="ltr">{fmtMoneyIn(value, row?._ccy?.[col.key])}</span>;
       break;
     case "int":
     case "number":
@@ -83,9 +91,9 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
       break;
     case "bool":
       content = value === true || s === "true" ? (
-        <Check className="h-4 w-4 text-emerald-600" />
+        <Check className="h-4 w-4 text-cc-green-600" />
       ) : (
-        <Minus className="h-3 w-3 text-slate-300" />
+        <Minus className="h-3 w-3 text-cc-mist-300" />
       );
       break;
     case "status": {
@@ -99,10 +107,11 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
     }
     case "hash":
     case "address":
-      content = col.masked ? <span className="font-mono text-xs">{s}</span> : <ChainValue value={s} />;
+      if (!col.masked) return <ChainValue value={s} to={link ? recordPath(link.entity, link.id) : undefined} />;
+      content = <span className="font-mono text-xs">{s}</span>;
       break;
     case "ref":
-      content = <span className="whitespace-nowrap font-mono text-[12px] font-medium">{s}</span>;
+      content = <span className="whitespace-nowrap rounded-md bg-cc-mist-100 px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-cc-ink-800" dir="ltr">{s}</span>;
       break;
     case "email":
       content = <span dir="ltr">{s}</span>;
@@ -112,15 +121,35 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
       break;
     default: {
       const ch = col.choices?.[s];
-      content = ch ? (lang === "ar" ? ch[1] : ch[0]) : Array.isArray(value) ? value.join(", ") : typeof value === "object" ? JSON.stringify(value) : s;
+      // Currency codes read as codes: "usd" → "USD".
+      if (!ch && /currency/.test(col.key) && /^[a-z]{3,4}$/i.test(s)) {
+        content = <span className="font-medium">{s.toUpperCase()}</span>;
+        break;
+      }
+      // A coded column (it has labels) never shows a raw code it has no label for: "trade_permit" → "Trade permit".
+      // "app.model" record-type codes read by their last part.
+      const coded = !ch && col.choices && Object.keys(col.choices).length > 0 && /^[A-Za-z0-9_.]+$/.test(s);
+      content = ch ? (lang === "ar" ? ch[1] : ch[0]) : coded ? humanize(s.split(".").pop() || s) : Array.isArray(value) ? value.join(", ") : typeof value === "object" ? JSON.stringify(value) : s;
+      // A single token (an e-mail, a code, a slug) stays on one line instead of breaking at a hyphen.
+      if (typeof content === "string" && !/\s/.test(content) && content.length <= 48) content = <span className="whitespace-nowrap">{content}</span>;
     }
+  }
+  // A count opens the records it counts (P-01): e.g. a property's unique buyers → those investors.
+  const drill = !link ? drillPath(row?._drills?.[col.key], { en: col.en, ar: col.ar }) : null;
+  if (drill) {
+    return (
+      <Link to={drill} onClick={(e) => e.stopPropagation()}
+            className="text-cc-ink-800 underline decoration-cc-green-300 decoration-2 underline-offset-4 transition hover:text-cc-green-700 hover:decoration-cc-green-500">
+        {content}
+      </Link>
+    );
   }
   if (link) {
     return (
       <Link
         to={recordPath(link.entity, link.id)}
         onClick={(e) => e.stopPropagation()}
-        className="text-[#1d4f91] underline-offset-2 hover:text-[#b8860b] hover:underline"
+        className={col.type === "ref" ? "inline-block rounded-md ring-cc-green-400 transition hover:ring-2 [&>span]:hover:bg-cc-green-100" : "font-medium text-cc-ink-800 underline decoration-cc-green-300 decoration-2 underline-offset-4 transition hover:text-cc-green-700 hover:decoration-cc-green-500"}
       >
         {content}
       </Link>

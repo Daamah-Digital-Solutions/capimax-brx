@@ -50,12 +50,12 @@ TABLES = (
                                     ("o", "sum", "offering_value", MONEY, "Offering value (USD)", "قيمة الطرح (دولار)"))),
      True),
     ("sales_by_property", Section("purchases", "Primary sales by property", "المبيعات الأولية حسب العقار",
-                                  group_by=("property",), params={"filters": {"status": ["completed"], "primary": True}},
+                                  group_by=("property",), params={"filters": {"status": ["completed"], "primary": True}}, period_filter="sold_on",
                                   measures=(("v", "sum", "value", MONEY, "Sales (USD)", "المبيعات (دولار)"),
                                             ("u", "sum", "units", COUNT, "Units", "الوحدات"),
                                             ("b", "distinct", "investor", COUNT, "Buyers", "المشترون"))), True),
     ("sales_by_month", Section("purchases", "Primary sales by month", "المبيعات الأولية حسب الشهر",
-                               group_by=("period:month",), params={"filters": {"status": ["completed"], "primary": True}},
+                               group_by=("period:month@sold_at",), params={"filters": {"status": ["completed"], "primary": True}}, period_filter="sold_on",
                                measures=(("v", "sum", "value", MONEY, "Sales (USD)", "المبيعات (دولار)"),
                                          ("n", "count", None, COUNT, "Purchases", "عمليات الشراء"))), True),
     ("arrears", Section("installments", "Arrears ageing", "أعمار المتأخرات", group_by=("aging",), use_period=False,
@@ -149,7 +149,7 @@ def compute(pack: FundingPack, grant) -> dict:
         for code in codes:
             r = kpis.compute(kpis.BY_CODE[code], grant, period, "previous")
             out["kpis"][code] = {k: r.get(k) for k in ("code", "en", "ar", "unit", "value", "compare", "drill",
-                                                         "restricted", "numerator", "denominator")}
+                                                         "restricted", "numerator", "denominator", "mode")}
     out["funnel"] = dashboard.funnel(grant, period)
     out["counts"] = dashboard.counts(grant)
     out["reconciliation"] = reconciliation_summary()
@@ -177,6 +177,15 @@ def _fmt(v, unit, ar):
     return f"{n:,.0f}" if n == n.to_integral_value() else f"{n:,.2f}"
 
 
+def built_on(pack) -> str:
+    """The date the pack's figures were (re)built — not when the pack record was first created."""
+    import datetime as _dt
+
+    at = (pack.figures or {}).get("built_at")
+    when = _dt.datetime.fromisoformat(at) if at else pack.prepared_at
+    return timezone.localtime(when).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def _pdf(pack, figs, grant, user, lang, external: bool):
     from apps.reports import brand
     from apps.reports.doc_lang import doc_language
@@ -190,11 +199,12 @@ def _pdf(pack, figs, grant, user, lang, external: bool):
         doc = brand.Doc(title=pack.title, ref=brand.doc_ref("PCK"), subtitle=PLATFORM)
         doc.summary([(L("Period", "الفترة"), period_text(period['from'], period['to'], ar)),
                      (L("Version", "النسخة"), version),
-                     (L("Prepared", "تاريخ الإعداد"), timezone.localtime(pack.prepared_at).strftime("%Y-%m-%d")),
+                     (L("Prepared", "تاريخ الإعداد"), built_on(pack)),
                      (L("Status", "الحالة"), L("Approved", "معتمدة") if pack.status == "approved" else L("Draft", "مسودة")),
                      (L("Currency", "العملة"), L("USD (reporting currency)", "الدولار الأمريكي")),
                      (L("Data", "البيانات"), L("Live data only (test data excluded)", "بيانات حية فقط"))], cols=3)
-        doc.section(L("Platform at a glance", "المنصة في لمحة"))
+        asof = built_on(pack)
+        doc.section(L(f"Platform at a glance (as of {asof})", f"المنصة في لمحة (في {asof})"))
         doc.summary([(c["ar"] if ar else c["en"], c["value"]) for c in figs["counts"]][:9], cols=3)
         kcols = [brand.Col(key="code", header=L("Code", "الرمز"), weight=0.6),
                  brand.Col(key="name", header=L("Indicator", "المؤشر"), weight=2.4, wrap=True),
@@ -204,13 +214,21 @@ def _pdf(pack, figs, grant, user, lang, external: bool):
         for sec in figs["sections"]:
             doc.section(sec["ar"] if ar else sec["en"])
             rows = []
+            now_rows = False
             for code in sec["kpis"]:
                 k = figs["kpis"][code]
                 cmp_ = k.get("compare") or {}
-                rows.append({"code": code, "name": k["ar"] if ar else k["en"], "value": _fmt(k["value"], k["unit"], ar),
+                # E18: a current-position KPI is the figure at preparation, not at the period end
+                now = k.get("mode") == "stock"
+                now_rows = now_rows or now
+                rows.append({"code": code, "name": (k["ar"] if ar else k["en"]) + (" *" if now else ""),
+                             "value": _fmt(k["value"], k["unit"], ar),
                              "prev": _fmt(cmp_.get("value"), k["unit"], ar) if cmp_ else "—",
                              "chg": cmp_.get("change_pct") or "—"})
             doc.table(kcols, rows)
+            if now_rows:
+                doc.paragraph(L(f"* Current position on {asof} — the period does not apply; no previous-period comparison.",
+                                f"* الموقف الحالي في {asof} — لا تنطبق الفترة ولا توجد مقارنة بالفترة السابقة."))
         doc.section(L("Investor journey", "رحلة المستثمر"))
         fcols = [brand.Col(key="stage", header=L("Stage", "المرحلة"), weight=2.2),
                  brand.Col(key="n", header=L("Investors", "المستثمرون"), weight=1, align="right"),
@@ -222,7 +240,7 @@ def _pdf(pack, figs, grant, user, lang, external: bool):
         for key, section, ext in TABLES:
             if external and not ext:
                 continue
-            part = _table(key, section, grant, figs["period"], lang)
+            part = _table(key, section, grant, figs["period"], lang, asof)
             if part is not None:
                 _tables(doc, [part], lang)
         doc.section(L("Reconciliation results", "نتائج المطابقة"))
@@ -273,8 +291,9 @@ def _pdf(pack, figs, grant, user, lang, external: bool):
 TABLE_LIMITS = {"top_investors": 20}
 
 
-def _table(key, section, grant, period, lang="en"):
-    """One supporting table, or None when the grant may not see that breakdown (external)."""
+def _table(key, section, grant, period, lang="en", asof=None):
+    """One supporting table, or None when the grant may not see that breakdown (external).
+    A table the period does not apply to says the date of its position (E18)."""
     from .exports import ExportError
 
     try:
@@ -283,6 +302,8 @@ def _table(key, section, grant, period, lang="en"):
         return None
     if key in TABLE_LIMITS:
         rows, totals = rows[:TABLE_LIMITS[key]], {}
+    if asof and not section.use_period:
+        t_en, t_ar = f"{t_en} (as of {asof})", f"{t_ar} (في {asof})"
     return t_en, t_ar, cols, rows, totals, p
 
 
@@ -304,10 +325,19 @@ def _tables(doc, parts, lang):
                   totals={k: v for k, v in (totals or {}).items() if any(c.key == k for c, _ in use)} or None)
 
 
-def _tables_xlsx(pack, figs, grant, lang, user):
-    parts = [p for p in (_table(k, s, grant, figs["period"], lang) for k, s, _e in TABLES) if p is not None]
+BASIS = {"flow": ("Within the period", "داخل الفترة"), "stock_to": ("At the period end", "في نهاية الفترة"),
+         "stock": ("Current position at preparation", "الموقف الحالي عند الإعداد")}
+
+
+def _tables_xlsx(pack, figs, grant, lang, user, external=False):
+    """The supporting tables workbook. The external one (M16-D) holds only the aggregated tables,
+    built with the external (masked) grant and the external figures."""
+    asof = built_on(pack)
+    parts = [p for p in (_table(k, s, grant, figs["period"], lang, asof) for k, s, e in TABLES if e or not external)
+             if p is not None]
     meta = reports._meta(pack.title, pack.title, figs["period"], None, lang)
-    who = f"{user.email} ({grant.role_name_ar if lang == 'ar' else grant.role_name_en})"
+    who = (("إدارة كابيماكس BRX" if lang == "ar" else "Capimax BRX management") if external
+           else f"{user.email} ({grant.role_name_ar if lang == 'ar' else grant.role_name_en})")
     data = reports._xlsx(parts, meta, lang, who)
     # A KPI sheet first: value, previous, definition, source — every figure of the pack.
     from openpyxl import load_workbook
@@ -319,14 +349,15 @@ def _tables_xlsx(pack, figs, grant, lang, user):
         ws.sheet_view.rightToLeft = True
     ws.append(["الرمز" if ar else "Code", "المؤشر" if ar else "Indicator", "القيمة" if ar else "Value",
                "الوحدة" if ar else "Unit", "الفترة السابقة" if ar else "Previous", "التغير %" if ar else "Change %",
-               "التعريف" if ar else "Definition", "المصدر" if ar else "Source"])
+               "التعريف" if ar else "Definition", "المصدر" if ar else "Source", "الأساس" if ar else "Basis"])
     for sec in figs["sections"]:
         for code in sec["kpis"]:
             k, d = figs["kpis"][code], kpis.definition(kpis.BY_CODE[code])
             cmp_ = k.get("compare") or {}
             ws.append([code, k["ar"] if ar else k["en"], k["value"], k["unit"], cmp_.get("value"),
                        cmp_.get("change_pct"), d["definition_ar" if ar else "definition_en"],
-                       d["source_ar" if ar else "source_en"]])
+                       d["source_ar" if ar else "source_en"],
+                       BASIS.get(k.get("mode") or "flow", BASIS["flow"])[1 if ar else 0]])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -346,7 +377,9 @@ def build(pack: FundingPack, user, lang="en", job=None):
     ext_figs = compute(pack, external_grant(grant))
     pack.figures = {"internal": figs, "external": ext_figs, "completion": data_completion(grant),
                     "modes": file_modes(grant),
-                    "lang": lang}
+                    "lang": lang,
+                    # E17: when these figures were computed — a rebuilt pack says when it was rebuilt
+                    "built_at": timezone.now().isoformat()}
     pack.sections = [s["key"] for s in figs["sections"]]
     pack.document_index = document_index()
     if job:
@@ -360,6 +393,9 @@ def build(pack: FundingPack, user, lang="en", job=None):
         progress(job, 80)
     pack.tables_file.save(f"capimax-brx-pack-tables-{stamp}.xlsx",
                           ContentFile(_tables_xlsx(pack, figs, grant, lang, user)), save=False)
+    pack.external_tables_file.save(f"capimax-brx-pack-external-tables-{stamp}.xlsx",
+                                   ContentFile(_tables_xlsx(pack, ext_figs, external_grant(grant), lang, user,
+                                                            external=True)), save=False)
     if frozen():   # approved while this build was running: never overwrite the approved copy
         raise ValueError("An approved pack is frozen.")
     pack.save()

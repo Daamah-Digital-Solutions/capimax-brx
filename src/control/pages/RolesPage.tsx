@@ -53,10 +53,10 @@ export const CAPABILITY_LABELS: Record<string, [string, string, string, string]>
 };
 
 export const LEVEL_LABELS: Record<string, [string, string, string]> = {
-  none: ["Hidden", "محجوب", "bg-slate-100 text-slate-400"],
-  masked: ["Masked", "مُقنّع", "bg-amber-50 text-amber-700"],
-  view: ["View", "عرض", "bg-sky-50 text-sky-700"],
-  full: ["Full", "كامل", "bg-emerald-50 text-emerald-700"],
+  none: ["Hidden", "محجوب", "bg-cc-mist-100 text-cc-mist-400"],
+  masked: ["Masked", "مُقنّع", "bg-cc-amber-100 text-cc-amber-600"],
+  view: ["View", "عرض", "bg-cc-mist-100 text-cc-ink-700"],
+  full: ["Full", "كامل", "bg-cc-green-50 text-cc-green-700"],
 };
 
 /** M15-S1 + M15-S2: roles with their permission matrix, and which staff member holds which role. */
@@ -127,20 +127,20 @@ function RolesMatrix() {
   return (
     <>
       {!can_manage && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600">
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-cc-mist-200 bg-cc-mist-50 px-4 py-2 text-sm text-cc-mist-600">
           <Lock className="h-4 w-4" />
           {L("Only the general manager can change roles. You are viewing them.", "يغيّر الأدوار المدير العام فقط. أنت تعرضها.")}
         </div>
       )}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-x-auto cc-card">
         <table className="w-full min-w-[960px] text-sm">
           <thead>
-            <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] text-slate-500">
+            <tr className="border-b border-cc-mist-100 bg-cc-mist-50/70 text-[11px] text-cc-mist-500">
               <th className="px-4 py-3 text-start font-semibold">{L("Role", "الدور")}</th>
               {capabilities.map((c) => (
                 <th key={c} className="px-2 py-3 text-center font-semibold" title={L(CAPABILITY_LABELS[c]?.[2] ?? "", CAPABILITY_LABELS[c]?.[3] ?? "")}>
                   {CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][0], CAPABILITY_LABELS[c][1]) : c}
-                  <div className="mt-0.5 font-normal normal-case text-slate-400">{CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][2], CAPABILITY_LABELS[c][3]) : ""}</div>
+                  <div className="mt-0.5 font-normal normal-case text-cc-mist-400">{CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][2], CAPABILITY_LABELS[c][3]) : ""}</div>
                 </th>
               ))}
               <th className="px-3 py-3" />
@@ -151,14 +151,14 @@ function RolesMatrix() {
               const locked = !can_manage || r.code === "general_manager";
               const p = perms(r);
               return (
-                <tr key={r.id} className={cn("border-b border-slate-50 align-top", dirty(r) && "bg-[#fdf8e6]/60")}>
+                <tr key={r.id} className={cn("border-b border-cc-mist-50 align-top", dirty(r) && "bg-cc-green-50/60")}>
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-[#0b1f3a]">{lang === "ar" ? r.name_ar : r.name_en}</div>
-                    <div className="mt-0.5 max-w-[16rem] text-xs text-slate-500">{lang === "ar" ? r.description_ar : r.description_en}</div>
-                    <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-400">
+                    <div className="font-semibold text-cc-ink-900">{lang === "ar" ? r.name_ar : r.name_en}</div>
+                    <div className="mt-0.5 max-w-[16rem] text-xs text-cc-mist-500">{lang === "ar" ? r.description_ar : r.description_en}</div>
+                    <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-cc-mist-400">
                       <Users className="h-3 w-3" />
                       {r.members} {L("staff", "موظف")}
-                      {r.is_builtin && <span className="ms-1 rounded bg-slate-100 px-1.5">{L("built-in", "أساسي")}</span>}
+                      {r.is_builtin && <span className="ms-1 rounded bg-cc-mist-100 px-1.5">{L("built-in", "أساسي")}</span>}
                     </div>
                   </td>
                   {capabilities.map((c) => (
@@ -184,12 +184,12 @@ function RolesMatrix() {
                   <td className="px-3 py-3">
                     {!locked && (
                       <div className="flex justify-end gap-1">
-                        <Button size="sm" disabled={!dirty(r) || busy === r.id} className="h-8 gap-1 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => save(r)}>
+                        <Button size="sm" disabled={!dirty(r) || busy === r.id} className="h-8 gap-1 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => save(r)}>
                           {busy === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                           {L("Save", "حفظ")}
                         </Button>
                         {!r.is_builtin && (
-                          <Button size="sm" variant="ghost" className="h-8 text-rose-600" disabled={busy === r.id} onClick={() => remove(r)} title={L("Delete role", "حذف الدور")}>
+                          <Button size="sm" variant="ghost" className="h-8 text-cc-red-600" disabled={busy === r.id} onClick={() => remove(r)} title={L("Delete role", "حذف الدور")}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -202,7 +202,7 @@ function RolesMatrix() {
           </tbody>
         </table>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-cc-mist-500">
         {levels.map((lv) => (
           <span key={lv} className="inline-flex items-center gap-1.5">
             <LevelChip level={lv} />
@@ -274,7 +274,7 @@ function NewRoleDialog({ capabilities, levels, onClose }: { capabilities: string
             <div key={c} className="flex items-center justify-between gap-3 text-sm">
               <span>
                 {CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][0], CAPABILITY_LABELS[c][1]) : c}
-                <span className="ms-2 text-xs text-slate-400">{CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][2], CAPABILITY_LABELS[c][3]) : ""}</span>
+                <span className="ms-2 text-xs text-cc-mist-400">{CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][2], CAPABILITY_LABELS[c][3]) : ""}</span>
               </span>
               <div className="flex gap-1">
                 {levels.map((lv) => (
@@ -282,7 +282,7 @@ function NewRoleDialog({ capabilities, levels, onClose }: { capabilities: string
                     key={lv}
                     type="button"
                     onClick={() => setPerms({ ...perms, [c]: lv })}
-                    className={cn("rounded-md border px-2 py-1 text-xs", perms[c] === lv ? cn("border-transparent font-semibold", LEVEL_LABELS[lv]?.[2]) : "border-slate-200 text-slate-500")}
+                    className={cn("rounded-md border px-2 py-1 text-xs", perms[c] === lv ? cn("border-transparent font-semibold", LEVEL_LABELS[lv]?.[2]) : "border-cc-mist-200 text-cc-mist-500")}
                   >
                     {L(LEVEL_LABELS[lv]?.[0] ?? lv, LEVEL_LABELS[lv]?.[1] ?? lv)}
                   </button>
@@ -293,7 +293,7 @@ function NewRoleDialog({ capabilities, levels, onClose }: { capabilities: string
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{L("Cancel", "إلغاء")}</Button>
-          <Button className="bg-[#0f2744] hover:bg-[#163a63]" disabled={busy || !f.name_en.trim() || !f.name_ar.trim()} onClick={submit}>
+          <Button className="bg-cc-ink-900 hover:bg-cc-ink-800" disabled={busy || !f.name_en.trim() || !f.name_ar.trim()} onClick={submit}>
             {busy && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
             {L("Create role", "إنشاء الدور")}
           </Button>
@@ -328,15 +328,15 @@ function StaffList() {
     }
   };
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 p-3">
+    <div className="cc-card">
+      <div className="border-b border-cc-mist-100 p-3">
         <Input className="h-9 max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search staff…", "ابحث عن موظف…")} />
       </div>
       {!rows.length ? (
         <Empty>{L("No staff accounts.", "لا توجد حسابات موظفين.")}</Empty>
       ) : (
         <table className="w-full text-sm">
-          <thead className="bg-slate-50/70 text-[11px] text-slate-500">
+          <thead className="bg-cc-mist-50/70 text-[11px] text-cc-mist-500">
             <tr>
               <th className="px-4 py-2.5 text-start">{L("Staff member", "الموظف")}</th>
               <th className="px-4 py-2.5 text-start">{L("Last sign-in", "آخر دخول")}</th>
@@ -345,18 +345,18 @@ function StaffList() {
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.id} className="border-t border-slate-50">
+              <tr key={s.id} className="border-t border-cc-mist-50">
                 <td className="px-4 py-2.5">
-                  {s.name && <div className="font-medium text-slate-800">{s.name}</div>}
-                  <div className={s.name ? "text-xs text-slate-500" : "font-medium text-slate-800"} dir="ltr">
+                  {s.name && <div className="font-medium text-cc-ink-900">{s.name}</div>}
+                  <div className={s.name ? "text-xs text-cc-mist-500" : "font-medium text-cc-ink-900"} dir="ltr">
                     {s.email}
                   </div>
-                  {!s.is_active && <span className="text-[11px] text-rose-600">{L("Account disabled", "الحساب معطّل")}</span>}
+                  {!s.is_active && <span className="text-[11px] text-cc-red-600">{L("Account disabled", "الحساب معطّل")}</span>}
                 </td>
-                <td className="px-4 py-2.5 text-xs text-slate-500">{s.last_login ? fmtDateTime(s.last_login) : "—"}</td>
+                <td className="px-4 py-2.5 text-xs text-cc-mist-500">{s.last_login ? fmtDateTime(s.last_login) : "—"}</td>
                 <td className="px-4 py-2.5">
                   {s.is_superuser ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#c9a227]/15 px-2 py-1 text-xs font-medium text-[#7a5c00]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-cc-green-500/15 px-2 py-1 text-xs font-medium text-cc-green-700">
                       <Lock className="h-3 w-3" />
                       {lang === "ar" ? s.role_name_ar : s.role_name_en} · {L("superuser", "مستخدم أعلى")}
                     </span>
@@ -375,8 +375,8 @@ function StaffList() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {busy === s.id && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
-                      {me?.user.email === s.email && <span className="text-[11px] text-slate-400">{L("you", "أنت")}</span>}
+                      {busy === s.id && <Loader2 className="h-4 w-4 animate-spin text-cc-mist-400" />}
+                      {me?.user.email === s.email && <span className="text-[11px] text-cc-mist-400">{L("you", "أنت")}</span>}
                     </div>
                   )}
                 </td>

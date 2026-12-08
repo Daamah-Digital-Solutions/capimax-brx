@@ -57,19 +57,35 @@ def _fill_months(rows, by, window, names):
     return out
 
 
+def _scoped(params, dataset):
+    """A10: (params with the request's scope, scope keys this dataset cannot be filtered by)."""
+    sc = kpis.SCOPE.get()
+    if not sc:
+        return params, []
+    return dict(params or {}, scope=dict(sc)), kpis.scope_missing([dataset])
+
+
 def chart(grant, key, en, ar, kind, dataset, by, measures, params=None, period=None, top=None, unit="money",
           sort_desc=True, fill=None):
     """measures: [(as, fn, column, unit, en, ar)]. Returns rows with a drill query per row."""
     ds = ds_base.get(dataset)
-    q = copy.deepcopy(params or {})
+    q, missing = _scoped(copy.deepcopy(params or {}), dataset)
     if period is not None:
-        q["period"] = period
+        flt = q.get("filters") or {}
+        if dataset == "purchases" and flt.get("primary") is True:
+            # Primary sales are dated by when the units were SOLD (C5): a partial plan sale counts
+            # in the period of the original purchase, exactly like K-07 / K-08.
+            q.setdefault("filters", {})["sold_on"] = period
+        else:
+            q["period"] = period
     q["group_by"] = [by] if isinstance(by, str) else by
     q["measures"] = [{"fn": fn, "column": col, "as": name} if col else {"fn": fn, "as": name}
                      for name, fn, col, *_ in measures]
     res = ds_base.group(ds, q, grant)
     restricted = not res["by"] and bool(q["group_by"])
-    rows = res["groups"]
+    rows = [] if missing else res["groups"]
+    if missing:
+        res = dict(res, totals={})
     first = measures[0][0]
     if not str(q["group_by"][0]).startswith("period:") and sort_desc:
         rows.sort(key=lambda r: -(_n(r.get(first)) or 0))
@@ -102,7 +118,95 @@ def chart(grant, key, en, ar, kind, dataset, by, measures, params=None, period=N
             "series": [{"key": m[0], "fn": m[1], "column": m[2], "unit": m[3], "en": m[4], "ar": m[5]}
                        for m in measures],
             "rows": out_rows, "totals": res["totals"], "restricted": restricted,
-            "drill": {"dataset": dataset, "params": base_drill}}
+            "drill": {"dataset": dataset, "params": base_drill}, **({"scope_not_applied": missing} if missing else {})}
+
+
+
+def stacked_months(grant, key, en, ar, dataset, by2, column, unit, params, window, top=6):
+    """One bar per month of the window (empty months included), stacked by `by2` (e.g. revenue by
+    source): every segment opens exactly that month AND that source. The largest `top` values of
+    `by2` get their own segment; the rest are summed into "Other"."""
+    from collections import defaultdict
+
+    from .datasets.helpers import AR, value_en
+
+    ds = ds_base.get(dataset)
+    q, missing = _scoped(copy.deepcopy(params or {}), dataset)
+    q["period"] = window
+    q["group_by"] = ["period:month", by2]
+    q["measures"] = [{"fn": "sum", "column": column, "as": "v"}]
+    res = ds_base.group(ds, q, grant)
+    restricted = len(res["by"]) < 2
+    groups = [] if (missing or restricted) else res["groups"]
+    col = ds.col(by2)
+    choices = (col.choices if col is not None and col.choices else {}) or {}
+    tot = defaultdict(Decimal)
+    for g in groups:
+        tot[g.get(by2)] += _n(g.get("v")) or Decimal("0")
+    cats = sorted(tot, key=lambda c: -tot[c])
+    keep, rest = cats[:top], cats[top:]
+
+    def name(c):
+        if c in (None, ""):
+            return ("(none)", "(غير محدد)")
+        if str(c) in choices:
+            return tuple(choices[str(c)])
+        return (value_en(str(c)), AR.get(str(c), value_en(str(c))))
+
+    series = [{"key": f"s{i}", "fn": "sum", "column": column, "unit": unit, "en": name(c)[0], "ar": name(c)[1]}
+              for i, c in enumerate(keep)]
+    if rest:
+        series.append({"key": "other", "fn": "sum", "column": column, "unit": unit, "en": "Other", "ar": "أخرى"})
+    key_of = {c: f"s{i}" for i, c in enumerate(keep)}
+    by_month = {}
+    for g in groups:
+        m = str(g.get("period:month"))[:7]
+        row = by_month.setdefault(m, {"period:month": g.get("period:month")})
+        k = key_of.get(g.get(by2), "other")
+        row[k] = str((_n(row.get(k)) or Decimal("0")) + (_n(g.get("v")) or Decimal("0")))
+    rows = _fill_months(list(by_month.values()), "period:month", window, [(x["key"], 0) for x in series])
+    base = {k: v for k, v in q.items() if k not in ("group_by", "measures")}
+    out_rows = []
+    for r in rows:
+        bucket = r.get("period:month")
+        sd = {f"s{i}": {"dataset": dataset, "params": dict(base, where={"period:month": bucket, by2: c})}
+              for i, c in enumerate(keep)}
+        if rest:
+            sd["other"] = {"dataset": dataset, "params": dict(base, where={"period:month": bucket})}
+        out_rows.append({"key": bucket, "label_en": bucket, "label_ar": bucket,
+                         "values": {x["key"]: r.get(x["key"], 0) for x in series}, "share_pct": None,
+                         "drill": {"dataset": dataset, "params": dict(base, where={"period:month": bucket})},
+                         "series_drill": sd})
+    return {"key": key, "en": en, "ar": ar, "kind": "bar", "stacked": True, "dataset": dataset, "by": "period:month",
+            "series": series, "rows": out_rows, "totals": res["totals"], "restricted": restricted,
+            "drill": {"dataset": dataset, "params": base},
+            **({"scope_not_applied": missing} if missing else {})}
+
+def collection_trend(grant, trend):
+    """A14: collection by month, the same definition as K-13 — paid at purchase (full price or down
+    payment, dated when the units were sold) and installments paid — as two stacked series, each
+    month's bar opening either list."""
+    up = chart(grant, "collection_trend", "Collection by month", "التحصيل شهرياً", "bar", "purchases",
+               "period:month@sold_at", [("upfront", "sum", "upfront", "money", "Paid at purchase (USD)",
+                                         "المدفوع عند الشراء (دولار)")],
+               {"filters": {"status": ["completed"], "issued_here": True, "sold_on": trend}}, fill=trend)
+    inst = chart(grant, "collection_trend_installments", "", "", "bar", "installments", "period:month@paid_at",
+                 [("installments", "sum", "amount", "money", "Installments paid (USD)", "الأقساط المسددة (دولار)")],
+                 {"filters": {"status": ["paid"], "paid_on": trend}}, fill=trend)
+    by_month = {str(r["key"])[:7]: r for r in inst["rows"]}
+    for r in up["rows"]:
+        other = by_month.get(str(r["key"])[:7])
+        r["values"]["installments"] = other["values"]["installments"] if other else 0
+        # two lists behind one bar: each series opens its own (there is no single row drill)
+        r["series_drill"] = {"upfront": r.pop("drill"), "installments": other["drill"] if other else None}
+        r["share_pct"] = None
+    up["series"][0]["dataset"], inst["series"][0]["dataset"] = "purchases", "installments"
+    up["series"] += inst["series"]
+    up["totals"] = {"upfront": up["totals"].get("upfront"), "installments": inst["totals"].get("installments")}
+    up["restricted"] = up["restricted"] or inst["restricted"]
+    up["series_drill"] = {"upfront": up.pop("drill"), "installments": inst["drill"]}
+    up["dataset"] = None
+    return up
 
 
 def _months(period):
@@ -130,9 +234,44 @@ def counts(grant):
     ]
     out = []
     for dataset, en, ar, params in items:
+        params, missing = _scoped(params, dataset)
         res = ds_base.group(ds_base.get(dataset), dict(params), grant)
-        out.append({"en": en, "ar": ar, "value": res["totals"].get("m0"),
-                    "drill": {"dataset": dataset, "params": params}})
+        out.append({"en": en, "ar": ar, "value": None if missing else res["totals"].get("m0"),
+                    "drill": {"dataset": dataset, "params": params},
+                    **({"scope_not_applied": missing} if missing else {})})
+    return out
+
+
+def lp_counts(grant):
+    """D16 (M08-S1): providers active now, the units they hold and what they did with their money."""
+    ds = ds_base.get("lps")
+    out = []
+    for key, en, ar, params, fn, col in (
+            ("active_lps", "Active providers", "المزودون النشطون", {"filters": {"active": True}}, "count", None),
+            ("approved_lps", "Approved providers", "المزودون المعتمدون", {"filters": {"status": ["approved"]}}, "count", None),
+            ("lp_units", "Units held by providers", "الوحدات لدى المزودين", {}, "sum", "units"),
+            ("lp_used", "Paid for units (USD)", "المدفوع مقابل الوحدات (دولار)", {}, "sum", "used"),
+            ("lp_fee_share", "Fee share earned (USD)", "حصة الرسوم المكتسبة (دولار)", {}, "sum", "fee_share")):
+        m = {"fn": fn, "as": "v"} if col is None else {"fn": fn, "column": col, "as": "v"}
+        params, missing = _scoped(params, "lps")
+        res = ds_base.group(ds, dict(params, measures=[m]), grant)
+        out.append({"key": key, "en": en, "ar": ar, "value": None if missing else res["totals"].get("v"),
+                    "restricted": "v" not in res["totals"], "drill": {"dataset": "lps", "params": params},
+                    **({"scope_not_applied": missing} if missing else {})})
+    return out
+
+
+def traders(grant, period):
+    """D18 (M07-S1): how many different investors sold and bought in completed deals of the period."""
+    params, missing = _scoped({"filters": {"status": ["completed"], "completed": dict(period)}}, "secondary_deals")
+    ds = ds_base.get("secondary_deals")
+    out = []
+    for col, en, ar in (("seller", "Unique sellers", "البائعون (بدون تكرار)"),
+                        ("buyer", "Unique buyers", "المشترون (بدون تكرار)")):
+        res = ds_base.group(ds, dict(params, measures=[{"fn": "distinct", "column": col, "as": "v"}]), grant)
+        out.append({"key": f"unique_{col}s", "en": en, "ar": ar, "value": None if missing else res["totals"].get("v"),
+                    "restricted": "v" not in res["totals"], "drill": {"dataset": "secondary_deals", "params": params},
+                    **({"scope_not_applied": missing} if missing else {})})
     return out
 
 
@@ -144,8 +283,8 @@ def funnel(grant, period):
         ("registered", "Registered", "التسجيل", {}),
         ("verified", "Verification complete", "إكمال التحقق", {"kyc": ["approved"]}),
         ("funded", "First deposit / payment", "أول إيداع أو دفع", {"funded": True}),
-        ("bought", "First purchase", "أول شراء", {"buyer": True}),
-        ("repeat", "Repeat purchase", "تكرار الشراء", {"repeat": True}),
+        ("bought", "First purchase", "أول شراء", {"buyer": {"to": period["to"]} if period else True}),
+        ("repeat", "Repeat purchase", "تكرار الشراء", {"repeat": {"to": period["to"]} if period else True}),
     ]
     out, prev, first = [], None, None
     ds = ds_base.get("investors")
@@ -153,6 +292,12 @@ def funnel(grant, period):
     for key, en, ar, flt in stages:
         acc = {**acc, **flt}
         params = {"period": period, "filters": dict(acc)} if acc else {"period": period}
+        params, missing = _scoped(params, "investors")   # investors take every scope key except property
+        if missing:   # e.g. one property: the funnel is not available rather than unscoped
+            out.append({"key": key, "en": en, "ar": ar, "value": None, "conversion_pct": None,
+                        "of_registered_pct": None, "drill": {"dataset": "investors", "params": params},
+                        "scope_not_applied": missing})
+            continue
         v = ds_base.group(ds, dict(params), grant)["totals"].get("m0") or 0
         conv = None if prev in (None, 0) else str((Decimal(v) / Decimal(prev) * 100).quantize(Decimal("0.1")))
         overall = None if first in (None, 0) else str((Decimal(v) / Decimal(first) * 100).quantize(Decimal("0.1")))
@@ -163,12 +308,17 @@ def funnel(grant, period):
     return out
 
 
-def _owner_concentration(grant, period):
-    """M01-C5 by owner: primary sales of each owner's properties (an owner may have several)."""
+def _owner_concentration(grant, period, holdings=False):
+    """M01-C5 by owner: primary sales (or, A9, the current value of units held) of each owner's
+    properties, split by the owner's share of each property."""
     from .models import PropertyOwnerLink
 
-    sales = chart(grant, "_", "", "", "bar", "purchases", "property", [("v", "sum", "value", "money", "", "")],
-                  kpis.spec_params(kpis.BY_CODE["K-07"].num, period))
+    if holdings:
+        sales = chart(grant, "_", "", "", "bar", "holdings", "property", [("v", "sum", "value", "money", "", "")],
+                      {"filters": {"status": ["active"]}})
+    else:
+        sales = chart(grant, "_", "", "", "bar", "purchases", "property", [("v", "sum", "value", "money", "", "")],
+                      kpis.spec_params(kpis.BY_CODE["K-07"].num, period))
     if sales["restricted"]:
         return None
     by_name = {}
@@ -188,17 +338,32 @@ def _owner_concentration(grant, period):
             o["v"] += share
     rows = sorted(by_name.values(), key=lambda o: -o["v"])[:10]
     masked = grant.column_mode("personal") != "raw"
-    return {"key": "owners", "en": "Primary sales by owner", "ar": "المبيعات الأولية حسب المالك", "kind": "bar",
-            "series": [{"key": "v", "fn": "sum", "unit": "money", "en": "Sales (USD)", "ar": "المبيعات (دولار)"}],
+    head = ({"key": "holdings_by_owner", "en": "Value held by owner (current price)",
+             "ar": "قيمة الوحدات المملوكة حسب المالك (بالسعر الحالي)",
+             "series": [{"key": "v", "fn": "sum", "unit": "money", "en": "Value (USD)", "ar": "القيمة (دولار)"}]}
+            if holdings else
+            {"key": "owners", "en": "Primary sales by owner", "ar": "المبيعات الأولية حسب المالك",
+             "series": [{"key": "v", "fn": "sum", "unit": "money", "en": "Sales (USD)", "ar": "المبيعات (دولار)"}]})
+    return {**head, "kind": "bar",
             "rows": [{"key": None if masked else o["key"], "label_en": "•••" if masked else o["key"],
                       "label_ar": "•••" if masked else o["key"], "values": {"v": str(o["v"].quantize(Decimal("0.01")))},
                       "share_pct": str((o["v"] / total * 100).quantize(Decimal("0.1"))) if total else None,
                       "drill": None if masked else {"entity": "owner", "id": o["owner_id"]}} for o in rows],
-            "restricted": False, "note_en": "An owner's share of a property's sales follows their ownership share.",
-            "note_ar": "حصة المالك من مبيعات العقار تتبع نسبة ملكيته."}
+            "restricted": False,
+            **({"scope_not_applied": sales["scope_not_applied"]} if sales.get("scope_not_applied") else {}),
+            "note_en": "An owner's part of each property's figure follows their ownership share of that property.",
+            "note_ar": "نصيب المالك من رقم كل عقار يتبع نسبة ملكيته في ذلك العقار."}
 
 
-def build(screen: str, grant, period=None, compare=None):
+def build(screen: str, grant, period=None, compare=None, scope=None):
+    with kpis.scoped(scope) as sc:
+        out = _build(screen, grant, period, compare)
+    if sc:
+        out["scope"] = sc
+    return out
+
+
+def _build(screen: str, grant, period=None, compare=None):
     code, en, ar, codes = SCREENS[screen]
     period = kpis.resolve_period(period)
     out = {"screen": screen, "code": code, "en": en, "ar": ar, "period": period,
@@ -209,7 +374,7 @@ def build(screen: str, grant, period=None, compare=None):
     if screen == "summary":
         out["counts"] = counts(grant)
         C.append(chart(grant, "sales_trend", "Primary sales by month", "المبيعات الأولية شهرياً", "line", "purchases",
-                       "period:month", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
+                       "period:month@sold_at", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
                                         ("n", "count", None, "count", "Purchases", "عمليات الشراء")], K07, trend, fill=trend))
         C.append(chart(grant, "revenue_trend", "Platform revenue by month", "إيرادات المنصة شهرياً", "bar",
                        "platform_ledger", "period:month",
@@ -217,18 +382,21 @@ def build(screen: str, grant, period=None, compare=None):
                        {"filters": {"book": ["revenue"]}}, trend, fill=trend))
     elif screen == "sales":
         C.append(chart(grant, "sales_trend", "Primary sales by month", "المبيعات الأولية شهرياً", "line", "purchases",
-                       "period:month", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
+                       "period:month@sold_at", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
                                         ("u", "sum", "units", "count", "Units", "الوحدات")], K07, trend, fill=trend))
         C.append(chart(grant, "sales_by_property", "Primary sales by property", "المبيعات الأولية حسب العقار", "bar",
                        "purchases", "property", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
                                                  ("n", "distinct", "investor", "count", "Investors", "المستثمرون")],
                        K07, period, top=12))
+        # A10: where the buyers live — primary sales of the period by the investor's residence country.
+        C.append(chart(grant, "sales_by_residence", "Primary sales by investor residence",
+                       "المبيعات الأولية حسب دولة إقامة المستثمر", "bar", "purchases", "residence",
+                       [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
+                        ("n", "distinct", "investor", "count", "Investors", "المستثمرون")], K07, period, top=12))
         C.append(chart(grant, "sales_by_channel", "Sales by payment channel", "المبيعات حسب قناة الدفع", "donut",
                        "purchases", "channel", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)")],
                        K07, period))
-        C.append(chart(grant, "collection_trend", "Collection by month", "التحصيل شهرياً", "bar", "installments",
-                       "period:month@paid_at", [("v", "sum", "amount", "money", "Collected (USD)", "المحصّل (دولار)")],
-                       {"filters": {"status": ["paid"], "paid_on": trend}}, fill=trend))
+        C.append(collection_trend(grant, trend))
         C.append(chart(grant, "offering_progress", "Offering progress by property", "تقدم الطرح حسب العقار", "bar",
                        "properties", "name", [("sold", "sum", "sold", "count", "Units sold", "الوحدات المباعة"),
                                               ("supply", "sum", "supply", "count", "Units offered", "الوحدات المطروحة")],
@@ -258,13 +426,14 @@ def build(screen: str, grant, period=None, compare=None):
                        [("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)"),
                         ("n", "count", None, "count", "Deals", "الصفقات")], done, fill=trend))
         C.append(chart(grant, "lp_balances", "Available liquidity by provider", "السيولة المتاحة حسب المزود", "bar",
-                       "lps", "company", [("v", "sum", "balance", "money", "Available (USD)", "المتاح (دولار)")],
+                       "lps", "provider", [("v", "sum", "balance", "money", "Available (USD)", "المتاح (دولار)")],
                        {}, top=10))
         C.append(chart(grant, "secondary_by_property", "Secondary trades by property", "التداول الثانوي حسب العقار",
                        "bar", "secondary_deals", "property", [("v", "sum", "value", "money", "Value (USD)",
                                                               "القيمة (دولار)")],
                        {"filters": {"status": ["completed"], "completed": period}}, top=10))
     elif screen == "secondary":
+        out["counts"] = traders(grant, period)
         done = {"filters": {"status": ["completed"], "completed": trend}}
         C.append(chart(grant, "secondary_trend", "Completed trades by month", "الصفقات المكتملة شهرياً", "line",
                        "secondary_deals", "period:month@completed",
@@ -302,13 +471,14 @@ def build(screen: str, grant, period=None, compare=None):
                        [("n", "count", None, "count", "Deals", "الصفقات"),
                         ("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)")], done))
     elif screen == "lp_market":
+        out["counts"] = lp_counts(grant)
         done = {"filters": {"status": ["completed"], "completed": trend}}
         C.append(chart(grant, "lp_trend", "Sales to liquidity providers by month", "البيع لمزودي السيولة شهرياً", "bar",
                        "lp_deals", "period:month@completed",
                        [("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)"),
                         ("n", "count", None, "count", "Deals", "الصفقات")], done, fill=trend))
         C.append(chart(grant, "lp_balances", "Available liquidity by provider", "السيولة المتاحة حسب المزود", "bar",
-                       "lps", "company", [("v", "sum", "balance", "money", "Available (USD)", "المتاح (دولار)")],
+                       "lps", "provider", [("v", "sum", "balance", "money", "Available (USD)", "المتاح (دولار)")],
                        {}, top=10))
         C.append(chart(grant, "lp_requests_by_status", "Requests listed in the period by status",
                        "الطلبات المدرجة في الفترة حسب الحالة", "donut", "lp_deals", "status",
@@ -328,9 +498,9 @@ def build(screen: str, grant, period=None, compare=None):
         C.append(chart(grant, "revenue_by_source", "Revenue by source", "الإيرادات حسب المصدر", "donut",
                        "platform_ledger", "category", [("v", "sum", "amount", "money", "Revenue (USD)",
                                                         "الإيرادات (دولار)")], rev, period))
-        C.append(chart(grant, "revenue_trend", "Revenue by month", "الإيرادات شهرياً", "bar", "platform_ledger",
-                       ["period:month", "category"], [("v", "sum", "amount", "money", "Revenue (USD)",
-                                                       "الإيرادات (دولار)")], rev, trend))
+        C.append(stacked_months(grant, "revenue_trend", "Revenue by month, by source", "الإيرادات شهرياً حسب المصدر",
+                                "platform_ledger", "category", "amount", "money",
+                                rev, trend))
         C.append(chart(grant, "books", "Money by book in the period", "الأموال حسب الدفتر خلال الفترة", "bar",
                        "platform_ledger", "book", [("v", "sum", "amount", "money", "Net (USD)", "الصافي (دولار)")],
                        {}, period))
@@ -373,9 +543,18 @@ def build(screen: str, grant, period=None, compare=None):
         if own:
             C.append(own)
         C.append(chart(grant, "holdings_by_property", "Units held by property", "الوحدات المملوكة حسب العقار", "bar",
-                       "holdings", "property", [("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)"),
-                                                ("u", "sum", "units", "count", "Units", "الوحدات")],
+                       "holdings", "property", [("u", "sum", "units", "count", "Units", "الوحدات"),
+                                                ("v", "sum", "value", "money", "Value at current price (USD)",
+                                                 "القيمة بالسعر الحالي (دولار)")],
                        {"filters": {"status": ["active"]}}, top=10))
+        C.append(chart(grant, "holdings_by_developer", "Units held by developer", "الوحدات المملوكة حسب المطور", "bar",
+                       "holdings", "developer", [("u", "sum", "units", "count", "Units", "الوحدات"),
+                                                 ("v", "sum", "value", "money", "Value at current price (USD)",
+                                                  "القيمة بالسعر الحالي (دولار)")],
+                       {"filters": {"status": ["active"]}}, top=10))
+        own_h = _owner_concentration(grant, period, holdings=True)
+        if own_h:
+            C.append(own_h)
         C.append(chart(grant, "top_investors", "Largest investors (share of primary sales)",
                        "أكبر المستثمرين (حصة من المبيعات الأولية)", "bar", "purchases", "investor",
                        [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)")], K07, period, top=10))

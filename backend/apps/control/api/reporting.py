@@ -73,11 +73,26 @@ def _audit_subject(view, report, out):
                         actor=view.request.user, meta={"report": report.code})
 
 
-def _run_library(view, report, period, subject_id, page, page_size):
+def _options(view, p) -> dict:
+    """Report scope + per-section filters from a request (E1). Picking one person needs the
+    personal-data permission (the same rule as searching by a person)."""
+    opts = {"scope": p.get("scope") if isinstance(p.get("scope"), dict) else {},
+            "section_filters": p.get("section_filters") if isinstance(p.get("section_filters"), dict) else {}}
+    for k in ("section_pages", "section_sort"):   # E16 — validated per section by reports.clean_options
+        if isinstance(p.get(k), dict):
+            opts[k] = p[k]
+    if isinstance(p.get("only"), list):   # M02-D: only some sections (e.g. wallet movements only)
+        opts["only"] = p["only"]
+    if opts["scope"].get("party") and view.grant.column_mode("personal") != "raw":
+        raise PermissionDenied("Your role cannot filter a report by a person.")
+    return opts
+
+
+def _run_library(view, report, period, subject_id, page, page_size, options=None):
     if report.kind == "pack":
         bad("The funding pack is prepared in Funding & acquisition packs.", "report")
     try:
-        out = reports.run(report, view.grant, period, subject_id, page, page_size)
+        out = reports.run(report, view.grant, period, subject_id, page, page_size, options=options)
     except reports.ReportError as e:
         bad(str(e), "subject_id")
     _audit_subject(view, report, out)
@@ -92,7 +107,7 @@ class ReportLibraryView(_Reports):
         return Response({
             "categories": [{"key": k, "en": en, "ar": ar} for k, (en, ar) in reports.CATEGORIES.items()],
             "subjects": [{"key": k, "dataset": d, "en": en, "ar": ar} for k, (d, en, ar) in reports.SUBJECTS.items()],
-            "reports": [reports.describe_report(r) for r in reports.LIBRARY],
+            "reports": [reports.describe_report(r, self.grant) for r in reports.LIBRARY],
             "frequencies": [{"key": v, "label": str(lbl)} for v, lbl in ReportSchedule.Frequency.choices],
             "formats": list(FORMATS),
         })
@@ -103,7 +118,8 @@ class ReportRunView(_Reports):
         report = _report_or_404(code)
         p = body(request)
         return Response(_run_library(self, report, _period(p.get("period")), p.get("subject_id"),
-                                     _int(p.get("page"), 1, 1, 100000), _int(p.get("page_size"), 50, 1, 500)))
+                                     _int(p.get("page"), 1, 1, 100000), _int(p.get("page_size"), 50, 1, 500),
+                                     options=_options(self, p)))
 
 
 class ReportExportView(_Reports):
@@ -128,7 +144,8 @@ class ReportExportView(_Reports):
         title = (report.ar if lang == "ar" else report.en)[:200]
         job = jobs.enqueue("export", user=request.user, title=title,
                            params={"report": report.code, "format": fmt, "lang": lang, "title": title,
-                                   "period": period, "subject_id": subject_id})
+                                   "period": period, "subject_id": subject_id,
+                                   "options": reports.clean_options(report.sections, _options(self, p))})
         return Response(job_json(job), status=201)
 
 
@@ -203,11 +220,11 @@ def validate_config(config) -> dict:
     return {k: v for k, v in config.items() if k in allowed}
 
 
-def template_json(t: ReportTemplate, user, lang="en"):
+def template_json(t: ReportTemplate, user, lang="en", grant=None):
     lib = reports.BY_CODE.get(t.library_code) if t.library_code else None
     ds = ds_base.get(t.config["dataset"]) if t.config.get("dataset") in all_datasets() else None
     return {"id": str(t.pk), "name": t.name, "description": t.description, "config": t.config,
-            "library_code": t.library_code, "library": reports.describe_report(lib) if lib else None,
+            "library_code": t.library_code, "library": reports.describe_report(lib, grant) if lib else None,
             "dataset": ds.key if ds else None, "dataset_en": ds.en if ds else None, "dataset_ar": ds.ar if ds else None,
             "is_shared": t.is_shared, "owner": t.owner.email if t.owner else None,
             "mine": t.owner_id == user.pk, "created_at": t.created_at, "updated_at": t.updated_at,
@@ -252,7 +269,9 @@ class _Templates(_Reports):
                 if report is None or report.kind == "pack":
                     bad("Unknown library report.", "library_code")
                 config = config if isinstance(config, dict) else {}
+                opts = reports.clean_options(report.sections, _options(self, config))   # E1: kept with the template
                 config = {k: v for k, v in config.items() if k in ("subject_id", "period")}
+                config.update({k: v for k, v in opts.items() if v})
                 if report.subject:
                     try:
                         config["subject_id"] = str(reports.subject_object(report, config.get("subject_id")).pk)
@@ -271,7 +290,8 @@ class _Templates(_Reports):
         period = _period(p.get("period")) or (_period(t.config.get("period")) if t.config.get("period") else None)
         page, size = _int(p.get("page"), 1, 1, 100000), _int(p.get("page_size"), 50, 1, 500)
         if t.library_code:
-            out = _run_library(self, reports.BY_CODE[t.library_code], period, t.config.get("subject_id"), page, size)
+            out = _run_library(self, reports.BY_CODE[t.library_code], period, t.config.get("subject_id"), page, size,
+                               options=t.config)
         else:
             section = reports.template_section(t.config)
             out = {"report": {"code": "", "en": t.name, "ar": t.name, "kind": "table"},
@@ -283,24 +303,24 @@ class _Templates(_Reports):
 
 class TemplateListView(_Templates):
     def get(self, request):
-        return Response([template_json(t, request.user, self.lang()) for t in self.visible()])
+        return Response([template_json(t, request.user, self.lang(), self.grant) for t in self.visible()])
 
     def post(self, request):
         data = self.clean(body(request))
         t = ReportTemplate.objects.create(owner=request.user, is_shared=data.pop("is_shared", True), **data)
-        return Response(template_json(t, request.user), status=201)
+        return Response(template_json(t, request.user, grant=self.grant), status=201)
 
 
 class TemplateDetailView(_Templates):
     def get(self, request, pk):
-        return Response(template_json(self.get_template(pk), request.user))
+        return Response(template_json(self.get_template(pk), request.user, grant=self.grant))
 
     def patch(self, request, pk):
         t = self.get_template(pk, edit=True)
         for k, v in self.clean(body(request), partial=True, current=t).items():
             setattr(t, k, v)
         t.save()
-        return Response(template_json(t, request.user))
+        return Response(template_json(t, request.user, grant=self.grant))
 
     def delete(self, request, pk):
         t = self.get_template(pk, edit=True)
@@ -325,7 +345,8 @@ class TemplateExportView(_Templates):
         params = {"template": str(t.pk), "format": fmt, "lang": _lang(self, p), "title": t.name[:200],
                   "period": period}
         if t.library_code:
-            params.update(report=t.library_code, subject_id=t.config.get("subject_id"))
+            params.update(report=t.library_code, subject_id=t.config.get("subject_id"),
+                          options=reports.clean_options(reports.BY_CODE[t.library_code].sections, t.config))
         else:
             params["template_config"] = t.config
         job = jobs.enqueue("export", user=request.user, title=t.name[:200], params=params)

@@ -205,7 +205,7 @@ export default function ReportBuilderPage() {
     return (
       <div>
         <PageHeader code="M13-S2" title={tpl.data.name} crumbs={[{ label: L("Saved templates", "القوالب المحفوظة"), to: "/control/reports/templates" }]} />
-        <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-800">
+        <div className="rounded-xl border border-cc-mist-200 bg-cc-mist-100 p-4 text-sm text-cc-ink-700">
           {L("This template is a library report with its settings. Run it from the templates page or open the report: ", "هذا القالب تقرير من المكتبة بإعداداته. شغّله من صفحة القوالب أو افتح التقرير: ")}
           <Link className="font-semibold underline" to={`/control/reports/run/${tpl.data.library_code}${tpl.data.config.subject_id ? `?subject=${tpl.data.config.subject_id}` : ""}`}>
             {tpl.data.library_code}
@@ -255,7 +255,7 @@ export default function ReportBuilderPage() {
                 {L("New report", "تقرير جديد")}
               </Button>
             )}
-            <Button size="sm" className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" disabled={!ready || (!!templateId && !dirty)} onClick={() => setSaveOpen(true)}>
+            <Button size="sm" className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" disabled={!ready || (!!templateId && !dirty)} onClick={() => setSaveOpen(true)}>
               <Save className="h-4 w-4" />
               {templateId && tpl.data?.mine ? L("Save changes", "حفظ التعديلات") : L("Save as template", "حفظ كقالب")}
             </Button>
@@ -263,7 +263,7 @@ export default function ReportBuilderPage() {
         }
       />
       {savedConfig && !dirty && (
-        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">{L("Showing the saved template. Change anything to edit it.", "يُعرض القالب المحفوظ. غيّر أي شيء لتعديله.")}</div>
+        <div className="mb-4 rounded-xl border border-cc-green-200 bg-cc-green-50 px-4 py-2 text-xs text-cc-green-700">{L("Showing the saved template. Change anything to edit it.", "يُعرض القالب المحفوظ. غيّر أي شيء لتعديله.")}</div>
       )}
 
       <div className="grid gap-5 xl:grid-cols-[22rem_1fr]">
@@ -277,7 +277,7 @@ export default function ReportBuilderPage() {
               <SelectContent className="max-h-96">
                 {modules.map((mod) => (
                   <SelectGroup key={mod}>
-                    <SelectLabel className="text-[10px] uppercase tracking-wide text-[#9a7a12]">{mod}</SelectLabel>
+                    <SelectLabel className="text-[10px] uppercase tracking-wide text-cc-green-700">{mod}</SelectLabel>
                     {datasets.data!
                       .filter((d) => d.module === mod)
                       .map((d) => (
@@ -289,14 +289,14 @@ export default function ReportBuilderPage() {
                 ))}
               </SelectContent>
             </Select>
-            {dsInfo && <p className="mt-2 text-[11px] leading-relaxed text-slate-500">{lang === "ar" ? dsInfo.description_ar : dsInfo.description_en}</p>}
+            {dsInfo && <p className="mt-2 text-[11px] leading-relaxed text-cc-mist-500">{lang === "ar" ? dsInfo.description_ar : dsInfo.description_en}</p>}
           </Step>
 
           {dataset && meta.isLoading && <Loading />}
           {m && (
             <>
               <Step n={2} icon={Layers} title={L("Report type", "نوع التقرير")}>
-                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-cc-mist-100 p-1">
                   {(
                     [
                       ["list", Rows3, L("List of records", "قائمة سجلات")],
@@ -309,7 +309,7 @@ export default function ReportBuilderPage() {
                         setMode(k);
                         setPage(1);
                       }}
-                      className={cn("inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm", mode === k ? "bg-white font-medium text-[#0b1f3a] shadow-sm" : "text-slate-500")}
+                      className={cn("inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm", mode === k ? "bg-white font-medium text-cc-ink-900 shadow-sm" : "text-cc-mist-500")}
                     >
                       <Icon className="h-4 w-4" />
                       {t}
@@ -351,7 +351,7 @@ export default function ReportBuilderPage() {
                 </Step>
               ) : (
                 <Step n={3} icon={Sigma} title={L("Group by & measures", "التجميع والمقاييس")}>
-                  <div className="mb-1 text-[11px] font-medium text-slate-500">{L("Group by (up to two)", "التجميع حسب (حتى بُعدين)")}</div>
+                  <div className="mb-1 text-[11px] font-medium text-cc-mist-500">{L("Group by (up to two)", "التجميع حسب (حتى بُعدين)")}</div>
                   <div className="space-y-2">
                     {groupBy.map((g, i) => (
                       <GroupByRow key={i} meta={m} value={g} onChange={(v) => setGroupBy(groupBy.map((x, j) => (j === i ? v : x)))} onRemove={() => setGroupBy(groupBy.filter((_, j) => j !== i))} />
@@ -363,7 +363,7 @@ export default function ReportBuilderPage() {
                       </Button>
                     )}
                   </div>
-                  <div className="mb-1 mt-4 text-[11px] font-medium text-slate-500">{L("Measures (up to six)", "المقاييس (حتى ستة)")}</div>
+                  <div className="mb-1 mt-4 text-[11px] font-medium text-cc-mist-500">{L("Measures (up to six)", "المقاييس (حتى ستة)")}</div>
                   <div className="space-y-2">
                     {measures.map((x, i) => (
                       <MeasureRow
@@ -391,7 +391,7 @@ export default function ReportBuilderPage() {
                     <FilterInput key={f.key} f={f} value={filters[f.key]} onChange={(v) => setFilters({ ...filters, [f.key]: v })} />
                   ))}
                 </div>
-                <label className="mt-3 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-xs text-slate-600">
+                <label className="mt-3 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-xs text-cc-mist-600">
                   {L("Include test records", "تضمين سجلات الاختبار")}
                   <Switch checked={includeTest} onCheckedChange={setIncludeTest} />
                 </label>
@@ -403,7 +403,7 @@ export default function ReportBuilderPage() {
         {/* ------------------------------ preview ------------------------------ */}
         <div className="min-w-0">
           {m && usePeriod && (
-            <div className="mb-3 rounded-2xl border border-slate-200 bg-white/70 p-3">
+            <div className="mb-3 cc-card/70 p-3">
               <PeriodPicker
                 preset={preset}
                 period={period}
@@ -413,15 +413,15 @@ export default function ReportBuilderPage() {
                   setPage(1);
                 }}
               />
-              <p className="mt-1.5 text-[11px] text-slate-400">
+              <p className="mt-1.5 text-[11px] text-cc-mist-400">
                 {L("The period is chosen each time the report runs; a schedule uses the period it covers.", "تُختار الفترة عند كل تشغيل؛ والجدولة تستخدم الفترة التي تغطيها.")}
               </p>
             </div>
           )}
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <Eye className="h-4 w-4 text-[#9a7a12]" />
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-cc-mist-500">
+            <Eye className="h-4 w-4 text-cc-green-700" />
             {L("Live preview", "معاينة مباشرة")}
-            {preview.isFetching && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c9a227]" />}
+            {preview.isFetching && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cc-green-500" />}
           </div>
           {!m ? (
             <Placeholder text={L("Choose a data source to start.", "اختر مصدر البيانات للبدء.")} />
@@ -435,7 +435,7 @@ export default function ReportBuilderPage() {
             <div className={cn("transition-opacity", preview.isFetching && "opacity-60")}>
               <ReportResult data={preview.data} page={page} onPage={setPage} />
               {mode === "summary" && !templateId && (
-                <p className="mt-2 text-[11px] text-slate-400">{L("Save the summary as a template to export it to Excel, CSV or PDF.", "احفظ الملخص كقالب لتصديره إلى Excel أو CSV أو PDF.")}</p>
+                <p className="mt-2 text-[11px] text-cc-mist-400">{L("Save the summary as a template to export it to Excel, CSV or PDF.", "احفظ الملخص كقالب لتصديره إلى Excel أو CSV أو PDF.")}</p>
               )}
             </div>
           ) : null}
@@ -484,10 +484,10 @@ function firstGroupable(m: DatasetMeta) {
 
 function Step({ n, icon: Icon, title, children }: { n: number; icon: React.ElementType; title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#0b1f3a]">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#c9a227] text-[11px] font-bold text-white">{n}</span>
-        <Icon className="h-4 w-4 text-slate-400" />
+    <section className="cc-card p-4 shadow-sm">
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-cc-ink-900">
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-cc-green-500 text-[11px] font-bold text-white">{n}</span>
+        <Icon className="h-4 w-4 text-cc-mist-400" />
         {title}
       </h2>
       {children}
@@ -497,8 +497,8 @@ function Step({ n, icon: Icon, title, children }: { n: number; icon: React.Eleme
 
 function Placeholder({ text }: { text: string }) {
   return (
-    <div className="flex min-h-[16rem] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white text-sm text-slate-400">
-      <Layers className="h-8 w-8 text-slate-200" />
+    <div className="flex min-h-[16rem] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-cc-mist-300 bg-white text-sm text-cc-mist-400">
+      <Layers className="h-8 w-8 text-cc-mist-200" />
       {text}
     </div>
   );
@@ -522,29 +522,29 @@ function ColumnPicker({ meta, value, onChange }: { meta: DatasetMeta; value: str
     <div>
       <div className="mb-2 flex flex-wrap gap-1">
         {chosen.map((k, i) => (
-          <span key={k} className="inline-flex items-center gap-0.5 rounded-md border border-[#c9a227]/50 bg-[#fdf8e6] py-0.5 pe-1 ps-1.5 text-[11px] text-[#0b1f3a]">
-            <button className="text-slate-400 hover:text-slate-700 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} title={L("Move earlier", "تقديم")}>
+          <span key={k} className="inline-flex items-center gap-0.5 rounded-md border border-cc-green-500/50 bg-cc-green-50 py-0.5 pe-1 ps-1.5 text-[11px] text-cc-ink-900">
+            <button className="text-cc-mist-400 hover:text-cc-mist-700 disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} title={L("Move earlier", "تقديم")}>
               <ChevronLeft className="h-3 w-3 rtl:rotate-180" />
             </button>
             {col(k) ? pick(col(k)!) : k}
-            <button className="text-slate-400 hover:text-slate-700 disabled:opacity-30" disabled={i === chosen.length - 1} onClick={() => move(i, 1)} title={L("Move later", "تأخير")}>
+            <button className="text-cc-mist-400 hover:text-cc-mist-700 disabled:opacity-30" disabled={i === chosen.length - 1} onClick={() => move(i, 1)} title={L("Move later", "تأخير")}>
               <ChevronRight className="h-3 w-3 rtl:rotate-180" />
             </button>
-            <button className="text-slate-400 hover:text-rose-600 disabled:opacity-30" disabled={chosen.length <= 1} onClick={() => set(chosen.filter((x) => x !== k))} title={L("Remove", "إزالة")}>
+            <button className="text-cc-mist-400 hover:text-cc-red-600 disabled:opacity-30" disabled={chosen.length <= 1} onClick={() => set(chosen.filter((x) => x !== k))} title={L("Remove", "إزالة")}>
               <X className="h-3 w-3" />
             </button>
           </span>
         ))}
       </div>
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Find a column…", "ابحث عن عمود…")} className="mb-1.5 h-8 text-xs" />
-      <div className="max-h-56 space-y-0.5 overflow-y-auto rounded-lg border border-slate-100 p-1">
+      <div className="max-h-56 space-y-0.5 overflow-y-auto rounded-lg border border-cc-mist-100 p-1">
         {list.map((c) => {
           const on = chosen.includes(c.key);
           return (
-            <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-slate-50" title={pick({ en: c.description_en, ar: c.description_ar }) || undefined}>
+            <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-cc-mist-50" title={pick({ en: c.description_en, ar: c.description_ar }) || undefined}>
               <Checkbox checked={on} disabled={on && chosen.length <= 1} onCheckedChange={(v) => set(v ? [...chosen, c.key] : chosen.filter((x) => x !== c.key))} />
               <span className="flex-1">{pick(c)}</span>
-              {c.masked && <span className="text-[10px] text-slate-400">•••</span>}
+              {c.masked && <span className="text-[10px] text-cc-mist-400">•••</span>}
             </label>
           );
         })}
@@ -561,7 +561,7 @@ function GroupByRow({ meta, value, onChange, onRemove }: { meta: DatasetMeta; va
   const groupable = meta.columns.filter((c) => c.groupable);
   const canPeriod = meta.has_period || dateCols.length > 0;
   return (
-    <div className="rounded-lg border border-slate-200 p-2">
+    <div className="rounded-lg border border-cc-mist-200 p-2">
       <div className="flex gap-1">
         <Select value={isPeriod ? "__period" : value || undefined} onValueChange={(v) => onChange(v === "__period" ? `period:month${meta.has_period ? "" : `@${dateCols[0]?.key}`}` : v)}>
           <SelectTrigger className="h-8 flex-1 text-xs">
@@ -577,7 +577,7 @@ function GroupByRow({ meta, value, onChange, onRemove }: { meta: DatasetMeta; va
           </SelectContent>
         </Select>
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onRemove} title={L("Remove", "إزالة")}>
-          <Trash2 className="h-3.5 w-3.5 text-slate-400" />
+          <Trash2 className="h-3.5 w-3.5 text-cc-mist-400" />
         </Button>
       </div>
       {isPeriod && (
@@ -656,7 +656,7 @@ function MeasureRow({ meta, value, onChange, onRemove }: { meta: DatasetMeta; va
       {value.fn === "count" && <div className="flex-1" />}
       {onRemove && (
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onRemove} title={L("Remove", "إزالة")}>
-          <Trash2 className="h-3.5 w-3.5 text-slate-400" />
+          <Trash2 className="h-3.5 w-3.5 text-cc-mist-400" />
         </Button>
       )}
     </div>
@@ -670,7 +670,7 @@ function FilterInput({ f, value, onChange }: { f: FilterMeta; value: unknown; on
   const obj = (value ?? {}) as Record<string, string | undefined>;
   return (
     <div>
-      <div className="mb-1 text-[11px] font-medium text-slate-600">{pick(f)}</div>
+      <div className="mb-1 text-[11px] font-medium text-cc-mist-600">{pick(f)}</div>
       {f.type === "multi" && choices.length > 0 ? (
         <div className="flex flex-wrap gap-1">
           {choices.map(([k, c]) => {
@@ -681,7 +681,7 @@ function FilterInput({ f, value, onChange }: { f: FilterMeta; value: unknown; on
                 key={k}
                 type="button"
                 onClick={() => onChange(on ? arr.filter((x) => x !== k) : [...arr, k])}
-                className={cn("rounded-full border px-2 py-0.5 text-[11px]", on ? "border-[#c9a227] bg-[#c9a227] text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-400")}
+                className={cn("rounded-full border px-2 py-0.5 text-[11px]", on ? "border-cc-green-500 bg-cc-green-500 text-cc-ink-900" : "border-cc-mist-200 bg-white text-cc-mist-600 hover:border-cc-mist-400")}
               >
                 {lab(c)}
               </button>
@@ -699,7 +699,7 @@ function FilterInput({ f, value, onChange }: { f: FilterMeta; value: unknown; on
               key={String(v)}
               type="button"
               onClick={() => onChange(v)}
-              className={cn("rounded-md border px-2.5 py-1 text-xs", value === v ? "border-[#0f2744] bg-[#0f2744] text-white" : "border-slate-200 text-slate-600")}
+              className={cn("rounded-md border px-2.5 py-1 text-xs", value === v ? "border-cc-ink-900 bg-cc-ink-900 text-white" : "border-cc-mist-200 text-cc-mist-600")}
             >
               {t}
             </button>

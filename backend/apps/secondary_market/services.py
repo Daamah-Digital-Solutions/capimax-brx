@@ -42,6 +42,7 @@ from apps.lp.market_services import (
 )
 from apps.wallets.models import OwnershipToken, UserWallet, WalletTransaction
 from apps.wallets.services import (
+    units_held,
     InsufficientBalance,
     credit_user_balance,
     debit_user_balance,
@@ -347,12 +348,11 @@ def purchase_listing(*, buyer_user, listing_id, expected_cash=None, expected_fee
             wallet=buyer_wallet, source="secondary_market",
         )
 
-        for w in (seller_wallet, buyer_wallet):
-            WalletTransaction.objects.create(
-                wallet=w, tx_hash=tx_hash, tx_type="transfer",
-                amount=total, token_symbol=listing.token_symbol,
-                status="confirmed", block_number=block, chain_id=chain_id,
-            )
+        from apps.wallets.chain_log import log_transfer
+
+        log_transfer(seller_wallet, buyer_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                     amount=total, symbol=listing.token_symbol, units=int(listing.token_amount),
+                     property_slug=listing.property_id, source=listing)
 
         now = timezone.now()
         listing.status = SecondaryMarketListing.Status.COMPLETED
@@ -361,9 +361,10 @@ def purchase_listing(*, buyer_user, listing_id, expected_cash=None, expected_fee
         listing.purchased_at = now
         listing.completed_at = now
         listing.settlement_tx_hash = tx_hash
+        listing.seller_units_after = units_held(listing.seller_id, listing.property_id)   # D14
         listing.save(update_fields=[
             "status", "buyer", "buyer_type", "purchased_at", "completed_at",
-            "settlement_tx_hash", "updated_at",
+            "settlement_tx_hash", "seller_units_after", "updated_at",
         ])
         lp_accounting.sync_listed(listing.seller, listing.property_id)
 
@@ -753,15 +754,14 @@ def buy_position(*, buyer_user, listing_id, expected_cash=None, expected_fee=Non
             user=buyer_user, property_slug=listing.property_id,
             property_name=listing.property_name, token_symbol=listing.token_symbol,
             token_amount=units, amount_paid=figures["position_value"],
-            wallet=buyer_wallet, source="secondary_market",
+            wallet=buyer_wallet, source="secondary_market", plan=plan,
         )
 
-        for w in (seller_wallet, buyer_wallet):
-            WalletTransaction.objects.create(
-                wallet=w, tx_hash=tx_hash, tx_type="transfer",
-                amount=figures["cash"], token_symbol=listing.token_symbol,
-                status="confirmed", block_number=block, chain_id=chain_id,
-            )
+        from apps.wallets.chain_log import log_transfer
+
+        log_transfer(seller_wallet, buyer_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                     amount=figures["cash"], symbol=listing.token_symbol, units=int(units),
+                     property_slug=listing.property_id, source=listing)
 
         now = timezone.now()
         listing.status = SecondaryMarketListing.Status.COMPLETED
@@ -779,6 +779,7 @@ def buy_position(*, buyer_user, listing_id, expected_cash=None, expected_fee=Non
         listing.position_value = figures["position_value"]
         listing.paid_principal = figures["paid_principal"]
         listing.assumed_principal = figures["remaining_principal"]
+        listing.seller_units_after = units_held(listing.seller_id, listing.property_id)   # D14
         listing.save()
 
         notify(
@@ -968,17 +969,25 @@ def buy_plan_part(*, buyer_user, listing_id, units, expected_cash=None, expected
         if seller_wallet is None:
             raise ListingUnavailableError(detail="Seller wallet missing.")
 
+        # D5: every money entry and the chain record point at the DEAL itself — the listing when
+        # the whole of it sells, otherwise the completed record created for this part below.
+        full = units == int(listing.token_amount)
+        fill_id = uuid.uuid4()
+        deal_id = listing.pk if full else fill_id
+        entries = []
+
         # Money, balances locked in user-id order: the buyer pays cash + fee; the seller gets the
         # cash (to the LP balance for LP units, apps/lp/accounting.py, the rest to the wallet).
         def _debit():
             try:
-                debit_user_balance(
+                bal = debit_user_balance(
                     buyer_user, figures["buyer_total"], source="secondary_market_purchase",
-                    reference=str(listing.pk),
+                    reference=str(deal_id),
                     memo=f"Buy {units} {listing.token_symbol} of an installment plan",
                 )
             except InsufficientBalance:
                 raise InsufficientBalanceError()
+            entries.append(getattr(bal, "_last_entry", None))
 
         from . import fees
 
@@ -997,32 +1006,32 @@ def buy_plan_part(*, buyer_user, listing_id, units, expected_cash=None, expected
             to_wallet = lp_accounting.book_sale(
                 seller=listing.seller, property_slug=listing.property_id, units=units,
                 proceeds=figures["cash"], market="secondary",
-                reference=f"secondary listing {listing.pk}",
+                reference=f"secondary listing {deal_id}",
             ) if not new_terms else Decimal("0")
             if new_terms:
                 if lp_units:
                     lp_accounting.book_sale(
                         seller=listing.seller, property_slug=listing.property_id, units=lp_units,
                         proceeds=split["lp_value"], market="secondary",
-                        reference=f"secondary listing {listing.pk}",
+                        reference=f"secondary listing {deal_id}",
                     )
                     lp_accounting.book_fee_share(
                         user=listing.seller, amount=lp_share,
                         note=f"Share of the buyer's fee on {lp_units} {listing.token_symbol} "
-                             f"(secondary listing {listing.pk})",
+                             f"(secondary listing {deal_id})",
                     )
                 to_wallet = split["total"] - split["lp_value"] - seller_fee
             if to_wallet > 0:
-                credit_user_balance(
+                bal = credit_user_balance(
                     listing.seller, to_wallet, source="secondary_market_sale",
-                    reference=str(listing.pk),
+                    reference=str(deal_id),
                     memo=f"Sale of {units} {listing.token_symbol} of an installment plan",
                 )
+                entries.append(getattr(bal, "_last_entry", None))
 
         for step in sorted([(str(buyer_user.pk), _debit), (str(listing.seller_id), _credit)]):
             step[1]()
 
-        fill_id = uuid.uuid4()
         tx_hash, block, chain_id, explorer_tx, on_chain = _transfer(
             SimpleNamespace(pk=fill_id, property_id=listing.property_id),
             seller_wallet, buyer_wallet, units,
@@ -1031,13 +1040,6 @@ def buy_plan_part(*, buyer_user, listing_id, units, expected_cash=None, expected
             plan, units, buyer_user, inv=inv, acquired_price=listing.unit_price,
             cost_source="secondary_market",
         )
-
-        for w in (seller_wallet, buyer_wallet):
-            WalletTransaction.objects.create(
-                wallet=w, tx_hash=tx_hash, tx_type="transfer",
-                amount=figures["cash"], token_symbol=listing.token_symbol,
-                status="confirmed", block_number=block, chain_id=chain_id,
-            )
 
         now = timezone.now()
         sale = dict(
@@ -1049,26 +1051,42 @@ def buy_plan_part(*, buyer_user, listing_id, units, expected_cash=None, expected
             platform_fee_amount=figures["fee"], position_value=figures["position_value"],
             paid_principal=figures["paid_principal"],
             assumed_principal=figures["remaining_principal"],
+            seller_units_after=units_held(listing.seller_id, listing.property_id),   # D14
         )
-        if units == int(listing.token_amount):
+        if full:
+            deal = listing
             for k, v in sale.items():
                 setattr(listing, k, v)
             listing.status = SecondaryMarketListing.Status.COMPLETED
             listing.save()
         else:
             # The sale is its own completed record; the listing keeps offering the rest.
-            SecondaryMarketListing.objects.create(
+            deal = SecondaryMarketListing.objects.create(
                 id=fill_id, seller=listing.seller, seller_type=listing.seller_type,
                 property_id=listing.property_id, property_name=listing.property_name,
                 token_symbol=listing.token_symbol, token_amount=units,
                 unit_price=listing.unit_price, fee_payer=listing.fee_payer, plan=plan,
                 plan_part=True, status=SecondaryMarketListing.Status.COMPLETED,
-                listed_at=listing.listed_at, notes=f"Part of listing {listing.pk}", **sale,
+                listed_at=listing.listed_at, notes=f"Part of listing {listing.pk}",
+                offered_units=int(listing.token_amount), **sale,
             )
             listing.token_amount = int(listing.token_amount) - units
             listing.save(update_fields=["token_amount", "updated_at"])
             listing.plan = plan
             refresh_position_listing(listing)
+
+        if not full:
+            # The part's record exists only now: point its money entries at it.
+            from apps.control.ledger import attach
+
+            for entry in filter(None, entries):
+                attach(entry, deal)
+
+        from apps.wallets.chain_log import log_transfer
+
+        log_transfer(seller_wallet, buyer_wallet, tx_hash=tx_hash, block=block, chain_id=chain_id,
+                     amount=figures["cash"], symbol=listing.token_symbol, units=int(units),
+                     property_slug=listing.property_id, source=deal)
         lp_accounting.sync_listed(listing.seller, listing.property_id)
 
         notify(

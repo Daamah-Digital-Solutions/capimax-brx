@@ -28,7 +28,7 @@ export default function KpisPage() {
           "كل مؤشر معتمد بتعريفه ومصدره وطريقة حسابه ووقت تحديثه. اضغط على القيمة لفتح السجلات المكوّنة لها.",
         )}
       />
-      <div className="mb-5 rounded-2xl border border-slate-200 bg-white/70 p-3">
+      <div className="mb-5 cc-card/70 p-3">
         <PeriodPicker preset={preset} period={period} onChange={(a, b) => { setPreset(a); setPeriod(b); }} />
       </div>
       {(defs.isLoading || vals.isLoading) && <Loading />}
@@ -37,7 +37,7 @@ export default function KpisPage() {
         <div className="space-y-6">
           {defs.data.groups.map((g) => (
             <section key={g.key}>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-[#9a7a12]">{pick(g)}</h2>
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-cc-green-700">{pick(g)}</h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 {defs.data.kpis
                   .filter((d) => d.group === g.key)

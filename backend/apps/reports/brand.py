@@ -400,7 +400,10 @@ def show(value, fmt: str) -> str:
         return day(value)
     if fmt == "pct":
         try:
-            return f"{float(value):.2f}%"
+            v = float(value)
+            if v and abs(v) < 0.005:   # a real share too small for 2 decimals — never shown as 0.00%
+                return "<0.01%" if v > 0 else ">-0.01%"
+            return f"{v:.2f}%"
         except (TypeError, ValueError):
             return str(value)
     if fmt == "int":

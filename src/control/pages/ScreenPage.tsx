@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { useControl } from "../ControlContext";
 import { decodeParams } from "../drill";
 import { DATA_SCREENS, PICKERS, screenByCode } from "../nav";
 import { DataTable, useDatasetMeta } from "../components/DataTable";
 import { DocumentActions, ExceptionActions } from "../components/RowActions";
-import { PageHeader } from "../components/Page";
+import { BtnLink, PageHeader, Tabs } from "../components/Page";
 
 /** A module screen that lists records (one or several tabs). */
 export default function ScreenPage() {
@@ -25,26 +24,17 @@ export default function ScreenPage() {
         title={pick(screen)}
         intro={L(cfg.intro_en, cfg.intro_ar)}
         actions={cfg.links?.map((l) => (
-          <Link key={l.to} to={l.to} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:border-slate-400">
-            {L(l.en, l.ar)} <ArrowUpRight className="h-3 w-3" />
-          </Link>
+          <BtnLink key={l.to} to={l.to} size="sm">
+            {L(l.en, l.ar)} <ArrowUpRight className="h-3.5 w-3.5 text-cc-green-600 rtl:-scale-x-100" />
+          </BtnLink>
         ))}
       />
       {cfg.tabs.length > 1 && (
-        <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
-          {cfg.tabs.map((x) => (
-            <button
-              key={x.key}
-              onClick={() => setTab(x.key)}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-sm transition",
-                x.key === current.key ? "bg-[#0f2744] font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-50",
-              )}
-            >
-              {x.en ? L(x.en, x.ar ?? x.en) : <TabName dataset={x.dataset} />}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          value={current.key}
+          onChange={setTab}
+          items={cfg.tabs.map((x) => ({ key: x.key, label: x.en ? L(x.en, x.ar ?? x.en) : <TabName dataset={x.dataset} /> }))}
+        />
       )}
       <DataTable
         key={`${code}:${current.key}`}
@@ -67,10 +57,15 @@ function TabName({ dataset }: { dataset: string }) {
 export function DataPage() {
   const { dataset = "" } = useParams();
   const [sp] = useSearchParams();
-  const { L, pick } = useControl();
+  const { L, pick, lang } = useControl();
   const meta = useDatasetMeta(dataset);
   const params = decodeParams(sp.get("p"));
-  const title = sp.get("t") || (meta.data ? pick(meta.data) : "");
+  const t = sp.get("t");
+  const ta = sp.get("ta");
+  const tl = sp.get("tl");
+  // the title the link carried, in the language in use; one written in the other language is not shown
+  const linked = ta !== null ? (lang === "ar" ? ta || t : t) : !tl || tl === lang ? t : null;
+  const title = linked || (meta.data ? pick(meta.data) : "");
   return (
     <div>
       <PageHeader

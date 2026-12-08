@@ -200,6 +200,9 @@ class LPTransaction(models.Model):
         related_name="lp_transactions",
     )
     notes = models.CharField(max_length=500, blank=True, null=True)
+    # Withdrawals: a masked snapshot of the account / wallet paid, kept even when the LP later
+    # changes its payout details (Control Center C15).
+    destination_label = models.CharField(max_length=255, blank=True, default="")
     # Withdrawals: the amount left current_balance when requested (apps/lp/payouts.py), so a
     # failed one is given back. False on withdrawals from before that rule.
     balance_debited = models.BooleanField(default=True)
@@ -356,6 +359,12 @@ class LPMarketListing(models.Model):
     assumed_principal = models.DecimalField(
         max_digits=18, decimal_places=2, null=True, blank=True
     )
+    # Control Center D14 — frozen at the time, not read back later:
+    # the units first offered on this listing (a partial plan sale's own record: the units the
+    # listing offered just before that sale) and the units of the property the seller still held
+    # right after the sale settled.
+    offered_units = models.PositiveIntegerField(null=True, blank=True)
+    seller_units_after = models.PositiveIntegerField(null=True, blank=True)
 
     status = models.CharField(
         max_length=12, choices=Status.choices, default=Status.LISTED, db_index=True
@@ -377,6 +386,11 @@ class LPMarketListing(models.Model):
         verbose_name = _("LP market listing")
         verbose_name_plural = _("LP market listings")
         ordering = ("-created_at",)
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.offered_units is None:
+            self.offered_units = self.token_amount   # D14: what was first offered
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.token_amount} {self.token_symbol} [{self.status}] by {self.seller_id}"

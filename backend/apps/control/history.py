@@ -21,6 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import kpis, reports
+from .exports import ExportError
 from .datasets import all_datasets
 from .datasets import base as ds_base
 from .models import ApprovedReport, DataDictionaryEntry, ReportCorrection, Snapshot
@@ -132,16 +133,24 @@ def seed_dictionary() -> dict:
 # As of a reference date
 # --------------------------------------------------------------------------- #
 def closing_snapshot(day: dt.date):
-    """The snapshot that holds the figures at the CLOSE of `day`: the daily run taken just after
-    that midnight (day + 1, before noon) — else the last one taken during `day` itself."""
+    """The snapshot that holds the figures at the CLOSE of `day`: the daily / month-end run taken
+    just after that midnight (day + 1, before noon). Failing that, only a MANUAL snapshot taken
+    during `day` itself (B4) — never `day`'s own early-morning run, which is the close of the day
+    BEFORE. A manual one is a reading during the day, not the close (see `is_close`)."""
     tz = timezone.get_current_timezone()
     start_next = timezone.make_aware(dt.datetime.combine(day + dt.timedelta(days=1), dt.time.min), tz)
     snap = (Snapshot.objects.filter(as_of__gte=start_next, as_of__lt=start_next + dt.timedelta(hours=12))
-            .order_by("as_of").first())
+            .exclude(kind=Snapshot.Kind.MANUAL).order_by("as_of").first())
     if snap is None:
         start = start_next - dt.timedelta(days=1)
-        snap = Snapshot.objects.filter(as_of__gte=start, as_of__lt=start_next).order_by("-as_of").first()
+        snap = (Snapshot.objects.filter(as_of__gte=start, as_of__lt=start_next, kind=Snapshot.Kind.MANUAL)
+                .order_by("-as_of").first())
     return snap
+
+
+def is_close(snap, day: dt.date) -> bool:
+    """True when `snap` is the scheduled run just after `day` (the figures at its close)."""
+    return snap is not None and snap.kind != Snapshot.Kind.MANUAL and timezone.localtime(snap.as_of).date() > day
 
 
 def month_ends(limit=24):
@@ -149,7 +158,8 @@ def month_ends(limit=24):
     out = []
     for s in Snapshot.objects.filter(kind=Snapshot.Kind.MONTH_END).order_by("-as_of")[:limit]:
         local = timezone.localtime(s.as_of).date()
-        out.append({"date": (local - dt.timedelta(days=1)).isoformat(), "snapshot": str(s.pk), "as_of": s.as_of})
+        out.append({"date": (local - dt.timedelta(days=1)).isoformat(), "snapshot": str(s.pk), "as_of": s.as_of,
+                    "reconstructed": s.reconstructed})
     return out
 
 
@@ -169,17 +179,32 @@ def as_of(day: dt.date, grant, include_test=False) -> dict:
                            {"fn": "sum", "column": "units", "as": "units"}, {"fn": "sum", "column": "amount", "as": "amount"}]}
     res = ds_base.group(ds, params, grant)
     subjects = []
+    missing = set((snap.totals or {}).get("unavailable") or ())
     for value, label in ds.col("subject").choices.items():
+        if value in missing:
+            # B5: a subject a rebuilt snapshot could not rebuild is unavailable — never zero
+            subjects.append({"subject": value, "en": label[0], "ar": label[1], "available": False,
+                             "records": None, "parties": None, "units": None, "amount": None, "drill": None})
+            continue
         g = next((x for x in res["groups"] if x.get("subject") == value), None)
-        subjects.append({"subject": value, "en": label[0], "ar": label[1],
+        subjects.append({"subject": value, "en": label[0], "ar": label[1], "available": True,
                          "records": (g or {}).get("records", 0), "parties": (g or {}).get("parties", 0),
                          "units": (g or {}).get("units"), "amount": (g or {}).get("amount"),
                          "drill": {"dataset": ds.key, "params": {"pin": {"snapshot_id": str(snap.pk)},
                                                                   "include_test": include_test,
                                                                   "filters": {"subject": [value]}}}})
-    return {"date": day.isoformat(), "available": True,
-            "snapshot": {"id": str(snap.pk), "as_of": snap.as_of, "kind": snap.kind},
-            "subjects": subjects}
+    close = is_close(snap, day)
+    out = {"date": day.isoformat(), "available": True, "is_close": close,
+           "snapshot": {"id": str(snap.pk), "as_of": snap.as_of, "kind": snap.kind,
+                        "reconstructed": snap.reconstructed},
+           "subjects": subjects}
+    if snap.reconstructed:
+        out["note_en"], out["note_ar"] = snap.totals.get("note_en", ""), snap.totals.get("note_ar", "")
+    if not close:
+        t = timezone.localtime(snap.as_of).strftime("%H:%M")
+        out["note_en"] = f"No closing snapshot for this date — figures as taken manually at {t} that day, not at its close."
+        out["note_ar"] = f"لا توجد لقطة إقفال لهذا التاريخ — الأرقام كما أُخذت يدوياً الساعة {t} في ذلك اليوم، وليست عند الإقفال."
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -191,7 +216,7 @@ def _num(v):
     return str(Decimal(str(v)).normalize()) if not isinstance(v, str) else v
 
 
-def figures(report, grant, period, subject_id=None, template_config=None, title=""):
+def figures(report, grant, period, subject_id=None, template_config=None, title="", options=None):
     """The headline numbers of a report: every section's record count and totals, KPI values."""
     def _by_names(ds, group_by):
         periods = {"day": ("day", "اليوم"), "week": ("week", "الأسبوع"), "month": ("month", "الشهر"),
@@ -216,10 +241,14 @@ def figures(report, grant, period, subject_id=None, template_config=None, title=
         return out
     sections = report.sections if report is not None else (reports.template_section(template_config),)
     subject = reports.subject_object(report, subject_id) if report is not None else None
+    options = reports.clean_options(sections, options if report is not None else
+                                    {"scope": (template_config or {}).get("scope")})
     for i, s in enumerate(sections, 1):
+        if not reports.section_included(options, i - 1):
+            continue
         ds = ds_base.get(s.dataset)
         sec_en, sec_ar = s.en or ds.en, s.ar or ds.ar
-        params = reports.section_params(s, period, subject)
+        params = reports.section_params(s, period, subject, reports.section_extra(options, i - 1))
         if s.group_by:
             res = ds_base.group(ds, params, grant)
             for m in s.measures:
@@ -246,9 +275,14 @@ def fingerprint(figs: dict) -> str:
                                      default=str).encode()).hexdigest()
 
 
-def approve(*, user, grant, report=None, template=None, period=None, subject_id=None, title="", note="", lang="en"):
+def approve(*, user, grant, report=None, template=None, period=None, subject_id=None, title="", note="", lang="en",
+            options=None, dashboard=None, scope=None):
     """Freeze a report: exact figures + PDF copy, by an approver (who sees the numbers raw)."""
     from .exports import ExportError, period_text
+
+    if dashboard:
+        return _approve_dashboard(user=user, grant=grant, screen=dashboard, period=period, scope=scope,
+                                  title=title, note=note, lang=lang)
 
     if report is not None and report.kind == "pack":
         raise reports.ReportError("Funding packs are approved in Funding & acquisition packs.")
@@ -257,20 +291,25 @@ def approve(*, user, grant, report=None, template=None, period=None, subject_id=
         if template.library_code:
             report = reports.BY_CODE[template.library_code]
             subject_id = subject_id or template.config.get("subject_id")
+            options = options or template.config
         else:
             tpl_config = template.config
         title = title or template.name
     if report is None and tpl_config is None:
         raise reports.ReportError("Choose a report.")
     period = kpis.resolve_period(period)
-    figs = figures(report, grant, period, subject_id, tpl_config)
+    if report is not None:
+        options = reports.clean_options(report.sections, options)
+    figs = figures(report, grant, period, subject_id, tpl_config, options=options)
     title = (title or (report.ar if lang == "ar" else report.en))[:200]
     try:
         data, name, _n = reports.build_report_file(report, user, "pdf", lang, period=period, subject_id=subject_id,
-                                                   template_config=tpl_config, title=title)
+                                                   template_config=tpl_config, title=title, options=options)
     except ExportError as e:
         raise reports.ReportError(str(e))
     config = {"period": period, "subject_id": subject_id, "lang": lang}
+    if report is not None and (options["scope"] or options["section_filters"] or options.get("only")):
+        config["options"] = options
     if tpl_config is not None:
         config["template_config"] = tpl_config
     if template is not None:
@@ -283,13 +322,47 @@ def approve(*, user, grant, report=None, template=None, period=None, subject_id=
     return a
 
 
+def _approve_dashboard(*, user, grant, screen, period, scope, title, note, lang):
+    """M01-D: freeze a dashboard screen — its figures and the PDF of exactly what it shows."""
+    from . import dashboard as dash
+    from . import dashboard_file
+    from .exports import ExportError, period_text
+
+    if screen not in dash.SCREENS:
+        raise reports.ReportError("Unknown dashboard screen.")
+    period = kpis.resolve_period(period)
+    scope = kpis.clean_scope(scope)
+    figs = dashboard_file.figures(screen, grant, period, scope)
+    _c, en, ar, _k = dash.SCREENS[screen]
+    title = (title or (ar if lang == "ar" else en))[:200]
+    try:
+        data, name, _n = dashboard_file.build_file(screen, user, "pdf", lang, period=period, scope=scope)
+    except ExportError as e:
+        raise reports.ReportError(str(e))
+    config = {"dashboard": screen, "period": period, "lang": lang}
+    if scope:
+        config["scope"] = scope
+    a = ApprovedReport(title=title, library_code="", config=config, as_of=timezone.now(),
+                       period_label=period_text(period['from'], period['to'], lang == "ar"), figures=figs,
+                       data_hash=fingerprint(figs), approved_by=user, note=note[:2000])
+    a.file.save(name.replace(".pdf", "-approved.pdf"), ContentFile(data), save=False)
+    a.save()
+    return a
+
+
 def compare(a: ApprovedReport, grant):
     """The approved figures next to the same report computed today (what moved since approval)."""
     report = reports.BY_CODE.get(a.library_code) if a.library_code else None
     cfg = a.config or {}
     try:
-        now = figures(report, grant, cfg.get("period"), cfg.get("subject_id"), cfg.get("template_config"))
-    except (reports.ReportError, KeyError) as e:
+        if cfg.get("dashboard"):
+            from . import dashboard_file
+
+            now = dashboard_file.figures(cfg["dashboard"], grant, cfg.get("period"), cfg.get("scope"))
+        else:
+            now = figures(report, grant, cfg.get("period"), cfg.get("subject_id"), cfg.get("template_config"),
+                          options=cfg.get("options"))
+    except (reports.ReportError, KeyError, ExportError) as e:
         return {"available": False, "reason": str(e), "rows": []}
     rows = []
     for key, f in a.figures.items():

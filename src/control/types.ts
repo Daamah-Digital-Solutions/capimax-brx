@@ -81,7 +81,14 @@ export interface DatasetMeta {
   searchable: boolean;
 }
 
-export type Row = Record<string, unknown> & { _id: string; _links?: Record<string, { entity: string; id: string }> };
+export type Row = Record<string, unknown> & {
+  _id: string;
+  _links?: Record<string, { entity: string; id: string }>;
+  /** currency of an amount that is not in USD (by column key) */
+  _ccy?: Record<string, string>;
+  /** a count that opens the records it counts (by column key) */
+  _drills?: Record<string, Drill>;
+};
 
 export interface QueryResult {
   total: number;
@@ -90,6 +97,8 @@ export interface QueryResult {
   rows: Row[];
   totals: Record<string, string | number | null>;
   columns: string[];
+  /** The drill-down pins the list is narrowed to, in words ("Bought units in Marina Bay"). */
+  pins?: { key: string; en: string; ar: string; value_en: string; value_ar: string }[];
 }
 
 export interface GroupResult {
@@ -114,9 +123,17 @@ export interface Kpi {
   computed_at: string;
   numerator?: string | null;
   denominator?: string | null;
+  numerator_unit?: string;
+  denominator_unit?: string;
   compare?: { period: Period; value: string | number | null; change_pct?: string | null } | null;
   note_en?: string;
   note_ar?: string;
+  /** A second figure shown under the KPI (e.g. how many records the amount covers). */
+  extra?: { value: string | number | null; unit: string; en?: string; ar?: string } | null;
+  /** The parts a KPI adds up (e.g. investor wallets + provider balances). */
+  parts?: { en: string; ar: string; value: string | number | null; drill?: Drill | null }[];
+  /** Datasets that cannot take the chosen scope — the figure is then unavailable. */
+  scope_not_applied?: string[];
 }
 
 export interface KpiDefinition {
@@ -155,6 +172,8 @@ export interface ChartRow {
   values: Record<string, unknown>;
   share_pct: string | null;
   drill: Drill | null;
+  /** Per-series records when the series come from different sources (e.g. upfront vs installments). */
+  series_drill?: Record<string, Drill | null>;
 }
 
 export interface Chart {
@@ -169,6 +188,9 @@ export interface Chart {
   totals?: Record<string, unknown>;
   restricted: boolean;
   drill?: Drill | null;
+  /** Bars stacked by series (e.g. revenue by month, one segment per source). */
+  stacked?: boolean;
+  series_drill?: Record<string, Drill | null>;
   note_en?: string;
   note_ar?: string;
 }

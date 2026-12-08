@@ -59,7 +59,7 @@ export default function WalletComparePage() {
       ar: "أموال العملاء في المحافظ",
       value: fmtMoney(money.data?.totals?.bal, true),
       sub: L(`${fmtNumber(money.data?.totals?.n)} wallets`, countLabel(money.data?.totals?.n, ["", ""], ["محفظة واحدة", "محفظتان", "محافظ", "محفظة", "محفظة"])),
-      to: dataPath("wallets", {}, L("Wallets", "المحافظ")),
+      to: dataPath("wallets", {}, { en: "Wallets", ar: "المحافظ" }),
     },
     {
       icon: Link2,
@@ -67,7 +67,7 @@ export default function WalletComparePage() {
       ar: "الوحدات المملوكة (السجل الداخلي)",
       value: fmtNumber(held.data?.totals?.units),
       sub: L(`${fmtNumber(held.data?.totals?.n)} holdings · ${fmtMoney(held.data?.totals?.value, true)}`, `${countLabel(held.data?.totals?.n, ["", ""], ["حيازة واحدة", "حيازتان", "حيازات", "حيازة", "حيازة"])} · ${fmtMoney(held.data?.totals?.value, true)}`),
-      to: dataPath("holdings", { filters: { status: ["active"] } }, L("Active holdings", "الحيازات القائمة")),
+      to: dataPath("holdings", { filters: { status: ["active"] } }, { en: "Active holdings", ar: "الحيازات القائمة" }),
     },
     {
       icon: onchain && onchain.exceptions === 0 ? CheckCircle2 : TriangleAlert,
@@ -75,7 +75,7 @@ export default function WalletComparePage() {
       ar: "آخر فحص على البلوكشين",
       value: onchain ? `${fmtNumber(onchain.matched)} / ${fmtNumber(onchain.checked)}` : L("Not run yet", "لم يُشغّل بعد"),
       sub: onchain ? `${L("matched", "مطابقة")} · ${fmtDateTime(onchain.finished_at ?? onchain.started_at)}` : "",
-      to: dataPath("recon_runs", { filters: { kind: ["onchain"] } }, L("On-chain checks", "عمليات الفحص على البلوكشين")),
+      to: dataPath("recon_runs", { filters: { kind: ["onchain"] } }, { en: "On-chain checks", ar: "عمليات الفحص على البلوكشين" }),
     },
     {
       icon: TriangleAlert,
@@ -83,8 +83,8 @@ export default function WalletComparePage() {
       ar: "فروقات ملكية مفتوحة",
       value: fmtNumber(nDiff),
       sub: nDiff ? L("internal record ≠ chain", "السجل الداخلي ≠ البلوكشين") : L("internal record = chain", "السجل الداخلي = البلوكشين"),
-      tone: nDiff ? "text-rose-600" : "text-emerald-600",
-      to: dataPath("exceptions", { filters: { kind: ["ownership_diff"], open_only: true } }, L("Ownership differences", "فروقات الملكية")),
+      tone: nDiff ? "text-cc-red-600" : "text-cc-green-600",
+      to: dataPath("exceptions", { filters: { kind: ["ownership_diff"], open_only: true } }, { en: "Ownership differences", ar: "فروقات الملكية" }),
     },
   ];
 
@@ -99,7 +99,7 @@ export default function WalletComparePage() {
         )}
         actions={
           canRun && (
-            <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" disabled={!!status.data?.running} onClick={async () => { await startJob("/finance/reconciliation/run/", { kinds: ["onchain"] }); status.refetch(); }}>
+            <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" disabled={!!status.data?.running} onClick={async () => { await startJob("/finance/reconciliation/run/", { kinds: ["onchain"] }); status.refetch(); }}>
               <Play className="h-4 w-4" />
               {status.data?.running ? L("Check running…", "الفحص جارٍ…") : L("Run on-chain check", "تشغيل الفحص على البلوكشين")}
             </Button>
@@ -108,19 +108,19 @@ export default function WalletComparePage() {
       />
       <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => (
-          <Link key={t.en} to={t.to} className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-[#c9a227]/60">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <t.icon className={cn("h-4 w-4", t.tone ?? "text-[#9a7a12]")} />
+          <Link key={t.en} to={t.to} className="group cc-card p-4 shadow-sm transition hover:border-cc-green-500/60">
+            <div className="flex items-center gap-2 text-xs text-cc-mist-500">
+              <t.icon className={cn("h-4 w-4", t.tone ?? "text-cc-green-700")} />
               {L(t.en, t.ar)}
             </div>
-            <div className={cn("mt-1 text-2xl font-semibold tabular-nums", t.tone ?? "text-[#0b1f3a]")}>{t.value}</div>
-            {t.sub && <div className="mt-0.5 text-xs text-slate-400">{t.sub}</div>}
+            <div className={cn("mt-1 text-2xl font-semibold tabular-nums", t.tone ?? "text-cc-ink-900")}>{t.value}</div>
+            {t.sub && <div className="mt-0.5 text-xs text-cc-mist-400">{t.sub}</div>}
           </Link>
         ))}
       </div>
-      <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
+      <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-cc-mist-200 bg-white p-1">
         {TABS.map((x) => (
-          <button key={x.key} onClick={() => setTab(x.key)} className={cn("rounded-lg px-3 py-1.5 text-sm", tab === x.key ? "bg-[#0f2744] font-medium text-white" : "text-slate-600 hover:bg-slate-50")}>
+          <button key={x.key} onClick={() => setTab(x.key)} className={cn("rounded-lg px-3 py-1.5 text-sm", tab === x.key ? "bg-cc-ink-900 font-medium text-white" : "text-cc-mist-600 hover:bg-cc-mist-50")}>
             {L(x.en, x.ar)}
           </button>
         ))}

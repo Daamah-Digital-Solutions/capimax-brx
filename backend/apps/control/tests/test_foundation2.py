@@ -138,29 +138,144 @@ class PaymentFxLedgerIntegrationTests(TestCase):
         e = PLE.objects.get(source_type="payments.payment", source_id=str(pay.pk))
         self.assertEqual((e.book, e.category, e.amount_usd, e.currency), ("client_money", "purchase", Decimal("204.00"), "USD"))
 
+    def test_fee_inside_a_charge_is_revenue_only_never_client_money(self):
+        """D3: the gateway charge = value + platform fee − discount. The fee (net of discount) is booked as
+        revenue; client money is the remainder — the two books together equal what the buyer paid."""
+        import datetime as _dt
+
+        from apps.installments.models import InstallmentPayment, InstallmentPlan
+        from apps.investments.models import Investment
+        from apps.payments.models import Payment
+
+        p = prop("feep")
+        u = investor("fee@ex.com")
+        inv = Investment.objects.create(user=u, property=p, property_name=p.name, amount_invested=Decimal("1000"),
+                                        token_amount=10, token_symbol="BRXF", price_per_token=Decimal("100"),
+                                        ownership_percentage=Decimal("0.1"), payment_method="card",
+                                        payment_status="pending", fee_amount=Decimal("15"),
+                                        discount_amount=Decimal("5"))
+        pay = Payment.objects.create(investment=inv, provider="stripe", stripe_payment_intent_id="pi_fee",
+                                     amount=inv.settlement_amount, status="pending")
+        self.assertEqual(pay.amount, Decimal("1010"))
+        with self.captureOnCommitCallbacks(execute=True):
+            pay.status = "succeeded"
+            pay.save()
+        cash = PLE.objects.get(source_type="payments.payment", source_id=str(pay.pk))
+        self.assertEqual((cash.book, cash.amount_usd), ("client_money", Decimal("1000.00")))
+        self.assertEqual(platform_ledger._fee_in_payment(pay), Decimal("10"))   # what revenue books for it
+
+        plan = InstallmentPlan.objects.create(investor=u, property=p, property_name=p.name, total_amount=Decimal("300"),
+                                              down_payment_amount=Decimal("0"), down_payment_percent=Decimal("0"),
+                                              number_of_installments=3, installment_amount=Decimal("100"),
+                                              duration_months=3)
+        rows = [InstallmentPayment.objects.create(plan=plan, sequence=i, due_date=_dt.date(2027, i, 1),
+                                                  amount=Decimal("100"), fee_amount=Decimal("2")) for i in (1, 2, 3)]
+        one = Payment.objects.create(investment=inv, provider="stripe", stripe_payment_intent_id="pi_i1",
+                                     amount=rows[0].charge_amount, installment_payment=rows[0], status="pending")
+        payoff = Payment.objects.create(investment=inv, provider="stripe", stripe_payment_intent_id="pi_po",
+                                        amount=rows[1].charge_amount + rows[2].charge_amount,
+                                        installment_payment=rows[1], is_installment_payoff=True, status="pending")
+        self.assertEqual(platform_ledger._fee_in_payment(one), Decimal("2"))
+        self.assertEqual(platform_ledger._fee_in_payment(payoff), Decimal("4"))
+        self.assertEqual(platform_ledger._payment(one), [])                     # not succeeded → nothing yet
+        one.status = "succeeded"
+        self.assertEqual(platform_ledger._payment(one)[0]["amount"], Decimal("100"))
+        payoff.status = "succeeded"
+        self.assertEqual(platform_ledger._payment(payoff)[0]["amount"], Decimal("200"))
+
 
 class CommissionFifoTests(TestCase):
-    def test_paid_fifo_and_partial(self):
-        from apps.broker.models import BrokerCommission, BrokerProfile
+    """DF-08 / M06-C4 (C4): a commission is cashed out only by a completed withdrawal that actually spent
+    its money (oldest money first); "paid" needs approval; approved payouts are never undone."""
 
-        bu = investor("broker@ex.com")
-        broker = BrokerProfile.objects.create(user=bu, contact_name="B", email="broker@ex.com")
-        c1 = BrokerCommission.objects.create(broker=broker, commission=Decimal("30"), gross=Decimal("1000"))
-        c2 = BrokerCommission.objects.create(broker=broker, commission=Decimal("50"), gross=Decimal("1000"))
-        BrokerCommission.objects.filter(pk=c2.pk).update(created_at=c1.created_at + dt.timedelta(seconds=5))
-        credit_user_balance(bu, 80, source="broker_commission")
-        wd = request_withdrawal(bu, Decimal("60"), method="bank")
-        Withdrawal.objects.filter(pk=wd.pk).update(status="completed", processed_at=timezone.now())
-        linking.settle_commissions_fifo(broker.pk)
+    def setUp(self):
+        from apps.broker.models import BrokerProfile
+
+        self.bu = investor("broker@ex.com")
+        self.broker = BrokerProfile.objects.create(user=self.bu, contact_name="B", email="broker@ex.com")
+        self.t0 = timezone.now() - dt.timedelta(days=10)
+        self.n = 0
+
+    def _at(self):
+        self.n += 1
+        return self.t0 + dt.timedelta(minutes=self.n)
+
+    def _commission(self, amount, status="accrued"):
+        from apps.broker.models import BrokerCommission
+
+        credit_user_balance(self.bu, Decimal(amount), source="broker_commission")
+        e = BalanceTransaction.objects.filter(balance__user=self.bu).order_by("-created_at", "-id").first()
+        when = self._at()
+        BalanceTransaction.objects.filter(pk=e.pk).update(created_at=when)
+        c = BrokerCommission.objects.create(broker=self.broker, commission=Decimal(amount), gross=Decimal("1000"),
+                                            balance_transaction=e, status=status,
+                                            approved_at=timezone.now() if status != "accrued" else None)
+        BrokerCommission.objects.filter(pk=c.pk).update(created_at=when)
+        return c
+
+    def _credit(self, amount, source):
+        credit_user_balance(self.bu, Decimal(amount), source=source)
+        e = BalanceTransaction.objects.filter(balance__user=self.bu).order_by("-created_at", "-id").first()
+        BalanceTransaction.objects.filter(pk=e.pk).update(created_at=self._at())
+
+    def _withdraw(self, amount, status="completed"):
+        wd = request_withdrawal(self.bu, Decimal(amount), method="bank")
+        e = BalanceTransaction.objects.filter(balance__user=self.bu, source="withdrawal").order_by("-created_at", "-id").first()
+        BalanceTransaction.objects.filter(pk=e.pk).update(created_at=self._at())
+        Withdrawal.objects.filter(pk=wd.pk).update(status=status, processed_at=timezone.now())
+        return Withdrawal.objects.get(pk=wd.pk)
+
+    def _state(self, c):
+        c.refresh_from_db()
+        return c.status, c.paid_amount
+
+    def test_cash_out_oldest_first_and_paid_only_after_approval(self):
+        c1 = self._commission("30", "approved")
+        c2 = self._commission("50")                      # never approved
+        wd = self._withdraw("60")
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(c1), ("paid", Decimal("30.00")))
         c1.refresh_from_db()
-        c2.refresh_from_db()
-        self.assertEqual((c1.status, c1.paid_amount, c1.paid_via_withdrawal_id), ("paid", Decimal("30.00"), wd.pk))
-        self.assertEqual((c2.status, c2.paid_amount), ("accrued", Decimal("30.00")))  # partial cover
-        # The withdrawal turns out failed → nothing is paid any more.
+        self.assertEqual(c1.paid_via_withdrawal_id, wd.pk)
+        self.assertEqual(self._state(c2), ("accrued", Decimal("30.00")))   # covered 30, still accrued (not approved)
+        # The withdrawal fails (refunded) → nothing is cashed out any more.
         Withdrawal.objects.filter(pk=wd.pk).update(status="failed")
-        linking.settle_commissions_fifo(broker.pk)
-        c1.refresh_from_db()
-        self.assertEqual((c1.status, c1.paid_amount), ("accrued", Decimal("0.00")))
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(c1), ("approved", Decimal("0.00")))
+        self.assertEqual(self._state(c2), ("accrued", Decimal("0.00")))
+
+    def test_an_approved_payout_is_never_undone_or_counted_twice(self):
+        from apps.broker.models import BrokerCommission
+
+        a = self._commission("900")
+        b = self._commission("50")
+        w = self._withdraw("50")
+        # finance records (maker-checker) that W paid B
+        BrokerCommission.objects.filter(pk=b.pk).update(status="paid", paid_amount=Decimal("50"), payout_reference="WD-1",
+                                                        paid_via_withdrawal=w, paid_at=timezone.now(),
+                                                        approved_at=timezone.now())
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(b), ("paid", Decimal("50.00")))       # untouched
+        self.assertEqual(self._state(a), ("accrued", Decimal("0.00")))     # W's 50 already paid B — not A as well
+
+    def test_withdrawing_other_money_pays_no_commission(self):
+        self._credit("500", "secondary_market_sale")      # older money: sale proceeds
+        c = self._commission("40", "approved")
+        self._withdraw("500")                              # spends the sale proceeds only
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(c), ("approved", Decimal("0.00")))
+        self._withdraw("40")                               # now the commission money leaves
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(c), ("paid", Decimal("40.00")))
+
+    def test_a_pending_withdrawal_pays_nothing_yet(self):
+        c = self._commission("25", "approved")
+        wd = self._withdraw("25", status="pending")
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(c), ("approved", Decimal("0.00")))
+        Withdrawal.objects.filter(pk=wd.pk).update(status="completed")
+        linking.settle_commissions_fifo(self.broker.pk)
+        self.assertEqual(self._state(c), ("paid", Decimal("25.00")))
 
 
 class LinkingTests(TestCase):

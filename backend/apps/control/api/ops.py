@@ -58,7 +58,9 @@ def approval_json(req: ApprovalRequest, grant, user):
         "kind_en": KINDS.get(req.kind, (req.kind,))[0], "kind_ar": KINDS.get(req.kind, ("", req.kind))[1],
         "target": {"type": req.target_type, "id": req.target_id, "ref": req.target_ref,
                    "label": req.target_label if show_people else ""},
-        "reason": req.reason, "decision_note": req.decision_note,
+        # free text written by staff can name people or amounts: shown to roles that see people raw
+        "reason": req.reason if show_people else ("•••" if req.reason else ""),
+        "decision_note": req.decision_note if show_people else ("•••" if req.decision_note else ""),
         "maker": req.maker.email if show_people else "", "checker": (req.checker.email if req.checker_id else "")
         if show_people else "",
         "created_at": req.created_at, "decided_at": req.decided_at,
@@ -78,7 +80,9 @@ def approval_json(req: ApprovalRequest, grant, user):
 
             if LANG.get() == "ar":
                 result["error"] = translate(result["error"])
-        data.update({"payload": req.payload, "before": req.before, "after": after, "split": split,
+        from apps.control.datasets.control import mask_fields
+
+        data.update({"payload": mask_fields(req.payload, grant), "before": req.before, "after": after, "split": split,
                      "result": result if req.result is not None else None})
     return data
 
@@ -143,7 +147,7 @@ class DistributionPreviewView(ControlView):
 
     def post(self, request):
         p = body(request)
-        if not (self.grant.level("edit") == Access.FULL or self.grant.level("approve") == Access.FULL):
+        if self.grant.level("edit") != Access.FULL:   # §08: preparing a money request is making, not checking
             raise PermissionDenied("Your role cannot prepare distributions.")
         try:
             pool = approvals._money(p.get("pool_amount_usd"), "pool_amount_usd")
@@ -302,7 +306,7 @@ class ExceptionActionView(ControlView):
 
     def post(self, request, pk):
         g = self.grant
-        if not (g.level("edit") == Access.FULL or g.level("approve") == Access.FULL):
+        if g.level("edit") != Access.FULL:   # §08: working an exception is an edit
             raise PermissionDenied("Your role cannot work on exceptions.")
         exc = _uuid_get(ReconException.objects.all(), pk)
         p = body(request)
@@ -346,8 +350,14 @@ class StaffDirectoryView(ControlView):
     """Staff members work can be assigned to (names only)."""
 
     def get(self, request):
+        # only staff who can assign work (edit) need the directory; e-mails follow the personal-data rule
+        if self.grant.level("edit") != Access.FULL:
+            raise PermissionDenied("Your role cannot assign work.")
+        from apps.control.permissions import mask_text
+
+        raw = self.grant.column_mode("personal") == "raw"
         rows = User.objects.filter(is_staff=True, is_active=True).order_by("email").values("id", "email")
-        return Response([{"id": str(r["id"]), "email": r["email"]} for r in rows])
+        return Response([{"id": str(r["id"]), "email": r["email"] if raw else mask_text(r["email"])} for r in rows])
 
 
 # --------------------------------------------------------------------------- #
@@ -431,3 +441,46 @@ class ArchiveRunView(ControlView):
 
         job = jobs.enqueue("archive_documents", user=request.user, title="Document archiving")
         return Response(job_json(job), status=201)
+
+
+# --------------------------------------------------------------------------- #
+# Support requests (M12 — D13)
+# --------------------------------------------------------------------------- #
+class TicketActionView(ControlView):
+    """Assign a support request to a staff member, link it to the transaction it is about (by
+    its reference), unlink it, or change its status. Every change is audited (global audit)."""
+
+    def post(self, request, pk):
+        from apps.support.models import SupportTicket
+
+        if self.grant.level("edit") != Access.FULL:
+            raise PermissionDenied("Your role cannot work on support requests.")
+        t = _uuid_get(SupportTicket.objects.all(), pk)
+        p = body(request)
+        action = p.get("action")
+        if action == "assign":
+            uid = p.get("assignee_id")
+            t.assignee = _uuid_get(User.objects.filter(is_staff=True), uid) if uid else None
+        elif action == "link":
+            found = refs.resolve(str(p.get("ref") or ""))
+            if not found:
+                bad("No record has this reference.", "ref")
+            label, qs = found
+            if qs.count() != 1:
+                bad("This reference matches more than one record — use the full reference.", "ref")
+            obj = qs.first()
+            t.linked_type, t.linked_id, t.linked_ref = label, str(obj.pk), refs.ref(obj)
+        elif action == "unlink":
+            t.linked_type, t.linked_id, t.linked_ref = "", "", ""
+        elif action == "status":
+            st = p.get("status")
+            if st not in SupportTicket.Status.values:
+                bad("Unknown status.", "status")
+            t.status = st
+        else:
+            bad("Unknown action.", "action")
+        t.save()
+        return Response({"id": str(t.pk), "reference": t.reference, "status": t.status,
+                         "assignee": t.assignee.email if t.assignee_id else "",
+                         "linked": {"type": t.linked_type, "id": t.linked_id, "ref": t.linked_ref}})
+

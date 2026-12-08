@@ -35,11 +35,20 @@ _FIXED_AR = {
     "paid within 3 days": "الصرف خلال 3 أيام",
     "settled": "تمت التسوية",
     "certificate issued": "إصدار شهادة الملكية",
+    "its record": "السجل المرتبط بالقيد",
+    "record deleted": "السجل محذوف",
+    "processed": "تمت المعالجة",
     "no certificate": "لا توجد شهادة",
     "a platform deposit / withdrawal": "إيداع أو سحب مسجل على المنصة",
     "credit on the bank statement": "قيد دائن في كشف البنك",
     "debit on the bank statement": "قيد مدين في كشف البنك",
     "not found on the statement": "غير موجود في الكشف",
+    "the platform bank account that received it": "حساب المنصة البنكي الذي استلمه",
+    "the platform bank account that paid it": "حساب المنصة البنكي الذي صرفه",
+    "no account recorded": "لم يُسجل حساب",
+    "one payment for the purchase": "دفعة واحدة لعملية الشراء",
+    "one payment for the top-up": "دفعة واحدة لعملية الشحن",
+    "one payment for the installment": "دفعة واحدة للقسط",
 }
 _PATTERNS_AR = [
     (re.compile(r"^entries (?P<a>\S+)$"), lambda m: f"مجموع القيود {m['a']}"),
@@ -50,6 +59,7 @@ _PATTERNS_AR = [
      lambda m: f"{_STATUS_AR.get(m['s'], m['s'].replace('_', ' '))} منذ {m['d']}"),
     (re.compile(r"^(?P<u>\S+) units \(free (?P<f>\S+)\)$"), lambda m: f"{m['u']} وحدة (منها {m['f']} حرة)"),
     (re.compile(r"^(?P<u>\S+) on-chain$"), lambda m: f"{m['u']} على البلوك تشين"),
+    (re.compile(r"^(?P<n>\d+) payments confirmed$"), lambda m: f"{m['n']} دفعات مؤكدة"),
 ]
 
 
@@ -75,6 +85,9 @@ class _Collector:
         self.run = run
         self.keys = set()
         self.checked = 0
+        # C1: findings that could NOT be checked this time (e.g. the chain RPC failed): an open
+        # exception with one of these keys stays open, and the record is not counted as matched.
+        self.unchecked = set()
 
     def add(self, kind, key, *, subject=None, party=None, prop=None, amount=None, expected="", actual="",
             details=None):
@@ -139,6 +152,30 @@ def _gateway(c: _Collector):
         c.add(kind, e.pk, subject=e, amount=e.amount, expected="single settlement",
               actual=f"{e.provider} {e.event_type}", details={"payment": str(e.payment_id or ""),
                                                               "external_ref": e.external_ref})
+    # D12: a genuine (signed) notification the platform could not process. Forged / unsigned ones
+    # are only counted — anyone can post to a webhook URL.
+    for e in (PaymentEvent.objects.filter(handled=False, signature_valid=True, is_reversal=False, is_duplicate=False)
+              .select_related("payment")):
+        c.checked += 1
+        c.add(K.UNHANDLED_EVENT, e.pk, subject=e, amount=e.amount, expected="processed",
+              actual=f"{e.provider} {e.event_type}: {e.handling_error or 'not processed'}",
+              details={"payment": str(e.payment_id or ""), "external_ref": e.external_ref, "error": e.handling_error})
+    c.run.summary["unsigned_events"] = PaymentEvent.objects.filter(signature_valid=False).count()
+    # D12: more than one confirmed payment for the same purchase, top-up or installment.
+    for field, label in (("investment", "purchase"), ("deposit", "top-up"), ("installment_payment", "installment")):
+        groups = (Payment.objects.filter(status="succeeded", **{f"{field}__isnull": False}).values(f"{field}_id")
+                  .annotate(n=Count("pk"), total=Sum("amount")).filter(n__gt=1))
+        for g in groups:
+            pays = list(Payment.objects.filter(status="succeeded", **{f"{field}_id": g[f"{field}_id"]})
+                        .order_by("created_at"))
+            c.checked += 1
+            first, extra = pays[0], pays[1:]
+            owner = getattr(first, field)
+            party = getattr(owner, "user", None) or getattr(getattr(owner, "plan", None), "investor", None)
+            c.add(K.DOUBLE_CHARGE, f"{field}:{g[field + '_id']}", subject=extra[-1], party=party,
+                  amount=sum((p.amount or ZERO) for p in extra), expected=f"one payment for the {label}",
+                  actual=f"{len(pays)} payments confirmed",
+                  details={"payments": [str(p.pk) for p in pays], "record": str(g[field + "_id"])})
 
 
 def _ledger(c: _Collector):
@@ -157,13 +194,84 @@ def _ledger(c: _Collector):
                   expected=f"entries {net}", actual=f"balance {b.current_balance}")
     unlinked = BalanceTransaction.objects.filter(source_type="").exclude(source__in=("test", "dev_fund"))
     c.run.summary["unlinked_entries"] = unlinked.count()  # shown on the data-quality screen
+    _orphans(c, BalanceTransaction)
+    _lp_ledger(c)
+
+
+# LP money in / out of `current_balance` by ledger type (apps/lp: payments.services deposit,
+# accounting fee_share/sale/earning, market_services purchase, payouts withdrawal).
+LP_IN = ("deposit", "fee_share", "sale", "earning", "earnings")
+LP_OUT = ("purchase",)
+
+
+def lp_ledger_balance():
+    """{lp id: balance the LP ledger explains}. A withdrawal counts while it holds the money
+    (taken at request — `balance_debited`) unless it failed and was given back."""
+    LPTransaction = apps.get_model("lp", "LPTransaction")
+    done = Q(status="completed")
+    rows = LPTransaction.objects.values("lp_id").annotate(
+        i=Sum("amount", filter=done & Q(tx_type__in=LP_IN)),
+        o=Sum("amount", filter=done & Q(tx_type__in=LP_OUT)),
+        w=Sum("amount", filter=Q(tx_type="withdrawal", balance_debited=True) & ~Q(status="failed")))
+    return {r["lp_id"]: (r["i"] or ZERO) - (r["o"] or ZERO) - (r["w"] or ZERO) for r in rows}
+
+
+def _lp_ledger(c: _Collector):
+    """D8: an LP's available balance must be explained by its own ledger."""
+    LiquidityProvider = apps.get_model("lp", "LiquidityProvider")
+    sums = lp_ledger_balance()
+    for lp in LiquidityProvider.objects.select_related("user"):
+        c.checked += 1
+        net = sums.get(lp.pk, ZERO)
+        if (lp.current_balance or ZERO) != net:
+            c.add(K.LEDGER_DIFF, f"lp:{lp.pk}", subject=lp, party=lp.user,
+                  amount=(lp.current_balance or ZERO) - net,
+                  expected=f"entries {net}", actual=f"balance {lp.current_balance}")
+
+
+def _orphans(c: _Collector, BalanceTransaction):
+    """D21: a wallet entry whose record (withdrawal, purchase…) no longer exists."""
+    by_type = {}
+    for st, sid in BalanceTransaction.objects.exclude(source_type="").exclude(source_id="").values_list(
+            "source_type", "source_id"):
+        by_type.setdefault(st, set()).add(sid)
+    for st, ids in by_type.items():
+        try:
+            M = apps.get_model(st)
+        except (LookupError, ValueError):
+            continue
+        found = set()
+        for chunk in _chunks(sorted(ids), 500):
+            try:
+                found |= {str(x) for x in M.objects.filter(pk__in=chunk).values_list("pk", flat=True)}
+            except (ValueError, TypeError, Exception):  # noqa: BLE001 — malformed ids: checked one by one
+                for one in chunk:
+                    try:
+                        if M.objects.filter(pk=one).exists():
+                            found.add(one)
+                    except (ValueError, TypeError, Exception):  # noqa: BLE001
+                        pass
+        missing = ids - found
+        if not missing:
+            continue
+        for e in BalanceTransaction.objects.filter(source_type=st, source_id__in=missing).select_related("balance__user"):
+            c.checked += 1
+            c.add(K.LEDGER_DIFF, f"orphan:{e.pk}", subject=e, party=e.balance.user, amount=e.amount,
+                  expected="its record", actual="record deleted",
+                  details={"source_type": st, "source_id": e.source_id, "entry_type": e.entry_type})
+
+
+def _chunks(seq, n):
+    for i in range(0, len(seq), n):
+        yield seq[i:i + n]
 
 
 def _operations(c: _Collector):
     now = timezone.now()
     today = now.date()
     InstallmentPayment = apps.get_model("installments", "InstallmentPayment")
-    for ip in InstallmentPayment.objects.filter(status__in=("pending", "missed"), due_date__lt=today).select_related("plan__investor", "plan__property"):
+    for ip in InstallmentPayment.objects.filter(status__in=("pending", "missed"), plan__status="active",
+                                                due_date__lt=today).select_related("plan__investor", "plan__property"):
         c.checked += 1
         c.add(K.OVERDUE_INSTALLMENT, ip.pk, subject=ip, party=ip.plan.investor, prop=ip.plan.property,
               amount=(ip.amount or ZERO) + (ip.fee_amount or ZERO), expected=f"paid by {ip.due_date}",
@@ -193,6 +301,32 @@ def _certificates(c: _Collector):
               amount=inv.amount_invested, expected="certificate issued", actual="no certificate")
 
 
+def _contract_state(token):
+    """C14: read the contract's own state (pause switch, units issued, cap) into its ContractCheck.
+    Written only from a successful read; a failed read keeps the last real values + the error."""
+    from apps.chain import service as chain
+
+    from .models import ContractCheck
+
+    rec, _ = ContractCheck.objects.get_or_create(token=token)
+    addr = token.deployed_contract_address
+    try:
+        paused = chain.is_paused(addr)
+        supply = chain.read_total_supply(addr)
+        try:
+            cap = chain.read_max_supply(addr)
+        except Exception:  # noqa: BLE001 — older tokens have no cap function
+            cap = None
+    except Exception as exc:  # RPC down / wrong network: last real values stay, the error is shown
+        rec.check_error = f"{type(exc).__name__}"[:160]
+        rec.save(update_fields=["check_error", "updated_at"])
+        return
+    rec.paused, rec.has_pause_switch = paused, paused is not None
+    rec.onchain_supply, rec.max_supply = int(supply), (int(cap) if cap is not None else None)
+    rec.checked_at, rec.check_error = timezone.now(), ""
+    rec.save()
+
+
 def _onchain(c: _Collector):
     """Compare each holding with the token balance of the holder's wallet on-chain. Escrowed
     (listed) units may sit outside the wallet, so either the full or the unlocked amount
@@ -201,15 +335,18 @@ def _onchain(c: _Collector):
 
     TokenMetadata = apps.get_model("properties", "TokenMetadata")
     OwnershipToken = apps.get_model("wallets", "OwnershipToken")
-    contracts = {t.property.slug: t.deployed_contract_address
-                 for t in TokenMetadata.objects.exclude(deployed_contract_address="").select_related("property")}
+    tokens = list(TokenMetadata.objects.exclude(deployed_contract_address="").select_related("property"))
+    contracts = {t.property.slug: t.deployed_contract_address for t in tokens}
+    for t in tokens:
+        _contract_state(t)
     for h in OwnershipToken.objects.filter(status="active", property_id__in=list(contracts)).select_related("wallet__user"):
-        c.checked += 1
         try:
             onchain = chain.read_balance(contracts[h.property_id], h.wallet.wallet_address)
-        except Exception as exc:  # RPC down: record once per run as a failed check, not a diff
+        except Exception as exc:  # RPC down: NOT checked — never "matched", never clears an open difference
+            c.unchecked.add(f"{K.OWNERSHIP_DIFF}:{h.pk}"[:160])
             c.run.summary.setdefault("rpc_errors", []).append(f"{h.property_id}: {type(exc).__name__}")
             continue
+        c.checked += 1
         full, free = int(h.token_amount), int(h.token_amount) - int(h.locked_amount or 0)
         if onchain not in (full, free):
             c.add(K.OWNERSHIP_DIFF, h.pk, subject=h, party=h.wallet.user, prop=_prop(h.property_id),
@@ -232,6 +369,16 @@ def _bank(c: _Collector):
                   expected="a platform deposit / withdrawal", actual=f"{line.booked_on} {line.amount} {line.reference}"[:120],
                   details={"account": line.account.label, "reference": line.reference,
                            "direction": "in" if line.amount > 0 else "out"})
+    # A bank transfer that names no platform account can never be checked against a statement: raise it
+    # instead of skipping it silently, so finance assigns the account.
+    for d in Deposit.objects.filter(payment_method="bank", credited=True, platform_account__isnull=True).select_related("user"):
+        c.checked += 1
+        c.add(K.BANK_NO_ACCOUNT, f"dep:{d.pk}", subject=d, party=d.user, amount=d.amount,
+              expected="the platform bank account that received it", actual="no account recorded")
+    for w in Withdrawal.objects.filter(method="bank", status="completed", platform_account__isnull=True).select_related("user"):
+        c.checked += 1
+        c.add(K.BANK_NO_ACCOUNT, f"wd:{w.pk}", subject=w, party=w.user, amount=w.amount,
+              expected="the platform bank account that paid it", actual="no account recorded")
     covered = bank.coverage()
     matched_dep = set(BankStatementLine.objects.filter(matched_type="wallets.deposit").values_list("matched_id", flat=True))
     matched_wd = set(BankStatementLine.objects.filter(matched_type="wallets.withdrawal").values_list("matched_id", flat=True))
@@ -253,6 +400,23 @@ def _bank(c: _Collector):
         if str(w.pk) not in matched_wd:
             c.add(K.BANK_MISSING, f"wd:{w.pk}", subject=w, party=w.user, amount=w.amount,
                   expected="debit on the bank statement", actual="not found on the statement")
+    # D12: liquidity providers' bank withdrawals are checked against the statements too.
+    LPTransaction = apps.get_model("lp", "LPTransaction")
+    lp_wd = LPTransaction.objects.filter(tx_type="withdrawal", withdrawal_method="bank", status="completed")
+    matched_lp = set(BankStatementLine.objects.filter(matched_type="lp.lptransaction").values_list("matched_id", flat=True))
+    for t in lp_wd.filter(platform_account__isnull=True).select_related("lp__user"):
+        c.checked += 1
+        c.add(K.BANK_NO_ACCOUNT, f"lpwd:{t.pk}", subject=t, party=t.lp.user, amount=t.amount,
+              expected="the platform bank account that paid it", actual="no account recorded")
+    for t in lp_wd.filter(platform_account__isnull=False).select_related("lp__user"):
+        span = covered.get(t.platform_account_id)
+        when = (t.processed_at or t.created_at).date()
+        if not span or not (span[0] <= when <= span[1]):
+            continue
+        c.checked += 1
+        if str(t.pk) not in matched_lp:
+            c.add(K.BANK_MISSING, f"lpwd:{t.pk}", subject=t, party=t.lp.user, amount=t.amount,
+                  expected="debit on the bank statement", actual="not found on the statement")
 
 
 CHECKS = {
@@ -265,8 +429,9 @@ CHECKS = {
 }
 # Which exception kinds each run owns (so a run only clears what it checks).
 OWNED = {
-    ReconciliationRun.Kind.GATEWAY: {K.UNLINKED_PAYMENT, K.AMOUNT_MISMATCH, K.DUPLICATE_EVENT, K.REVERSED_PAYMENT},
-    ReconciliationRun.Kind.BANK: {K.BANK_UNMATCHED, K.BANK_MISSING},
+    ReconciliationRun.Kind.GATEWAY: {K.UNLINKED_PAYMENT, K.AMOUNT_MISMATCH, K.DUPLICATE_EVENT, K.REVERSED_PAYMENT,
+                                     K.UNHANDLED_EVENT, K.DOUBLE_CHARGE},
+    ReconciliationRun.Kind.BANK: {K.BANK_UNMATCHED, K.BANK_MISSING, K.BANK_NO_ACCOUNT},
     ReconciliationRun.Kind.LEDGER: {K.LEDGER_DIFF},
     ReconciliationRun.Kind.OPERATIONS: {K.OVERDUE_INSTALLMENT, K.UNMATCHED_WITHDRAWAL, K.SETTLEMENT_FAILED},
     ReconciliationRun.Kind.CERTIFICATES: {K.PENDING_CERTIFICATE},
@@ -280,11 +445,14 @@ def run(kind, user=None) -> ReconciliationRun:
     with audit.suspended():
         CHECKS[kind](c)
         # Findings of this kind not seen this time are no longer present.
-        gone = ReconException.objects.filter(kind__in=OWNED[kind], still_present=True).exclude(key__in=c.keys)
+        gone = (ReconException.objects.filter(kind__in=OWNED[kind], still_present=True)
+                .exclude(key__in=c.keys).exclude(key__in=c.unchecked))
         gone.update(still_present=False, last_run=r)
         r.checked = c.checked
         r.exceptions_found = len(c.keys)
         r.matched = max(0, c.checked - len(c.keys))
+        if c.unchecked:
+            r.summary["not_checked"] = len(c.unchecked)
         r.finished_at = timezone.now()
         r.save()
     return r

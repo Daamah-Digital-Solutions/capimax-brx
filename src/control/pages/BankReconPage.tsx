@@ -113,30 +113,30 @@ export default function BankReconPage() {
                   </Select>
                 </Field>
                 <Field label={L("Statement file (CSV, up to 5 MB)", "ملف الكشف (CSV حتى 5 ميجابايت)")}>
-                  <label className="flex h-10 cursor-pointer items-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 text-sm text-slate-600 hover:border-[#c9a227]">
-                    <FileUp className="h-4 w-4 text-[#c9a227]" />
+                  <label className="flex h-10 cursor-pointer items-center gap-2 rounded-md border border-dashed border-cc-mist-300 bg-cc-mist-50 px-3 text-sm text-cc-mist-600 hover:border-cc-green-500">
+                    <FileUp className="h-4 w-4 text-cc-green-500" />
                     <span className="truncate">{file ? file.name : L("Choose a file…", "اختر ملفاً…")}</span>
                     <input type="file" accept=".csv,.txt,text/csv" className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
                   </label>
                 </Field>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-cc-mist-400">
                   {L(
                     "Columns are recognised in English or Arabic: date, amount (or credit / debit), reference, description, counterparty, currency. A line already imported is skipped.",
                     "تُتعرَّف الأعمدة بالعربية أو الإنجليزية: التاريخ، المبلغ (أو دائن / مدين)، المرجع، الوصف، الطرف، العملة. القيد المستورد سابقاً يُتجاوز.",
                   )}
                 </p>
-                <Button disabled={!account || !file || !!busy} onClick={doImport} className="shrink-0 gap-1.5 bg-[#0f2744] hover:bg-[#163a63]">
+                <Button disabled={!account || !file || !!busy} onClick={doImport} className="shrink-0 gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800">
                   {busy === "import" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
                   {L("Import & match", "استيراد ومطابقة")}
                 </Button>
               </div>
               {result && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
-                  <div className="flex items-center gap-2 text-sm font-medium text-emerald-800">
+                <div className="rounded-xl border border-cc-green-200 bg-cc-green-50/60 p-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-cc-green-700">
                     <CheckCircle2 className="h-4 w-4" />
-                    {L("Import done", "اكتمل الاستيراد")} <span className="font-mono text-[11px] text-emerald-600">#{result.batch}</span>
+                    {L("Import done", "اكتمل الاستيراد")} <span className="font-mono text-[11px] text-cc-green-600">#{result.batch}</span>
                   </div>
                   <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                     {(
@@ -147,13 +147,13 @@ export default function BankReconPage() {
                       ] as [string, number][]
                     ).map(([t, v]) => (
                       <div key={t} className="rounded-lg bg-white px-2 py-1.5">
-                        <div className="text-lg font-semibold tabular-nums text-[#0b1f3a]">{fmtNumber(v)}</div>
-                        <div className="text-[11px] text-slate-500">{t}</div>
+                        <div className="text-lg font-semibold tabular-nums text-cc-ink-900">{fmtNumber(v)}</div>
+                        <div className="text-[11px] text-cc-mist-500">{t}</div>
                       </div>
                     ))}
                   </div>
                   {result.errors.length > 0 && (
-                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">
+                    <div className="mt-2 rounded-lg border border-cc-amber-600/25 bg-cc-amber-100 p-2 text-[11px] text-cc-amber-600">
                       <div className="mb-1 font-semibold">{L(`${result.errors.length} lines could not be read`, `تعذرت قراءة ${result.errors.length} قيد`)}</div>
                       <ul className="max-h-24 list-inside list-disc overflow-y-auto" dir="ltr">
                         {result.errors.map((e, i) => (
@@ -166,20 +166,20 @@ export default function BankReconPage() {
               )}
             </div>
           ) : (
-            <p className="text-sm text-slate-400">{L("Your role can view the statement lines but not import statements.", "صلاحيتك تسمح بعرض قيود الكشف دون استيراد الكشوف.")}</p>
+            <p className="text-sm text-cc-mist-400">{L("Your role can view the statement lines but not import statements.", "صلاحيتك تسمح بعرض قيود الكشف دون استيراد الكشوف.")}</p>
           )}
         </Card>
-        <Card title={<span className="inline-flex items-center gap-1.5"><Info className="h-4 w-4 text-[#c9a227]" />{L("How lines are matched", "كيف تتم المطابقة")}</span>}>
-          <ul className="space-y-2 text-xs leading-relaxed text-slate-600">
+        <Card title={<span className="inline-flex items-center gap-1.5"><Info className="h-4 w-4 text-cc-green-500" />{L("How lines are matched", "كيف تتم المطابقة")}</span>}>
+          <ul className="space-y-2 text-xs leading-relaxed text-cc-mist-600">
             <li>
-              <b className="text-slate-800">{L("Money in", "الأموال الواردة")}</b> —{" "}
+              <b className="text-cc-ink-900">{L("Money in", "الأموال الواردة")}</b> —{" "}
               {L(
                 "a bank-transfer top-up with the same reference (in the reference or description) and the same amount; otherwise the same amount within ±5 days, only when exactly one top-up fits.",
                 "شحن بتحويل بنكي بنفس المرجع (في المرجع أو الوصف) ونفس المبلغ؛ وإلا فنفس المبلغ خلال ±5 أيام، فقط إذا انطبق شحن واحد بالضبط.",
               )}
             </li>
             <li>
-              <b className="text-slate-800">{L("Money out", "الأموال الصادرة")}</b> —{" "}
+              <b className="text-cc-ink-900">{L("Money out", "الأموال الصادرة")}</b> —{" "}
               {L(
                 "an executed bank withdrawal with the same transfer reference, or the same amount (gross, or net of the fee) within ±5 days when only one fits.",
                 "سحب بنكي منفذ بنفس مرجع التحويل، أو نفس المبلغ (الإجمالي أو بعد خصم الرسوم) خلال ±5 أيام إذا انطبق سحب واحد فقط.",
@@ -190,7 +190,7 @@ export default function BankReconPage() {
         </Card>
       </div>
 
-      <div className="mb-3 flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
+      <div className="mb-3 flex gap-1 rounded-xl border border-cc-mist-200 bg-white p-1">
         {(
           [
             ["unmatched", L("Unmatched lines", "قيود غير مطابقة")],
@@ -200,7 +200,7 @@ export default function BankReconPage() {
           <button
             key={k}
             onClick={() => setView(k)}
-            className={cn("rounded-lg px-3 py-1.5 text-sm transition", view === k ? "bg-[#0f2744] font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-50")}
+            className={cn("rounded-lg px-3 py-1.5 text-sm transition", view === k ? "bg-cc-ink-900 font-medium text-white shadow-sm" : "text-cc-mist-600 hover:bg-cc-mist-50")}
           >
             {t}
           </button>
@@ -253,8 +253,8 @@ function MatchAction({ row, refresh }: { row: Row; refresh: () => void }) {
 }
 
 function shiftDate(d: string | undefined, days: number) {
-  const base = d ? new Date(`${String(d).slice(0, 10)}T00:00:00`) : new Date();
-  base.setDate(base.getDate() + days);
+  const base = d ? new Date(`${String(d).slice(0, 10)}T00:00:00Z`) : new Date();
+  base.setUTCDate(base.getUTCDate() + days);
   return isoDate(base);
 }
 
@@ -313,34 +313,34 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
         <DialogHeader>
           <DialogTitle>{L("Match the bank line", "مطابقة القيد البنكي")}</DialogTitle>
           <DialogDescription>
-            {fmtDate(booked)} · <span dir="ltr" className="font-semibold tabular-nums text-slate-800">{fmtMoney(amount)}</span> ·{" "}
+            {fmtDate(booked)} · <span dir="ltr" className="font-semibold tabular-nums text-cc-ink-900">{fmtMoney(amount)}</span> ·{" "}
             {String(row.description ?? row.reference ?? "")}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">
+            <span className="rounded-md bg-cc-mist-100 px-2 py-1 text-xs text-cc-mist-600">
               {incoming ? L("Incoming line → a bank top-up", "قيد وارد ← شحن بنكي") : L("Outgoing line → a bank withdrawal", "قيد صادر ← سحب بنكي")}
             </span>
             <div className="relative min-w-[12rem] flex-1">
-              <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-slate-400" />
+              <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-cc-mist-400" />
               <Input className="h-9 ps-8 text-sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Reference or email…", "المرجع أو البريد…")} />
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-slate-500">
+            <label className="flex items-center gap-1.5 text-xs text-cc-mist-500">
               <input type="checkbox" checked={wide} onChange={(e) => setWide(e.target.checked)} />
               {L("Search ±30 days", "البحث ±30 يوماً")}
             </label>
           </div>
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-100">
+          <div className="max-h-72 overflow-y-auto rounded-xl border border-cc-mist-100">
             {cands.isLoading ? (
               <div className="flex justify-center py-8">
-                <Loader2 className="h-5 w-5 animate-spin text-[#c9a227]" />
+                <Loader2 className="h-5 w-5 animate-spin text-cc-green-500" />
               </div>
             ) : rows.length === 0 ? (
-              <div className="py-8 text-center text-sm text-slate-400">{L("No candidate records in these dates.", "لا توجد سجلات مرشحة في هذه التواريخ.")}</div>
+              <div className="py-8 text-center text-sm text-cc-mist-400">{L("No candidate records in these dates.", "لا توجد سجلات مرشحة في هذه التواريخ.")}</div>
             ) : (
               <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-[11px] uppercase text-slate-500">
+                <thead className="sticky top-0 bg-cc-mist-50 text-[11px] uppercase text-cc-mist-500">
                   <tr>
                     <th className="px-3 py-2 text-start">{L("Reference", "المرجع")}</th>
                     <th className="px-3 py-2 text-start">{L("Date", "التاريخ")}</th>
@@ -355,8 +355,8 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
                       key={r._id}
                       onClick={() => setPickedId(r._id)}
                       className={cn(
-                        "cursor-pointer border-t border-slate-50",
-                        pickedId === r._id ? "bg-[#fdf8e6]" : "hover:bg-slate-50",
+                        "cursor-pointer border-t border-cc-mist-50",
+                        pickedId === r._id ? "bg-cc-green-50" : "hover:bg-cc-mist-50",
                       )}
                     >
                       <td className="px-3 py-1.5 font-mono text-xs">
@@ -364,12 +364,12 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
                           <input type="radio" readOnly checked={pickedId === r._id} />
                           {String(r.ref ?? r._id.slice(0, 8))}
                         </span>
-                        {(r.reference || r.payout_ref) ? <div className="ps-5 text-[10px] text-slate-400">{String(r.reference || r.payout_ref)}</div> : null}
+                        {(r.reference || r.payout_ref) ? <div className="ps-5 text-[10px] text-cc-mist-400">{String(r.reference || r.payout_ref)}</div> : null}
                       </td>
                       <td className="px-3 py-1.5 text-xs">{fmtDate(r.date)}</td>
                       <td className="max-w-[12rem] truncate px-3 py-1.5 text-xs">{String(r.party ?? "—")}</td>
                       <td className="px-3 py-1.5 text-end tabular-nums" dir="ltr">
-                        <span className={cn(fits(r) && "rounded bg-emerald-100 px-1 font-semibold text-emerald-800")}>{fmtMoney(r.amount)}</span>
+                        <span className={cn(fits(r) && "rounded bg-cc-green-100 px-1 font-semibold text-cc-green-700")}>{fmtMoney(r.amount)}</span>
                       </td>
                       <td className="px-3 py-1.5">{r.status ? <StatusBadge value={String(r.status)} /> : "—"}</td>
                     </tr>
@@ -378,7 +378,7 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
               </table>
             )}
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-cc-mist-400">
             {L("Amounts equal to the line (or net of the fee for withdrawals) are highlighted and listed first.", "المبالغ المساوية للقيد (أو بعد خصم الرسوم للسحوبات) مميزة ومعروضة أولاً.")}
           </p>
         </div>
@@ -386,7 +386,7 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
           <Button variant="outline" onClick={onClose}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button disabled={!pickedId || busy} onClick={save} className="bg-[#0f2744] hover:bg-[#163a63]">
+          <Button disabled={!pickedId || busy} onClick={save} className="bg-cc-ink-900 hover:bg-cc-ink-800">
             {busy && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {L("Match this record", "مطابقة هذا السجل")}
           </Button>

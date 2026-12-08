@@ -79,6 +79,14 @@ export default {
           light: "hsl(43 74% 55%)",
           dark: "hsl(43 74% 40%)",
         },
+        // Control Center (/control) — the logo's deep teal-navy and green, with a cool mist neutral.
+        cc: {
+          ink: { 950: "#051716", 900: "#0A2928", 800: "#0F3533", 700: "#164643", 600: "#1F5A56", 500: "#2D706B" },
+          green: { 700: "#1B7A4C", 600: "#23925C", 500: "#2FAD6F", 400: "#52C08A", 300: "#86D5AE", 200: "#BDE9D2", 100: "#E2F5EB", 50: "#F1FAF5" },
+          mist: { 50: "#F7F9F8", 100: "#F1F4F3", 200: "#E4E9E7", 300: "#CBD4D1", 400: "#9AA8A5", 500: "#6B7B78", 600: "#4C5B58", 700: "#33413F", 800: "#1E2A29" },
+          red: { 600: "#C23B3B", 100: "#FBE9E9" },
+          amber: { 600: "#B7791F", 100: "#FBF1DD" },
+        },
         navy: {
           DEFAULT: "hsl(222 47% 11%)",
           light: "hsl(222 47% 15%)",

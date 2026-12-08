@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { capi, cdownload, errorMessage } from "../api";
 import { useControl } from "../ControlContext";
-import { drillPath } from "../drill";
+import { bi, drillPath } from "../drill";
 import { fmtDate, fmtDateTime, fmtNumber, fmtPct, rangeArrow } from "../format";
 import { KpiCard, useKpiDefs } from "../components/Kpi";
 import { Card, Empty, ErrorBox, Field, Loading, PageHeader } from "../components/Page";
@@ -147,7 +147,7 @@ export function PacksPage() {
         )}
         actions={
           canPrepare && (
-            <Button size="sm" className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" asChild>
+            <Button size="sm" className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" asChild>
               <Link to="/control/packs/new">
                 <Plus className="h-4 w-4" />
                 {L("Prepare a new pack", "تجهيز حزمة جديدة")}
@@ -179,7 +179,7 @@ export function PacksPage() {
       </div>
 
       {view === "internal" && list.data && list.data.length > 0 && !list.data[0].internal_allowed && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-cc-amber-600/25 bg-cc-amber-100 px-4 py-2.5 text-xs text-cc-amber-600">
           <Lock className="h-4 w-4" />
           {L(
             "Your role does not see figures and identities in full, so the internal version is not available to you — use the external version.",
@@ -192,7 +192,7 @@ export function PacksPage() {
       {list.error && <ErrorBox error={list.error} />}
       {list.data && packs.length === 0 && (
         <Empty>
-          <Briefcase className="mx-auto mb-2 h-6 w-6 text-slate-300" />
+          <Briefcase className="mx-auto mb-2 h-6 w-6 text-cc-mist-300" />
           {status === "approved"
             ? L("No pack has been approved yet.", "لم تُعتمد أي حزمة بعد.")
             : L("No pack has been prepared yet.", "لم تُجهَّز أي حزمة بعد.")}
@@ -210,24 +210,24 @@ export function PacksPage() {
           {packs.map((p) => (
             <div
               key={p.id}
-              className="group cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[#c9a227]/60 hover:shadow-md"
+              className="group cursor-pointer cc-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-cc-green-500/60 hover:shadow-md"
               onClick={() => navigate(`/control/packs/${p.id}`)}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="truncate text-base font-semibold text-[#0b1f3a]">{p.title}</div>
-                  <div className="mt-0.5 text-xs text-slate-500" style={{ textAlign: "start" }}>
+                  <div className="truncate text-base font-semibold text-cc-ink-900">{p.title}</div>
+                  <div className="mt-0.5 text-xs text-cc-mist-500" style={{ textAlign: "start" }}>
                     {fmtDate(p.period.from)} {rangeArrow()} {fmtDate(p.period.to)}
                   </div>
                 </div>
                 <StatusChip p={p} />
               </div>
               {busyJob(p.job) && (
-                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-[#c9a227] transition-all" style={{ width: `${Math.max(5, p.job?.progress ?? 0)}%` }} />
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-cc-mist-100">
+                  <div className="h-full rounded-full bg-cc-green-500 transition-all" style={{ width: `${Math.max(5, p.job?.progress ?? 0)}%` }} />
                 </div>
               )}
-              <div className="mt-3 text-[11px] text-slate-400">
+              <div className="mt-3 text-[11px] text-cc-mist-400">
                 {L("Prepared", "أُعدّت")} <span>{fmtDateTime(p.prepared_at)}</span> · {p.prepared_by ?? "—"}
                 {p.approved_at && (
                   <>
@@ -255,7 +255,7 @@ export function PacksPage() {
                     </Button>
                   </>
                 )}
-                <span className="ms-auto inline-flex items-center gap-1 self-center text-xs text-[#1d4f91] opacity-0 transition group-hover:opacity-100">
+                <span className="ms-auto inline-flex items-center gap-1 self-center text-xs text-cc-green-700 opacity-0 transition group-hover:opacity-100">
                   {L("Open pack", "فتح الحزمة")} <ArrowUpRight className="h-3 w-3 rtl:-scale-x-100" />
                 </span>
               </div>
@@ -269,13 +269,13 @@ export function PacksPage() {
 
 function Seg<T extends string | null>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (v: T) => void }) {
   return (
-    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+    <div className="inline-flex rounded-xl border border-cc-mist-200 bg-white p-0.5">
       {options.map(([v, label]) => (
         <button
           key={String(v)}
           type="button"
           onClick={() => onChange(v)}
-          className={cn("rounded-lg px-3 py-1.5 text-xs transition", value === v ? "bg-[#0f2744] font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-50")}
+          className={cn("rounded-lg px-3 py-1.5 text-xs transition", value === v ? "bg-cc-ink-900 font-medium text-white shadow-sm" : "text-cc-mist-600 hover:bg-cc-mist-50")}
         >
           {label}
         </button>
@@ -341,7 +341,7 @@ export function PackNewPage() {
         )}
       />
       {!canPrepare ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div className="rounded-xl border border-cc-amber-600/25 bg-cc-amber-100 p-4 text-sm text-cc-amber-600">
           {L("Preparing a pack needs full access to the figures and permission to export.", "تجهيز الحزمة يتطلب صلاحية كاملة على الأرقام وصلاحية التصدير.")}
         </div>
       ) : (
@@ -349,7 +349,7 @@ export function PackNewPage() {
           <Card className="lg:col-span-2" title={L("Pack details", "تفاصيل الحزمة")}>
             <div className="space-y-4">
               <div>
-                <span className="mb-1 block text-xs font-medium text-slate-600">{L("Period", "الفترة")}</span>
+                <span className="mb-1 block text-xs font-medium text-cc-mist-600">{L("Period", "الفترة")}</span>
                 <PeriodPicker preset={preset} period={period} onChange={(a, b) => { setPreset(a); setPeriod(b); }} />
               </div>
               <Field label={L("Title", "العنوان")} hint={suggested ? L(`Leave empty to use “${suggested}”.`, `اتركه فارغاً لاستخدام «${suggested}».`) : undefined}>
@@ -365,7 +365,7 @@ export function PackNewPage() {
                 <Button variant="outline" asChild>
                   <Link to="/control/packs">{L("Cancel", "إلغاء")}</Link>
                 </Button>
-                <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={submit} disabled={busy || !period.from || !period.to}>
+                <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={submit} disabled={busy || !period.from || !period.to}>
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Briefcase className="h-4 w-4" />}
                   {L("Prepare pack", "تجهيز الحزمة")}
                 </Button>
@@ -373,7 +373,7 @@ export function PackNewPage() {
             </div>
           </Card>
           <Card title={L("What the pack contains", "محتوى الحزمة")}>
-            <ul className="space-y-2.5 text-sm text-slate-600">
+            <ul className="space-y-2.5 text-sm text-cc-mist-600">
               {[
                 [L("The 36 KPIs in six sections, each with the previous-period comparison", "المؤشرات الـ36 في ستة أقسام، كل منها مع مقارنة الفترة السابقة")],
                 [L("Investor funnel: registration → verification → funding → purchase → repeat", "مسار المستثمرين: التسجيل ← التحقق ← التمويل ← الشراء ← التكرار")],
@@ -383,12 +383,12 @@ export function PackNewPage() {
                 [L("Index of supporting documents and tables", "فهرس المستندات والجداول الداعمة")],
               ].map(([t], i) => (
                 <li key={i} className="flex gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#c9a227]" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-cc-green-500" />
                   {t}
                 </li>
               ))}
             </ul>
-            <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+            <div className="mt-4 rounded-lg bg-cc-mist-50 px-3 py-2 text-[11px] text-cc-mist-500">
               {L(
                 "The external version is aggregated with identities hidden, so it can be shared outside the company. The internal version is for staff who see figures and identities in full.",
                 "النسخة الخارجية مجمّعة بهويات محجوبة لتُشارك خارج الشركة. النسخة الداخلية لمن يرى الأرقام والهويات كاملة.",
@@ -517,7 +517,7 @@ export function PackDetailPage() {
               </Button>
             )}
             {draft && canApprove && (
-              <Button size="sm" className="gap-1.5 bg-emerald-700 hover:bg-emerald-800" disabled={!ready || busy} onClick={() => setConfirmApprove(true)}>
+              <Button size="sm" className="gap-1.5 bg-cc-green-700 hover:bg-cc-green-700" disabled={!ready || busy} onClick={() => setConfirmApprove(true)}>
                 <BadgeCheck className="h-4 w-4" />
                 {L("Approve pack", "اعتماد الحزمة")}
               </Button>
@@ -527,19 +527,19 @@ export function PackDetailPage() {
       />
 
       {running && (
-        <div className="mb-4 rounded-xl border border-[#c9a227]/40 bg-[#fdf8e6] px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-[#7a5c00]">
+        <div className="mb-4 rounded-xl border border-cc-green-500/40 bg-cc-green-50 px-4 py-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-cc-green-700">
             <Loader2 className="h-4 w-4 animate-spin" />
             {L("Preparing the pack — computing figures and building the files…", "جارٍ تجهيز الحزمة — حساب الأرقام وبناء الملفات…")}
             <span className="ms-auto tabular-nums" dir="ltr">{p.job?.progress ?? 0}%</span>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white">
-            <div className="h-full rounded-full bg-[#c9a227] transition-all" style={{ width: `${Math.max(5, p.job?.progress ?? 0)}%` }} />
+            <div className="h-full rounded-full bg-cc-green-500 transition-all" style={{ width: `${Math.max(5, p.job?.progress ?? 0)}%` }} />
           </div>
         </div>
       )}
       {p.job?.status === "failed" && !running && (
-        <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-cc-red-600/25 bg-cc-red-100 px-4 py-3 text-sm text-cc-red-600">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             {L("The last preparation failed.", "فشل آخر تجهيز.")} {p.job.error}
@@ -558,10 +558,10 @@ export function PackDetailPage() {
           <span>{fmtDateTime(p.prepared_at)}</span>
         </MetaBox>
         <MetaBox label={L("Approved", "الاعتماد")} sub={p.approved_by ?? undefined}>
-          {p.approved_at ? <span>{fmtDateTime(p.approved_at)}</span> : <span className="text-slate-400">{L("Not yet", "لم تُعتمد بعد")}</span>}
+          {p.approved_at ? <span>{fmtDateTime(p.approved_at)}</span> : <span className="text-cc-mist-400">{L("Not yet", "لم تُعتمد بعد")}</span>}
         </MetaBox>
         <MetaBox label={L("You are viewing", "أنت تشاهد")}>
-          <span className={cn("inline-flex items-center gap-1.5", p.version === "internal" ? "text-[#0b1f3a]" : "text-sky-700")}>
+          <span className={cn("inline-flex items-center gap-1.5", p.version === "internal" ? "text-cc-ink-900" : "text-cc-ink-700")}>
             {p.version === "internal" ? <Eye className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
             {p.version === "internal" ? L("Internal version (detailed)", "النسخة الداخلية (تفصيلية)") : L("External version (aggregated)", "النسخة الخارجية (مجمّعة)")}
           </span>
@@ -574,14 +574,14 @@ export function PackDetailPage() {
           title={L("Data-completion notes", "ملاحظات اكتمال البيانات")}
           actions={
             draft && canBuild ? (
-              <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-[#1d4f91]" onClick={() => setEdit(true)}>
+              <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-cc-green-700" onClick={() => setEdit(true)}>
                 <Pencil className="h-3 w-3" />
                 {L("Edit", "تعديل")}
               </Button>
             ) : undefined
           }
         >
-          <p className="whitespace-pre-line text-sm text-slate-600">{p.data_completion_notes || <span className="text-slate-400">{L("No notes.", "لا توجد ملاحظات.")}</span>}</p>
+          <p className="whitespace-pre-line text-sm text-cc-mist-600">{p.data_completion_notes || <span className="text-cc-mist-400">{L("No notes.", "لا توجد ملاحظات.")}</span>}</p>
         </Card>
       )}
 
@@ -590,14 +590,14 @@ export function PackDetailPage() {
       ) : (
         <div className="space-y-6">
           {figs.computed_at && (
-            <div className="text-[11px] text-slate-400">
+            <div className="text-[11px] text-cc-mist-400">
               {L("Figures computed", "حُسبت الأرقام في")} <span>{fmtDateTime(figs.computed_at)}</span>
               {draft && <span> · {L("a draft is recomputed on every rebuild; an approved pack is frozen", "المسودة يُعاد حسابها مع كل إعادة بناء؛ والحزمة المعتمدة مجمّدة")}</span>}
             </div>
           )}
           {p.sections.map((s) => (
             <section key={s.key}>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-[#9a7a12]">{pick(s)}</h2>
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-cc-green-700">{pick(s)}</h2>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 {s.kpis.map((code) => {
                   const k = figs.kpis?.[code];
@@ -612,24 +612,24 @@ export function PackDetailPage() {
               <Card title={L("Investor funnel", "مسار المستثمرين")}>
                 <div className="space-y-2.5">
                   {figs.funnel.map((s, i) => {
-                    const to = drillPath(s.drill, pick(s));
+                    const to = drillPath(s.drill, bi(s));
                     const w = ((Number(s.value) || 0) / funnelMax) * 100;
                     const row = (
                       <>
                         <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-slate-700">{pick(s)}</span>
-                          <span className="tabular-nums text-slate-500" dir="ltr">
-                            <b className="text-slate-800">{fmtNumber(s.value)}</b>
+                          <span className="font-medium text-cc-mist-700">{pick(s)}</span>
+                          <span className="tabular-nums text-cc-mist-500" dir="ltr">
+                            <b className="text-cc-ink-900">{fmtNumber(s.value)}</b>
                             {i > 0 && s.conversion_pct !== null && s.conversion_pct !== undefined && <span className="ms-2 text-[11px]">{fmtPct(s.conversion_pct)} ↓</span>}
                           </span>
                         </div>
-                        <div className="h-6 overflow-hidden rounded-md bg-slate-100">
-                          <div className="h-full rounded-md bg-gradient-to-r from-[#0f2744] to-[#2f6db5]" style={{ width: `${Math.max(w, s.value ? 2 : 0)}%`, opacity: 1 - i * 0.12 }} />
+                        <div className="h-6 overflow-hidden rounded-md bg-cc-mist-100">
+                          <div className="h-full rounded-md bg-gradient-to-r from-cc-ink-900 to-[#2f6db5]" style={{ width: `${Math.max(w, s.value ? 2 : 0)}%`, opacity: 1 - i * 0.12 }} />
                         </div>
                       </>
                     );
                     return to ? (
-                      <Link key={s.key} to={to} className="block rounded-lg p-1 transition hover:bg-[#fbf7ea]">
+                      <Link key={s.key} to={to} className="block rounded-lg p-1 transition hover:bg-cc-green-50">
                         {row}
                       </Link>
                     ) : (
@@ -639,7 +639,7 @@ export function PackDetailPage() {
                     );
                   })}
                 </div>
-                <div className="mt-3 text-[11px] text-slate-400">{L("Percentages are the conversion from the previous step.", "النسب هي التحويل من الخطوة السابقة.")}</div>
+                <div className="mt-3 text-[11px] text-cc-mist-400">{L("Percentages are the conversion from the previous step.", "النسب هي التحويل من الخطوة السابقة.")}</div>
               </Card>
             )}
 
@@ -647,21 +647,21 @@ export function PackDetailPage() {
               <Card title={L("Platform at a glance", "المنصة في لمحة")}>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {figs.counts.map((c, i) => {
-                    const to = drillPath(c.drill, pick(c));
+                    const to = drillPath(c.drill, bi(c));
                     const inner = (
                       <>
-                        <div className="text-[11px] text-slate-500">{pick(c)}</div>
-                        <div className="mt-1 text-xl font-semibold tabular-nums text-[#0b1f3a]" dir="ltr" style={{ textAlign: "start" }}>
+                        <div className="text-[11px] text-cc-mist-500">{pick(c)}</div>
+                        <div className="mt-1 text-xl font-semibold tabular-nums text-cc-ink-900" dir="ltr" style={{ textAlign: "start" }}>
                           {fmtNumber(c.value)}
                         </div>
                       </>
                     );
                     return to ? (
-                      <Link key={i} to={to} className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 transition hover:border-[#c9a227]/60 hover:bg-[#fbf7ea]">
+                      <Link key={i} to={to} className="rounded-xl border border-cc-mist-100 bg-cc-mist-50/60 p-3 transition hover:border-cc-green-500/60 hover:bg-cc-green-50">
                         {inner}
                       </Link>
                     ) : (
-                      <div key={i} className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                      <div key={i} className="rounded-xl border border-cc-mist-100 bg-cc-mist-50/60 p-3">
                         {inner}
                       </div>
                     );
@@ -675,7 +675,7 @@ export function PackDetailPage() {
             <Card
               title={
                 <span className="inline-flex items-center gap-2">
-                  <Scale className="h-4 w-4 text-[#c9a227]" />
+                  <Scale className="h-4 w-4 text-cc-green-500" />
                   {L("Reconciliation results", "نتائج المطابقة")}
                 </span>
               }
@@ -683,7 +683,7 @@ export function PackDetailPage() {
             >
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+                  <thead className="bg-cc-mist-50 text-[11px] uppercase tracking-wide text-cc-mist-500">
                     <tr>
                       <th className="px-4 py-2 text-start font-medium">{L("Reconciliation", "المطابقة")}</th>
                       <th className="px-4 py-2 text-start font-medium">{L("Last run", "آخر تشغيل")}</th>
@@ -693,17 +693,17 @@ export function PackDetailPage() {
                       <th className="px-4 py-2 text-end font-medium">{L("Open now", "مفتوحة الآن")}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-cc-mist-100">
                     {figs.reconciliation.map((r) => (
                       <tr key={r.kind}>
-                        <td className="px-4 py-2.5 font-medium text-slate-700">{L(r.label, r.label_ar)}</td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-slate-500">
-                          {r.available ? <span>{fmtDateTime(r.last_run)}</span> : <span className="text-slate-400">{L("Not run yet", "لم تُشغَّل بعد")}</span>}
+                        <td className="px-4 py-2.5 font-medium text-cc-mist-700">{L(r.label, r.label_ar)}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-cc-mist-500">
+                          {r.available ? <span>{fmtDateTime(r.last_run)}</span> : <span className="text-cc-mist-400">{L("Not run yet", "لم تُشغَّل بعد")}</span>}
                         </td>
                         <td className="px-4 py-2.5 text-end tabular-nums" dir="ltr">{r.available ? fmtNumber(r.checked) : "—"}</td>
-                        <td className="px-4 py-2.5 text-end tabular-nums text-emerald-700" dir="ltr">{r.available ? fmtNumber(r.matched) : "—"}</td>
+                        <td className="px-4 py-2.5 text-end tabular-nums text-cc-green-700" dir="ltr">{r.available ? fmtNumber(r.matched) : "—"}</td>
                         <td className="px-4 py-2.5 text-end tabular-nums" dir="ltr">{r.available ? fmtNumber(r.exceptions) : "—"}</td>
-                        <td className={cn("px-4 py-2.5 text-end tabular-nums", r.open ? "font-semibold text-rose-700" : "text-slate-400")} dir="ltr">
+                        <td className={cn("px-4 py-2.5 text-end tabular-nums", r.open ? "font-semibold text-cc-red-600" : "text-cc-mist-400")} dir="ltr">
                           {fmtNumber(r.open)}
                         </td>
                       </tr>
@@ -719,32 +719,32 @@ export function PackDetailPage() {
               <Card
                 title={
                   <span className="inline-flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-[#c9a227]" />
+                    <ShieldCheck className="h-4 w-4 text-cc-green-500" />
                     {L("Data completion", "اكتمال البيانات")}
                   </span>
                 }
                 actions={
-                  <Link to="/control/quality" className="text-xs text-[#1d4f91] hover:underline">
+                  <Link to="/control/quality" className="text-xs text-cc-green-700 hover:underline">
                     {L("Data quality →", "جودة البيانات ←")}
                   </Link>
                 }
               >
                 <div className="mb-4">
                   <div className="mb-1 flex items-center justify-between text-xs">
-                    <Link to="/control/dictionary" className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-[#1d4f91]">
+                    <Link to="/control/dictionary" className="inline-flex items-center gap-1 font-medium text-cc-mist-700 hover:text-cc-green-700">
                       <BookOpen className="h-3.5 w-3.5" />
                       {L("Approved dictionary definitions", "تعريفات القاموس المعتمدة")}
                     </Link>
-                    <span className="tabular-nums text-slate-500" dir="ltr">
+                    <span className="tabular-nums text-cc-mist-500" dir="ltr">
                       {fmtNumber(completion.dictionary_approved)} / {fmtNumber(completion.dictionary_total)}
                     </span>
                   </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-[#c9a227]" style={{ width: `${dictPct ?? 0}%` }} />
+                  <div className="h-1.5 overflow-hidden rounded-full bg-cc-mist-100">
+                    <div className="h-full rounded-full bg-cc-green-500" style={{ width: `${dictPct ?? 0}%` }} />
                   </div>
                 </div>
                 {completion.open_checks.length === 0 ? (
-                  <div className="flex items-center gap-2 text-sm text-emerald-700">
+                  <div className="flex items-center gap-2 text-sm text-cc-green-700">
                     <CheckCircle2 className="h-4 w-4" />
                     {L("Every data-quality check passed when the pack was prepared.", "كل فحوص جودة البيانات ناجحة عند تجهيز الحزمة.")}
                   </div>
@@ -752,16 +752,16 @@ export function PackDetailPage() {
                   <ul className="space-y-1.5">
                     {completion.open_checks.map((c) => (
                       <li key={c.code} className="flex items-center justify-between gap-2 text-sm">
-                        <span className="min-w-0 truncate text-slate-700">
-                          <span className="me-1.5 font-mono text-[10px] text-slate-400">{c.code}</span>
+                        <span className="min-w-0 truncate text-cc-mist-700">
+                          <span className="me-1.5 font-mono text-[10px] text-cc-mist-400">{c.code}</span>
                           {pick(c)}
                         </span>
                         {c.available ? (
-                          <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700" dir="ltr">
+                          <span className="shrink-0 rounded-full bg-cc-red-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-cc-red-600" dir="ltr">
                             {fmtNumber(c.failing)} / {fmtNumber(c.records)}
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">{L("No data yet", "لا بيانات بعد")}</span>
+                          <span className="shrink-0 rounded-full bg-cc-mist-100 px-2 py-0.5 text-[11px] text-cc-mist-500">{L("No data yet", "لا بيانات بعد")}</span>
                         )}
                       </li>
                     ))}
@@ -775,17 +775,17 @@ export function PackDetailPage() {
                 <div className="space-y-4 text-sm">
                   {(p.document_index.supporting_tables ?? []).length > 0 && (
                     <div>
-                      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{L("Supporting tables", "الجداول الداعمة")}</div>
+                      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-cc-mist-400">{L("Supporting tables", "الجداول الداعمة")}</div>
                       <ul className="space-y-1">
                         {(p.document_index.supporting_tables ?? [])
                           .filter((t) => p.version === "internal" || t.external)
                           .map((t) => (
                             <li key={t.key} className="flex items-center justify-between gap-2">
-                              <span className="text-slate-700">{pick(t)}</span>
+                              <span className="text-cc-mist-700">{pick(t)}</span>
                               {t.external ? (
-                                <span className="text-[10px] text-slate-400">{L("both versions", "النسختان")}</span>
+                                <span className="text-[10px] text-cc-mist-400">{L("both versions", "النسختان")}</span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[10px] text-amber-700">
+                                <span className="inline-flex items-center gap-1 text-[10px] text-cc-amber-600">
                                   <Lock className="h-3 w-3" />
                                   {L("internal only", "داخلية فقط")}
                                 </span>
@@ -796,15 +796,15 @@ export function PackDetailPage() {
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-xl bg-slate-50 p-3">
-                      <div className="text-[11px] text-slate-500">{L("Archived operating documents", "المستندات التشغيلية المؤرشفة")}</div>
-                      <div className="mt-1 text-lg font-semibold tabular-nums text-[#0b1f3a]" dir="ltr" style={{ textAlign: "start" }}>
+                    <div className="rounded-xl bg-cc-mist-50 p-3">
+                      <div className="text-[11px] text-cc-mist-500">{L("Archived operating documents", "المستندات التشغيلية المؤرشفة")}</div>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-cc-ink-900" dir="ltr" style={{ textAlign: "start" }}>
                         {fmtNumber(archivedTotal)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-slate-50 p-3">
-                      <div className="text-[11px] text-slate-500">{L("Reports available on request", "تقارير متاحة عند الطلب")}</div>
-                      <div className="mt-1 text-lg font-semibold tabular-nums text-[#0b1f3a]" dir="ltr" style={{ textAlign: "start" }}>
+                    <div className="rounded-xl bg-cc-mist-50 p-3">
+                      <div className="text-[11px] text-cc-mist-500">{L("Reports available on request", "تقارير متاحة عند الطلب")}</div>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-cc-ink-900" dir="ltr" style={{ textAlign: "start" }}>
                         {fmtNumber((p.document_index.reports ?? []).length)}
                       </div>
                     </div>
@@ -813,16 +813,16 @@ export function PackDetailPage() {
                     <ul className="space-y-1 text-xs">
                       {(p.document_index.archived_documents ?? []).map((x, i) => (
                         <li key={i} className="flex items-center justify-between gap-2">
-                          <span className="text-slate-600">{valueLabel(x.document_type) ?? x.document_type.replace(/_/g, " ")}</span>
+                          <span className="text-cc-mist-600">{valueLabel(x.document_type) ?? x.document_type.replace(/_/g, " ")}</span>
                           <span className="flex items-center gap-2">
                             <StatusBadge value={x.archive_status} label={x.archive_status.replace(/_/g, " ")} />
-                            <span className="w-8 text-end tabular-nums text-slate-700" dir="ltr">{fmtNumber(x.n)}</span>
+                            <span className="w-8 text-end tabular-nums text-cc-mist-700" dir="ltr">{fmtNumber(x.n)}</span>
                           </span>
                         </li>
                       ))}
                     </ul>
                   )}
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-cc-mist-400">
                     {L("Index only — the documents themselves are never included in a pack.", "فهرس فقط — المستندات نفسها لا تُضمَّن في أي حزمة.")}
                   </div>
                 </div>
@@ -840,7 +840,7 @@ export function PackDetailPage() {
             <DialogHeader>
               <DialogTitle>{L("Approve this pack?", "اعتماد هذه الحزمة؟")}</DialogTitle>
             </DialogHeader>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-cc-mist-600">
               {L(
                 "Approving freezes the figures and the three files as they are now. The pack can no longer be edited or rebuilt — for newer figures, prepare a new pack.",
                 "الاعتماد يجمّد الأرقام والملفات الثلاثة كما هي الآن. لا يمكن بعدها تعديل الحزمة أو إعادة بنائها — للأرقام الأحدث جهّز حزمة جديدة.",
@@ -850,7 +850,7 @@ export function PackDetailPage() {
               <Button variant="outline" onClick={() => setConfirmApprove(false)} disabled={busy}>
                 {L("Cancel", "إلغاء")}
               </Button>
-              <Button className="gap-1.5 bg-emerald-700 hover:bg-emerald-800" onClick={approve} disabled={busy}>
+              <Button className="gap-1.5 bg-cc-green-700 hover:bg-cc-green-700" onClick={approve} disabled={busy}>
                 <BadgeCheck className="h-4 w-4" />
                 {L("Approve and freeze", "اعتماد وتجميد")}
               </Button>
@@ -864,10 +864,10 @@ export function PackDetailPage() {
 
 function MetaBox({ label, sub, children }: { label: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-      <div className="text-[11px] text-slate-400">{label}</div>
-      <div className="mt-1 text-sm font-medium text-slate-800">{children}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>}
+    <div className="cc-card p-3.5 shadow-sm">
+      <div className="text-[11px] text-cc-mist-400">{label}</div>
+      <div className="mt-1 text-sm font-medium text-cc-ink-900">{children}</div>
+      {sub && <div className="mt-0.5 text-[11px] text-cc-mist-400">{sub}</div>}
     </div>
   );
 }
@@ -907,7 +907,7 @@ function EditPackDialog({ p, onClose, onSaved }: { p: Pack; onClose: () => void;
           <Button variant="outline" onClick={onClose} disabled={busy}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button className="bg-[#0f2744] hover:bg-[#163a63]" onClick={save} disabled={busy || !title.trim()}>
+          <Button className="bg-cc-ink-900 hover:bg-cc-ink-800" onClick={save} disabled={busy || !title.trim()}>
             {L("Save", "حفظ")}
           </Button>
         </DialogFooter>

@@ -110,6 +110,25 @@ class Investment(models.Model):
         blank=True,
         related_name="investments",
     )
+    # A market purchase / transfer of a WHOLE installment plan: the plan its buyer took over
+    # (they owe its remaining installments). Not `installment_plan`, which stays the original
+    # purchase's — the plan's own lookups use that.
+    assumed_plan = models.ForeignKey(
+        "installments.InstallmentPlan",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assumed_by",
+    )
+    # The holding of an installment plan as it stood when its holder handed the WHOLE plan to
+    # someone else (a market sale, the liquidity market, a transfer). The plan's rows keep changing
+    # after that (later part sales split them), so the seller's figures are frozen here: units,
+    # value, what they had paid, and what was paid at purchase. NULL = still held.
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_units = models.PositiveIntegerField(null=True, blank=True)
+    closed_value = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    closed_paid = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    closed_upfront = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
 
     # Off-plan §3.4.1: a PSP purchase holds its price for a short reservation. A payment that
     # lands after `reserved_until` while the price (or availability) changed is NOT executed

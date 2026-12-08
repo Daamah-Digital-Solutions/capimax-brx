@@ -39,15 +39,35 @@ class PrivateMediaTests(TestCase):
 
     def test_admin_gets_the_file(self):
         self.client.force_login(User.objects.create_user(email="adm@ex.com", password="pw-12345-strong",
-                                                         is_staff=True))
+                                                         is_staff=True, is_superuser=True))
         resp = self.client.get(self.url)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(b"".join(resp.streaming_content), b"%PDF-1.4 secret")
         self.assertEqual(resp["Cache-Control"], "private, no-store")
 
+    def test_identity_documents_need_the_role_permission_and_are_audited(self):
+        """B1: an identity document opened through the admin media link follows the same rule as the
+        Control Center archive (role may view identity documents) and is written to the audit log."""
+        from apps.control.models import AuditLog
+        from apps.control.tests.helpers import staff
+
+        for email, role in (("plain@ex.com", None), ("cs@ex.com", "customer_service"), ("ops@ex.com", "operations")):
+            u = staff(email, role) if role else User.objects.create_user(email=email, password="pw-12345-strong",
+                                                                         is_staff=True)
+            self.client.force_login(u)
+            self.assertEqual(self.client.get(self.url).status_code, 404, role)
+        self.client.force_login(staff("comp@ex.com", "compliance"))
+        before = AuditLog.objects.filter(action="view_document").count()
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        b"".join(resp.streaming_content)
+        row = AuditLog.objects.filter(action="view_document").latest("at")
+        self.assertEqual(AuditLog.objects.filter(action="view_document").count(), before + 1)
+        self.assertEqual((row.target_label, row.actor.email), ("kyc_documents", "comp@ex.com"))
+
     def test_no_escape_from_the_folder(self):
         self.client.force_login(User.objects.create_user(email="adm2@ex.com", password="pw-12345-strong",
-                                                         is_staff=True))
+                                                         is_staff=True, is_superuser=True))
         self.assertEqual(self.client.get("/media/kyc_documents/../../settings.py").status_code, 404)
 
     def test_every_private_field_uses_private_upload(self):

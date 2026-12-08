@@ -66,9 +66,31 @@ class PrivateUpload:
 
 CONTROL_ONLY_PREFIXES = ("control_archive", "control_exports")
 
+# Folders holding identity / business-verification documents: only staff whose Control Center role
+# may view identity documents can open them (the same rule as the Control Center archive), and every
+# opening is written to the audit log. Deposit receipts carry bank details: bank-data permission.
+ID_DOCUMENT_PREFIXES = (
+    "broker_licenses", "developer_kyb_documents", "estate_claims", "kyc_documents", "lp_documents",
+    "lp_kyb_documents", "owner_documents", "owner_kyb_documents", "partner_kyb_documents", "role_applications",
+)
+BANK_PREFIXES = ("deposit_proofs",)
+
+
+def _allowed(user, folder: str) -> bool:
+    if user.is_superuser:
+        return True
+    from apps.control.permissions import Access, grant_for
+
+    need = "id_documents" if folder in ID_DOCUMENT_PREFIXES else "bank" if folder in BANK_PREFIXES else None
+    if need is None:
+        return True
+    g = grant_for(user)
+    return bool(g and g.at_least(need, Access.VIEW))
+
 
 def private_media(request, path: str):
-    """Serve a private upload to a signed-in admin (Django admin session) — 404 otherwise."""
+    """Serve a private upload to a signed-in admin (Django admin session) whose role may see that kind
+    of file — 404 otherwise. Every opening is audited."""
     user = getattr(request, "user", None)
     if not (user and user.is_authenticated and user.is_active and user.is_staff):
         raise Http404()
@@ -81,8 +103,16 @@ def private_media(request, path: str):
         # Center endpoints, which check the staff role's document / export permission and
         # write the access to the audit log — never by this generic staff view.
         raise Http404()
+    folder = path.split("/", 1)[0]
+    if not _allowed(user, folder):
+        raise Http404()
     if not os.path.isfile(full):
         raise Http404()
+    from apps.control import audit
+    from apps.control.models import AuditLog
+
+    audit.log_event(AuditLog.Action.VIEW_DOCUMENT, target_type="private_file", target_id=path[-64:],
+                    target_label=folder, actor=user, meta={"folder": folder, "via": "admin media link"})
     ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
     resp = FileResponse(open(full, "rb"), content_type=ctype)
     resp["X-Content-Type-Options"] = "nosniff"

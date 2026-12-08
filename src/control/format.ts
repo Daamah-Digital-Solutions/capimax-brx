@@ -19,6 +19,14 @@ export function fmtMoney(v: unknown, compact = false): string {
   return (n < 0 ? "-$" : "$") + nf2.format(Math.abs(n));
 }
 
+/** An amount in its own currency: "$1,234.00" for USD (or none given), "1,234.00 EUR" otherwise. */
+export function fmtMoneyIn(v: unknown, ccy?: string | null, compact = false): string {
+  if (!ccy || ccy.toUpperCase() === "USD") return fmtMoney(v, compact);
+  const n = toNum(v);
+  if (n === null) return "—";
+  return `${n < 0 ? "-" : ""}${nf2.format(Math.abs(n))} ${ccy.toUpperCase()}`;
+}
+
 export function fmtNumber(v: unknown): string {
   const n = toNum(v);
   if (n === null) return "—";
@@ -28,9 +36,9 @@ export function fmtNumber(v: unknown): string {
 export function fmtPct(v: unknown): string {
   const n = toNum(v);
   if (n === null) return "—";
-  // A real but tiny share is not shown as a flat 0%.
-  if (n !== 0 && Math.abs(n) < 0.05) return `${n < 0 ? "-" : ""}<0.1%`;
-  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(n)}%`;
+  // Two decimals, as in the PDF and Excel files; a real but tiny share is never a flat 0%.
+  if (n !== 0 && Math.abs(n) < 0.005) return n < 0 ? ">-0.01%" : "<0.01%";
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n)}%`;
 }
 
 /** Arabic noun forms by count: [one, two, few (3–10), many (11–99), other (0, 100+)].
@@ -47,6 +55,7 @@ export function countLabel(n: unknown, en: [string, string], ar: ArForms): strin
   const c = arRules.select(v);
   if (c === "one") return ar[0];
   if (c === "two") return ar[1];
+  if (c === "zero") return `${num} ${ar[2]}`; // "0 سجلات", not "0 سجل"
   return `${num} ${c === "few" ? ar[2] : c === "many" ? ar[3] : ar[4]}`;
 }
 
@@ -55,11 +64,15 @@ let fmtLang: "ar" | "en" = "en";
 export function setFormatLang(lang: "ar" | "en") {
   fmtLang = lang;
 }
+export function formatLang() {
+  return fmtLang;
+}
 const AR_LOCALE = "ar-EG-u-nu-latn";
 
 function toDate(v: unknown): Date | null {
   const s = String(v);
-  const d = new Date(s.length === 10 ? `${s}T00:00:00` : s);
+  // A plain date is a UTC calendar day (the platform keeps every date and time in UTC).
+  const d = new Date(s.length === 10 ? `${s}T00:00:00Z` : s);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
@@ -68,17 +81,18 @@ export function fmtDate(v: unknown): string {
   const d = toDate(v);
   if (!d) return String(v);
   return fmtLang === "ar"
-    ? d.toLocaleDateString(AR_LOCALE, { year: "numeric", month: "long", day: "2-digit" })
-    : d.toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "2-digit" });
+    ? d.toLocaleDateString(AR_LOCALE, { year: "numeric", month: "long", day: "2-digit", timeZone: "UTC" })
+    : d.toLocaleDateString("en-GB", { year: "numeric", month: "short", day: "2-digit", timeZone: "UTC" });
 }
 
+/** Times are shown in UTC, as in every file and period filter — the same moment for every office. */
 export function fmtDateTime(v: unknown): string {
   if (!v) return "—";
   const d = toDate(v);
   if (!d) return String(v);
   return fmtLang === "ar"
-    ? d.toLocaleString(AR_LOCALE, { year: "numeric", month: "long", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    : d.toLocaleString("en-GB", { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    ? `${d.toLocaleString(AR_LOCALE, { year: "numeric", month: "long", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" })} UTC`
+    : `${d.toLocaleString("en-GB", { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
 }
 
 // Countries: properties keep their launch codes ("ksa", "uae", …), KYC stores "USA"/"UAE"/"UK"; everything
@@ -133,15 +147,15 @@ export function fmtBucket(by: string, v: unknown): string {
   const s = String(v ?? "");
   const d = toDate(s.slice(0, 10));
   if (!d) return s;
-  if (unit === "year") return String(d.getFullYear());
+  if (unit === "year") return String(d.getUTCFullYear());
   if (unit === "quarter") {
-    const q = Math.floor(d.getMonth() / 3) + 1;
-    return fmtLang === "ar" ? `الربع ${q} من ${d.getFullYear()}` : `Q${q} ${d.getFullYear()}`;
+    const q = Math.floor(d.getUTCMonth() / 3) + 1;
+    return fmtLang === "ar" ? `الربع ${q} من ${d.getUTCFullYear()}` : `Q${q} ${d.getUTCFullYear()}`;
   }
   if (unit === "month")
     return fmtLang === "ar"
-      ? d.toLocaleDateString(AR_LOCALE, { month: "long", year: "numeric" })
-      : d.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+      ? d.toLocaleDateString(AR_LOCALE, { month: "long", year: "numeric", timeZone: "UTC" })
+      : d.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
   return fmtDate(s.slice(0, 10));
 }
 
@@ -161,10 +175,11 @@ export function fmtUnit(v: unknown, unit: string, compact = false): string {
   }
 }
 
+/** The UTC calendar day of a moment, "YYYY-MM-DD" — the platform's one clock. */
 export function isoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 

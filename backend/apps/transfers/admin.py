@@ -4,6 +4,14 @@ from . import services
 from .models import Beneficiary, EstateCertificate, EstateClaim, UnitTransfer
 
 
+def _file_settlement(admin_obj, request, items):
+    """Maker-checker (MC-01): file approval requests instead of settling directly."""
+    from apps.control.approvals import file_from_admin
+    from apps.control.models import ApprovalRequest
+
+    return file_from_admin(request, admin_obj, ApprovalRequest.Kind.MANUAL_SETTLEMENT, items)
+
+
 @admin.register(UnitTransfer)
 class UnitTransferAdmin(admin.ModelAdmin):
     """Read-only: a transfer moves only through the actions (which keep the holds right)."""
@@ -27,6 +35,13 @@ class UnitTransferAdmin(admin.ModelAdmin):
 
     @admin.action(description="Cancel and return to the sender")
     def action_cancel(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return _file_settlement(self, request, [
+                ({"action": "transfer_cancel", "target_id": str(t.pk)},
+                 f"Cancel and return to the sender (filed from the admin panel for {t.reference})")
+                for t in queryset.filter(status__in=UnitTransfer.OPEN).exclude(kind=UnitTransfer.Kind.ESTATE)])
         n = 0
         for t in queryset.filter(status__in=UnitTransfer.OPEN).exclude(kind=UnitTransfer.Kind.ESTATE):
             services._close(t, UnitTransfer.Status.CANCELLED, "Cancelled by the platform.")
@@ -76,6 +91,13 @@ class EstateClaimAdmin(admin.ModelAdmin):
 
     @admin.action(description="APPROVE — distribute the estate to the beneficiaries")
     def action_approve(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return _file_settlement(self, request, [
+                ({"action": "estate_approve", "target_id": str(c.pk)},
+                 f"Estate distribution after checking the death certificate (claim {c.certificate_number})")
+                for c in queryset.filter(status="submitted")])
         from rest_framework.exceptions import ValidationError
 
         for claim in queryset:

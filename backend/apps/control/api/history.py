@@ -21,6 +21,12 @@ from ..permissions import FILE_CATEGORIES, file_modes, sees_at_least
 from .common import ControlView, bad, body
 from .core import job_json
 
+def _options(view, p):
+    from .reporting import _options as opts   # report scope + section filters (E1), same rules as a run
+
+    return opts(view, p)
+
+
 class _Numbers(ControlView):
     required = ("numbers", Access.MASKED)
 
@@ -186,7 +192,9 @@ def _title(a: ApprovedReport) -> str:
 
 
 def approved_json(a: ApprovedReport, detail=False):
-    out = {"id": str(a.pk), "title": _title(a), "library_code": a.library_code, "period_label": a.period_label,
+    out = {"id": str(a.pk), "title": _title(a), "library_code": a.library_code,
+           "dashboard": (a.config or {}).get("dashboard") or None, "scope": (a.config or {}).get("scope") or None,
+           "period_label": a.period_label,
            "period": (a.config or {}).get("period"), "as_of": a.as_of, "approved_at": a.approved_at,
            "approved_by": a.approved_by.email if a.approved_by_id else None, "note": a.note,
            "data_hash": a.data_hash, "has_file": bool(a.file), "corrections": a.n_corr if hasattr(a, "n_corr") else a.corrections.count()}
@@ -224,13 +232,15 @@ class ApprovedListView(_Numbers):
             report = reports.BY_CODE.get(str(p["report"]).upper())
             if report is None:
                 raise NotFound("Unknown report.")
-        else:
-            bad("Choose a report or a saved template.", "report")
+        elif not p.get("dashboard"):
+            bad("Choose a report, a saved template or a dashboard screen.", "report")
         lang = "ar" if str(p.get("lang", self.lang())).startswith("ar") else "en"
         try:
             a = history.approve(user=request.user, grant=self.grant, report=report, template=template,
                                 period=p.get("period"), subject_id=p.get("subject_id"),
-                                title=str(p.get("title") or ""), note=str(p.get("note") or ""), lang=lang)
+                                title=str(p.get("title") or ""), note=str(p.get("note") or ""), lang=lang,
+                                options=_options(self, p) if not p.get("dashboard") else None,
+                                dashboard=str(p.get("dashboard") or "") or None, scope=p.get("scope"))
         except reports.ReportError as e:
             bad(str(e), "report")
         except (ValueError, TypeError, AttributeError):
@@ -239,7 +249,8 @@ class ApprovedListView(_Numbers):
         a.config = dict(a.config, modes=file_modes(export_grant(self.grant)))
         a.save(update_fields=["config"])
         audit.log_event(AuditLog.Action.APPROVE, target=a, actor=request.user,
-                        meta={"report": a.library_code, "period": a.period_label, "hash": a.data_hash})
+                        meta={"report": a.library_code or (a.config or {}).get("dashboard", ""),
+                              "period": a.period_label, "hash": a.data_hash})
         return Response(approved_json(a, detail=True), status=201)
 
 
@@ -298,5 +309,56 @@ class ApprovedFileView(_Numbers):
         name = os.path.basename(a.file.name)
         resp = FileResponse(open(path, "rb"), as_attachment=True, filename=name,
                             content_type=mimetypes.guess_type(name)[0] or "application/pdf")
+        resp["Cache-Control"] = "no-store"
+        return resp
+
+
+class QualityExportView(_Numbers):
+    """M14-D (B17): the data-quality summary as a file — every check, its source list, how many
+    records fail it and how to fix it. Built with the person's download grant and audited."""
+
+    def get(self, request):
+        from ..datasets.base import Col
+
+        # ?format= is DRF's own content-negotiation switch, so the file type is ?file_format=
+        fmt = (request.query_params.get("file_format") or "xlsx").lower()
+        if fmt not in ("xlsx", "csv", "pdf"):
+            bad("Unknown file format.", "file_format")
+        try:
+            g = export_grant(self.grant)
+        except ExportError as e:
+            raise PermissionDenied(str(e))
+        lang = "ar" if str(request.query_params.get("lang") or self.lang()).startswith("ar") else "en"
+        ar = lang == "ar"
+        include_test = _flag(request.query_params.get("include_test"))
+        checks = quality.run(g, include_test=include_test)
+        sev = {"high": ("High", "عالية"), "medium": ("Medium", "متوسطة"), "low": ("Low", "منخفضة")}
+        cols = [(Col("group", "Group", "المجموعة"), "raw"), (Col("check", "Check", "الفحص"), "raw"),
+                (Col("severity", "Severity", "الأهمية"), "raw"), (Col("list", "List", "القائمة"), "raw"),
+                (Col("records", "Records", "السجلات", type="int"), "raw"),
+                (Col("failing", "Failing", "غير المطابقة", type="int"), "raw"),
+                (Col("pct", "Failing %", "نسبة غير المطابقة %", type="percent"), "raw"),
+                (Col("fix", "How to fix", "طريقة المعالجة"), "raw")]
+        rows = [{"group": c["group_ar"] if ar else c["group_en"], "check": c["ar"] if ar else c["en"],
+                 "severity": sev[c["severity"]][1 if ar else 0], "list": c["dataset_ar"] if ar else c["dataset_en"],
+                 "records": c["records"], "failing": c["failing"] if c["available"] else None,
+                 "pct": c["pct"], "fix": c["fix_ar"] if ar else c["fix_en"]} for c in checks]
+        title_en, title_ar = "Data quality summary", "ملخص جودة البيانات"
+        parts = [(title_en, title_ar, cols, rows, {}, {})]
+        meta = reports._meta(title_en, title_ar, None, None, lang)
+        who = f"{request.user.email} ({g.role_name_ar if ar else g.role_name_en})"
+        data = (reports._xlsx(parts, meta, lang, who) if fmt == "xlsx" else
+                reports._csv(parts, meta, lang, who) if fmt == "csv" else
+                reports._pdf(parts, meta, lang, who, title_ar if ar else title_en))
+        if isinstance(data, str):
+            data = data.encode("utf-8-sig")
+        name = f"capimax-brx-data-quality-{timezone.localtime().strftime('%Y%m%d-%H%M')}.{fmt}"
+        audit.log_event(AuditLog.Action.EXPORT, target_type="control.quality", target_label="Data quality summary",
+                        actor=request.user, meta={"format": fmt, "include_test": include_test, "rows": len(rows)})
+        from django.http import HttpResponse
+
+        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        resp = HttpResponse(data, content_type=ctype)
+        resp["Content-Disposition"] = f'attachment; filename="{name}"'
         resp["Cache-Control"] = "no-store"
         return resp

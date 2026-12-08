@@ -98,6 +98,12 @@ class SecondaryMarketListing(models.Model):
     # figures above are for all the units still offered. A completed partial sale is recorded
     # as its own completed row (plan_part=True, token_amount = the units bought).
     plan_part = models.BooleanField(default=False)
+    # Control Center D14 — frozen at the time, not read back later:
+    # the units first offered on this listing (a partial plan sale's own record: the units the
+    # listing offered just before that sale) and the units of the property the seller still held
+    # right after the sale settled.
+    offered_units = models.PositiveIntegerField(null=True, blank=True)
+    seller_units_after = models.PositiveIntegerField(null=True, blank=True)
 
     status = models.CharField(
         max_length=12, choices=Status.choices, default=Status.LISTED, db_index=True
@@ -124,6 +130,11 @@ class SecondaryMarketListing(models.Model):
                 name="uniq_listed_position_per_plan",
             )
         ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.offered_units is None:
+            self.offered_units = self.token_amount   # D14: what was first offered
+        super().save(*args, **kwargs)
 
     @property
     def is_position(self) -> bool:

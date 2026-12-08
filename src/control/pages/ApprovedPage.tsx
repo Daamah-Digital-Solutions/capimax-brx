@@ -104,7 +104,7 @@ export function ApprovedPage() {
               </Link>
             </Button>
             {canApprove && (
-              <Button size="sm" className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => setApproveOpen(true)}>
+              <Button size="sm" className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => setApproveOpen(true)}>
                 <BadgeCheck className="h-4 w-4" />
                 {L("Approve a report", "اعتماد تقرير")}
               </Button>
@@ -120,7 +120,7 @@ export function ApprovedPage() {
           title={L(`${fmtNumber(list.data.length)} approved reports`, countLabel(list.data.length, ["", ""], ["تقرير معتمد واحد", "تقريران معتمدان", "تقارير معتمدة", "تقريراً معتمداً", "تقرير معتمد"]))}
           actions={
             <div className="relative">
-              <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cc-mist-400" />
               <Input className="h-8 w-56 ps-8 text-xs" placeholder={L("Search title, code, approver…", "ابحث بالعنوان أو الرمز أو المعتمِد…")} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           }
@@ -137,7 +137,7 @@ export function ApprovedPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+                <thead className="bg-cc-mist-50 text-[11px] uppercase tracking-wide text-cc-mist-500">
                   <tr>
                     <th className="px-4 py-2 text-start font-medium">{L("Report", "التقرير")}</th>
                     <th className="px-4 py-2 text-start font-medium">{L("Period", "الفترة")}</th>
@@ -147,28 +147,28 @@ export function ApprovedPage() {
                     <th className="px-4 py-2" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-cc-mist-100">
                   {rows.map((a) => (
-                    <tr key={a.id} className="cursor-pointer hover:bg-[#fbf7ea]/60" onClick={() => navigate(`/control/history/approved/${a.id}`)}>
+                    <tr key={a.id} className="cursor-pointer hover:bg-cc-green-50/60" onClick={() => navigate(`/control/history/approved/${a.id}`)}>
                       <td className="px-4 py-2.5">
-                        <div className="font-medium text-slate-800">{a.title}</div>
-                        {a.library_code && <div className="font-mono text-[11px] text-slate-400">{a.library_code}</div>}
+                        <div className="font-medium text-cc-ink-900">{a.title}</div>
+                        {a.library_code && <div className="font-mono text-[11px] text-cc-mist-400">{a.library_code}</div>}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">{fmtPeriod(a.period, a.period_label || "—")}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-cc-mist-600">{fmtPeriod(a.period, a.period_label || "—")}</td>
                       <td className="px-4 py-2.5">
-                        <div className="whitespace-nowrap tabular-nums text-slate-700" style={{ textAlign: "start" }}>
+                        <div className="whitespace-nowrap tabular-nums text-cc-mist-700" style={{ textAlign: "start" }}>
                           {fmtDateTime(a.approved_at)}
                         </div>
-                        <div className="text-[11px] text-slate-400">{a.approved_by ?? "—"}</div>
+                        <div className="text-[11px] text-cc-mist-400">{a.approved_by ?? "—"}</div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500" dir="ltr" style={{ textAlign: "start" }} title={a.data_hash}>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-cc-mist-500" dir="ltr" style={{ textAlign: "start" }} title={a.data_hash}>
                         {shortHash(a.data_hash, 8)}
                       </td>
                       <td className="px-4 py-2.5 text-end">
                         {a.corrections ? (
-                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{fmtNumber(a.corrections)}</span>
+                          <span className="rounded-full bg-cc-amber-100 px-2 py-0.5 text-[11px] font-medium text-cc-amber-600">{fmtNumber(a.corrections)}</span>
                         ) : (
-                          <span className="text-slate-300">0</span>
+                          <span className="text-cc-mist-300">0</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-end" onClick={(e) => e.stopPropagation()}>
@@ -176,7 +176,7 @@ export function ApprovedPage() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 gap-1 px-2 text-xs text-[#1d4f91]"
+                            className="h-7 gap-1 px-2 text-xs text-cc-green-700"
                             onClick={() => cdownload(`/history/approved/${a.id}/file/`, `${a.title}.pdf`).catch((e) => toast.error(errorMessage(e)))}
                           >
                             <FileDown className="h-3.5 w-3.5" />
@@ -251,7 +251,7 @@ function ApproveDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: 
                 <SelectContent className="max-h-80">
                   {choices.map((r) => (
                     <SelectItem key={r.code} value={r.code}>
-                      <span className="font-mono text-[11px] text-slate-400">{r.code}</span> {pick(r)}
+                      <span className="font-mono text-[11px] text-cc-mist-400">{r.code}</span> {pick(r)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -259,7 +259,7 @@ function ApproveDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: 
             </Field>
             {report?.uses_period && (
               <div>
-                <span className="mb-1 block text-xs font-medium text-slate-600">{L("Period", "الفترة")}</span>
+                <span className="mb-1 block text-xs font-medium text-cc-mist-600">{L("Period", "الفترة")}</span>
                 <PeriodPicker preset={preset} period={period} onChange={(a, b) => { setPreset(a); setPeriod(b); }} />
               </div>
             )}
@@ -269,7 +269,7 @@ function ApproveDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: 
             <Field label={L("Approval note (optional)", "ملاحظة الاعتماد (اختيارية)")}>
               <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div className="rounded-lg border border-cc-amber-600/25 bg-cc-amber-100 px-3 py-2 text-xs text-cc-amber-600">
               {L(
                 "Approving freezes the figures, the data fingerprint and the PDF permanently. Any later change is recorded as a correction — the approved copy is never edited.",
                 "الاعتماد يجمّد الأرقام وبصمة البيانات وملف PDF نهائياً. أي تغيير لاحق يُسجَّل كتصحيح — ولا تُعدَّل النسخة المعتمدة أبداً.",
@@ -281,7 +281,7 @@ function ApproveDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: 
           <Button variant="outline" onClick={onClose} disabled={busy}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={submit} disabled={!report || busy}>
+          <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={submit} disabled={!report || busy}>
             <BadgeCheck className="h-4 w-4" />
             {busy ? L("Approving…", "جارٍ الاعتماد…") : L("Approve and freeze", "اعتماد وتجميد")}
           </Button>
@@ -327,7 +327,7 @@ export function ApprovedDetailPage() {
             {a.has_file && (
               <Button
                 size="sm"
-                className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]"
+                className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800"
                 onClick={() => cdownload(`/history/approved/${a.id}/file/`, `${a.title}.pdf`).catch((e) => toast.error(errorMessage(e)))}
               >
                 <FileDown className="h-4 w-4" />
@@ -346,7 +346,7 @@ export function ApprovedDetailPage() {
           label={L("Data fingerprint", "بصمة البيانات")}
           value={
             <span className="inline-flex items-center gap-1.5 font-mono text-xs" dir="ltr" title={a.data_hash}>
-              <Fingerprint className="h-3.5 w-3.5 text-[#c9a227]" />
+              <Fingerprint className="h-3.5 w-3.5 text-cc-green-500" />
               {shortHash(a.data_hash, 8)}
             </span>
           }
@@ -361,8 +361,8 @@ export function ApprovedDetailPage() {
         />
       </div>
       {a.note && (
-        <div className="mb-5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-          <span className="font-semibold text-slate-800">{L("Approval note: ", "ملاحظة الاعتماد: ")}</span>
+        <div className="mb-5 rounded-xl border border-cc-mist-200 bg-white px-4 py-3 text-sm text-cc-mist-600">
+          <span className="font-semibold text-cc-ink-900">{L("Approval note: ", "ملاحظة الاعتماد: ")}</span>
           {a.note}
         </div>
       )}
@@ -372,12 +372,12 @@ export function ApprovedDetailPage() {
         actions={
           cmp?.available ? (
             cmp.changed ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-cc-amber-100 px-2 py-0.5 text-[11px] font-medium text-cc-amber-600">
                 <AlertTriangle className="h-3 w-3" />
                 {L(`${cmp.changed} changed since approval`, `${cmp.changed} تغيّر منذ الاعتماد`)}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-cc-green-50 px-2 py-0.5 text-[11px] font-medium text-cc-green-700">
                 <CheckCircle2 className="h-3 w-3" />
                 {L("Nothing changed since approval", "لم يتغير شيء منذ الاعتماد")}
               </span>
@@ -387,7 +387,7 @@ export function ApprovedDetailPage() {
         bodyClass="p-0"
       >
         {cmp && !cmp.available && (
-          <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs text-slate-500">
+          <div className="border-b border-cc-mist-100 bg-cc-mist-50 px-4 py-2 text-xs text-cc-mist-500">
             {L("Today's figures cannot be recomputed for this report", "لا يمكن إعادة حساب أرقام اليوم لهذا التقرير")}
             {cmp.reason ? ` — ${cmp.reason}` : ""}
           </div>
@@ -399,7 +399,7 @@ export function ApprovedDetailPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+              <thead className="bg-cc-mist-50 text-[11px] uppercase tracking-wide text-cc-mist-500">
                 <tr>
                   <th className="px-4 py-2 text-start font-medium">{L("Figure", "الرقم")}</th>
                   <th className="px-4 py-2 text-end font-medium">{L("As approved", "كما اعتُمد")}</th>
@@ -407,26 +407,26 @@ export function ApprovedDetailPage() {
                   <th className="px-4 py-2" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-cc-mist-100">
                 {a.figures.map((f) => {
                   const r = nowBy[f.key];
                   return (
-                    <tr key={f.key} className={cn(r?.changed && "bg-amber-50/50")}>
-                      <td className="px-4 py-2.5 text-slate-700">
+                    <tr key={f.key} className={cn(r?.changed && "bg-cc-amber-100/50")}>
+                      <td className="px-4 py-2.5 text-cc-mist-700">
                         {pick(f)}
                         {corrBy[f.key] ? (
-                          <span className="ms-2 rounded-full bg-amber-100 px-1.5 text-[10px] font-medium text-amber-700">
+                          <span className="ms-2 rounded-full bg-cc-amber-100 px-1.5 text-[10px] font-medium text-cc-amber-600">
                             {L(`${corrBy[f.key]} correction(s)`, `${corrBy[f.key]} تصحيح`)}
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-2.5 text-end font-semibold tabular-nums text-[#0b1f3a]" dir="ltr">{fig(f.value, f.unit)}</td>
-                      <td className={cn("px-4 py-2.5 text-end tabular-nums", r?.changed ? "font-semibold text-amber-700" : "text-slate-500")} dir="ltr">
+                      <td className="px-4 py-2.5 text-end font-semibold tabular-nums text-cc-ink-900" dir="ltr">{fig(f.value, f.unit)}</td>
+                      <td className={cn("px-4 py-2.5 text-end tabular-nums", r?.changed ? "font-semibold text-cc-amber-600" : "text-cc-mist-500")} dir="ltr">
                         {cmp?.available ? fig(r?.now, f.unit) : "—"}
                       </td>
                       <td className="px-4 py-2.5 text-end">
                         {canCorrect && r?.changed && (
-                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-[#1d4f91]" onClick={() => setCorrect(f.key)}>
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-cc-green-700" onClick={() => setCorrect(f.key)}>
                             {L("Record correction", "تسجيل تصحيح")}
                           </Button>
                         )}
@@ -444,16 +444,16 @@ export function ApprovedDetailPage() {
         {a.correction_list.length === 0 ? (
           <Empty>{L("No correction has been recorded against this report.", "لم يُسجَّل أي تصحيح على هذا التقرير.")}</Empty>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-cc-mist-100">
             {a.correction_list.map((c) => {
               const f = a.figures.find((x) => x.key === c.figure);
               return (
                 <li key={c.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-sm font-medium text-slate-800">{f ? pick(f) : c.figure}</div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <div className="text-sm font-medium text-cc-ink-900">{f ? pick(f) : c.figure}</div>
+                    <div className="flex items-center gap-2 text-[11px] text-cc-mist-400">
                       {c.audit_ref && (
-                        <span className="rounded bg-slate-100 px-1.5 font-mono text-slate-600" title={L("Audit reference", "مرجع التدقيق")}>
+                        <span className="rounded bg-cc-mist-100 px-1.5 font-mono text-cc-mist-600" title={L("Audit reference", "مرجع التدقيق")}>
                           {c.audit_ref}
                         </span>
                       )}
@@ -462,11 +462,11 @@ export function ApprovedDetailPage() {
                     </div>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-sm tabular-nums" dir="ltr" style={{ justifyContent: "flex-start" }}>
-                    <span className="text-slate-400 line-through">{fig(c.value_as_approved, f?.unit)}</span>
-                    <span className="text-slate-300">→</span>
-                    <span className="font-semibold text-amber-700">{fig(c.value_now, f?.unit)}</span>
+                    <span className="text-cc-mist-400 line-through">{fig(c.value_as_approved, f?.unit)}</span>
+                    <span className="text-cc-mist-300">→</span>
+                    <span className="font-semibold text-cc-amber-600">{fig(c.value_now, f?.unit)}</span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600">{c.explanation}</p>
+                  <p className="mt-1 text-xs text-cc-mist-600">{c.explanation}</p>
                 </li>
               );
             })}
@@ -491,10 +491,10 @@ export function ApprovedDetailPage() {
 
 function Meta({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: string; tone?: "good" | "warn" }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-      <div className="text-[11px] text-slate-400">{label}</div>
-      <div className="mt-1 text-sm font-medium text-slate-800">{value}</div>
-      {sub && <div className={cn("mt-0.5 text-[11px]", tone === "warn" ? "text-amber-700" : tone === "good" ? "text-emerald-700" : "text-slate-400")}>{sub}</div>}
+    <div className="cc-card p-3.5 shadow-sm">
+      <div className="text-[11px] text-cc-mist-400">{label}</div>
+      <div className="mt-1 text-sm font-medium text-cc-ink-900">{value}</div>
+      {sub && <div className={cn("mt-0.5 text-[11px]", tone === "warn" ? "text-cc-amber-600" : tone === "good" ? "text-cc-green-700" : "text-cc-mist-400")}>{sub}</div>}
     </div>
   );
 }
@@ -555,9 +555,9 @@ function CorrectionDialog({ report, initialFigure, onClose, onDone }: { report: 
             </Select>
           </Field>
           {f && (
-            <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            <div className="rounded-lg bg-cc-mist-50 px-3 py-2 text-xs text-cc-mist-600">
               {L("Value as approved:", "القيمة كما اعتُمدت:")}{" "}
-              <span className="font-semibold tabular-nums text-slate-800" dir="ltr">
+              <span className="font-semibold tabular-nums text-cc-ink-900" dir="ltr">
                 {fig(f.value, f.unit)}
               </span>
             </div>
@@ -568,7 +568,7 @@ function CorrectionDialog({ report, initialFigure, onClose, onDone }: { report: 
           <Field label={L("Explanation", "التوضيح")} hint={L("What changed and why (at least 10 characters). It is kept in the audit log.", "ما الذي تغيّر ولماذا (10 أحرف على الأقل). يُحفظ في سجل التدقيق.")}>
             <Textarea rows={3} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
           </Field>
-          <div className="text-[11px] text-slate-400">
+          <div className="text-[11px] text-cc-mist-400">
             {L("The approved copy is never edited — the correction is shown alongside it.", "النسخة المعتمدة لا تُعدَّل أبداً — يظهر التصحيح بجانبها.")}
           </div>
         </div>
@@ -576,7 +576,7 @@ function CorrectionDialog({ report, initialFigure, onClose, onDone }: { report: 
           <Button variant="outline" onClick={onClose} disabled={busy}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={submit} disabled={!valid || busy}>
+          <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={submit} disabled={!valid || busy}>
             <Plus className="h-4 w-4" />
             {L("Record correction", "تسجيل التصحيح")}
           </Button>

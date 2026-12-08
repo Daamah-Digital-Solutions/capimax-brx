@@ -42,32 +42,32 @@ export function RecordPicker({
   });
   if (value) {
     return (
-      <div className="flex items-center justify-between rounded-lg border border-[#c9a227]/50 bg-[#fdf8e6] px-3 py-2 text-sm">
+      <div className="flex items-center justify-between rounded-lg border border-cc-green-500/50 bg-cc-green-50 px-3 py-2 text-sm">
         <span className="flex items-center gap-2">
-          <Check className="h-4 w-4 text-[#9a7a12]" />
+          <Check className="h-4 w-4 text-cc-green-700" />
           {label(value)}
         </span>
-        <button className="text-slate-400 hover:text-slate-700" onClick={() => onChange(null)} title={L("Change", "تغيير")}>
+        <button className="text-cc-mist-400 hover:text-cc-mist-700" onClick={() => onChange(null)} title={L("Change", "تغيير")}>
           <X className="h-4 w-4" />
         </button>
       </div>
     );
   }
   return (
-    <div className="rounded-lg border border-slate-200">
-      <div className="relative border-b border-slate-100">
-        <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-slate-400" />
+    <div className="rounded-lg border border-cc-mist-200">
+      <div className="relative border-b border-cc-mist-100">
+        <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-cc-mist-400" />
         <Input className="h-9 border-0 ps-8 shadow-none focus-visible:ring-0" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder ?? L("Type to search…", "اكتب للبحث…")} />
       </div>
       <ul className="max-h-48 overflow-y-auto">
         {(res.data?.rows ?? []).map((r) => (
           <li key={r._id}>
-            <button type="button" className={cn("block w-full px-3 py-1.5 text-start text-sm hover:bg-slate-50")} onClick={() => onChange(r)}>
+            <button type="button" className={cn("block w-full px-3 py-1.5 text-start text-sm hover:bg-cc-mist-50")} onClick={() => onChange(r)}>
               {label(r)}
             </button>
           </li>
         ))}
-        {res.data && res.data.rows.length === 0 && <li className="px-3 py-2 text-xs text-slate-400">{L("No matching records.", "لا توجد سجلات مطابقة.")}</li>}
+        {res.data && res.data.rows.length === 0 && <li className="px-3 py-2 text-xs text-cc-mist-400">{L("No matching records.", "لا توجد سجلات مطابقة.")}</li>}
       </ul>
     </div>
   );

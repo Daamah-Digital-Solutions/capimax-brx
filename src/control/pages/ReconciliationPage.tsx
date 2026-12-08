@@ -115,7 +115,7 @@ export default function ReconciliationPage() {
         )}
         actions={
           canRun ? (
-            <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" disabled={busy || !!running} onClick={run}>
+            <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" disabled={busy || !!running} onClick={run}>
               {busy || running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
               {running
                 ? L("Running…", "جارٍ التشغيل…")
@@ -135,13 +135,13 @@ export default function ReconciliationPage() {
         s && (
           <>
             {running && (
-              <div className="mb-4 flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-800">
+              <div className="mb-4 flex items-center gap-3 rounded-xl border border-cc-mist-200 bg-cc-mist-100 px-4 py-2.5 text-sm text-cc-ink-700">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="flex-1">
                   {L("Reconciliation in progress", "المطابقة قيد التشغيل")} · <span className="font-mono text-xs">{running.ref}</span>
                 </span>
-                <div className="h-1.5 w-40 overflow-hidden rounded-full bg-sky-100">
-                  <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${Math.max(5, running.progress || 0)}%` }} />
+                <div className="h-1.5 w-40 overflow-hidden rounded-full bg-cc-mist-100">
+                  <div className="h-full rounded-full bg-cc-ink-700 transition-all" style={{ width: `${Math.max(5, running.progress || 0)}%` }} />
                 </div>
               </div>
             )}
@@ -155,24 +155,24 @@ export default function ReconciliationPage() {
                 return (
                   <div
                     key={r.kind}
-                    className={cn("rounded-2xl border bg-white p-4 shadow-sm transition", sel ? "border-[#c9a227] ring-1 ring-[#c9a227]/40" : "border-slate-200")}
+                    className={cn("rounded-2xl border bg-white p-4 shadow-sm transition", sel ? "border-cc-green-500 ring-1 ring-cc-green-500/40" : "border-cc-mist-200")}
                   >
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 font-semibold text-[#0b1f3a]">
+                        <div className="flex items-center gap-2 font-semibold text-cc-ink-900">
                           {!last ? (
-                            <CircleDashed className="h-4 w-4 text-slate-300" />
+                            <CircleDashed className="h-4 w-4 text-cc-mist-300" />
                           ) : clean ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                            <CheckCircle2 className="h-4 w-4 text-cc-green-600" />
                           ) : (
-                            <AlertTriangle className="h-4 w-4 text-amber-500" />
+                            <AlertTriangle className="h-4 w-4 text-cc-amber-600" />
                           )}
                           {L(r.en, r.ar)}
                         </div>
-                        <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{KIND_NOTE[r.kind] ? L(...KIND_NOTE[r.kind]) : ""}</p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-cc-mist-500">{KIND_NOTE[r.kind] ? L(...KIND_NOTE[r.kind]) : ""}</p>
                       </div>
                       {canRun && (
-                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-slate-500" title={L("Include in the next run", "ضمن التشغيل القادم")}>
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-cc-mist-500" title={L("Include in the next run", "ضمن التشغيل القادم")}>
                           <Checkbox
                             checked={sel}
                             disabled={!!running}
@@ -186,36 +186,36 @@ export default function ReconciliationPage() {
                         <div className="grid grid-cols-3 gap-2 text-center">
                           {(
                             [
-                              [L("Checked", "مفحوصة"), last.checked, "text-[#0b1f3a]"],
-                              [L("Matched", "متطابقة"), last.matched, "text-emerald-700"],
-                              [L("Exceptions", "استثناءات"), last.exceptions, last.exceptions ? "text-amber-600" : "text-slate-400"],
+                              [L("Checked", "مفحوصة"), last.checked, "text-cc-ink-900"],
+                              [L("Matched", "متطابقة"), last.matched, "text-cc-green-700"],
+                              [L("Exceptions", "استثناءات"), last.exceptions, last.exceptions ? "text-cc-amber-600" : "text-cc-mist-400"],
                             ] as [string, number, string][]
                           ).map(([t, v, c]) => (
-                            <div key={t} className="rounded-lg bg-slate-50 px-1 py-1.5">
+                            <div key={t} className="rounded-lg bg-cc-mist-50 px-1 py-1.5">
                               <div className={cn("text-base font-semibold tabular-nums", c)}>{fmtNumber(v)}</div>
-                              <div className="text-[10px] text-slate-500">{t}</div>
+                              <div className="text-[10px] text-cc-mist-500">{t}</div>
                             </div>
                           ))}
                         </div>
                         {rate !== null && (
                           <div className="mt-2.5">
-                            <div className="mb-1 flex justify-between text-[10px] text-slate-500">
+                            <div className="mb-1 flex justify-between text-[10px] text-cc-mist-500">
                               <span>{L("Match rate", "نسبة التطابق")}</span>
                               <span className="tabular-nums" dir="ltr">{rate}%</span>
                             </div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                              <div className={cn("h-full rounded-full", rate >= 99 ? "bg-emerald-500" : rate >= 90 ? "bg-[#c9a227]" : "bg-amber-500")} style={{ width: `${Math.min(100, rate)}%` }} />
+                            <div className="h-1.5 overflow-hidden rounded-full bg-cc-mist-100">
+                              <div className={cn("h-full rounded-full", rate >= 99 ? "bg-cc-green-500" : rate >= 90 ? "bg-cc-green-500" : "bg-cc-amber-600")} style={{ width: `${Math.min(100, rate)}%` }} />
                             </div>
                           </div>
                         )}
-                        <div className="mt-2.5 flex items-center gap-1 text-[11px] text-slate-400">
+                        <div className="mt-2.5 flex items-center gap-1 text-[11px] text-cc-mist-400">
                           <Clock className="h-3 w-3" />
                           {L("Last run", "آخر تشغيل")} {fmtDateTime(last.finished_at || last.started_at)}
-                          {!last.finished_at && <span className="text-sky-600">· {L("in progress", "قيد التشغيل")}</span>}
+                          {!last.finished_at && <span className="text-cc-ink-700">· {L("in progress", "قيد التشغيل")}</span>}
                         </div>
                       </>
                     ) : (
-                      <p className="py-3 text-center text-xs text-slate-400">{L("Not run yet.", "لم يُشغَّل بعد.")}</p>
+                      <p className="py-3 text-center text-xs text-cc-mist-400">{L("Not run yet.", "لم يُشغَّل بعد.")}</p>
                     )}
                   </div>
                 );
@@ -225,14 +225,14 @@ export default function ReconciliationPage() {
             <Card
               title={
                 <span className="inline-flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#c9a227]" />
+                  <ShieldCheck className="h-4 w-4 text-cc-green-500" />
                   {L("Open exceptions by type", "الاستثناءات المفتوحة حسب النوع")}
                 </span>
               }
               actions={
                 openTotal > 0 ? (
-                  <span className="text-xs text-slate-500">
-                    <b className="tabular-nums text-slate-800">{fmtNumber(openTotal)}</b> {L("open", "مفتوحة")} ·{" "}
+                  <span className="text-xs text-cc-mist-500">
+                    <b className="tabular-nums text-cc-ink-900">{fmtNumber(openTotal)}</b> {L("open", "مفتوحة")} ·{" "}
                     <span dir="ltr" className="tabular-nums">{fmtMoney(openAmount)}</span>
                   </span>
                 ) : undefined
@@ -240,12 +240,12 @@ export default function ReconciliationPage() {
               className="mb-5"
             >
               {!everRun ? (
-                <div className="flex items-center gap-2 py-2 text-sm text-slate-500">
+                <div className="flex items-center gap-2 py-2 text-sm text-cc-mist-500">
                   <CircleDashed className="h-4 w-4" />
                   {L("No check has run yet — run them to see the exceptions.", "لم يُشغَّل أي فحص بعد — شغّل الفحوص لعرض الاستثناءات.")}
                 </div>
               ) : s.open_by_kind.length === 0 ? (
-                <div className="flex items-center gap-2 py-2 text-sm text-emerald-700">
+                <div className="flex items-center gap-2 py-2 text-sm text-cc-green-700">
                   <CheckCircle2 className="h-4 w-4" />
                   {L("No open exceptions on live accounts — everything reconciles.", "لا توجد استثناءات مفتوحة على الحسابات الفعلية — كل شيء متطابق.")}
                 </div>
@@ -253,22 +253,23 @@ export default function ReconciliationPage() {
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {s.open_by_kind.map((r) => {
                     const label = kindLabel(r.kind, r.label);
-                    const to = drillPath(r.drill, label);
+                    const ch = excMeta.data?.columns.find((c) => c.key === "kind")?.choices?.[r.kind];
+                    const to = drillPath(r.drill, ch ? { en: ch[0], ar: ch[1] } : label);
                     const share = openTotal ? (r.open / openTotal) * 100 : 0;
                     return (
                       <Link
                         key={r.kind}
                         to={to ?? "#"}
-                        className="group rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2.5 transition hover:border-[#c9a227] hover:bg-[#fdf8e6]"
+                        className="group rounded-xl border border-cc-mist-100 bg-cc-mist-50/60 px-3 py-2.5 transition hover:border-cc-green-500 hover:bg-cc-green-50"
                       >
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-sm text-slate-700 group-hover:text-[#0b1f3a]">{label}</span>
-                          <span className="text-lg font-semibold tabular-nums text-amber-600">{fmtNumber(r.open)}</span>
+                          <span className="truncate text-sm text-cc-mist-700 group-hover:text-cc-ink-900">{label}</span>
+                          <span className="text-lg font-semibold tabular-nums text-cc-amber-600">{fmtNumber(r.open)}</span>
                         </div>
-                        <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-200">
-                          <div className="h-full rounded-full bg-amber-400" style={{ width: `${share}%` }} />
+                        <div className="mt-1 h-1 overflow-hidden rounded-full bg-cc-mist-200">
+                          <div className="h-full rounded-full bg-cc-amber-600" style={{ width: `${share}%` }} />
                         </div>
-                        <div className="mt-1 text-[11px] text-slate-500" dir="ltr">
+                        <div className="mt-1 text-[11px] text-cc-mist-500" dir="ltr">
                           {r.amount !== null ? fmtMoney(r.amount) : "—"}
                         </div>
                       </Link>
@@ -277,7 +278,7 @@ export default function ReconciliationPage() {
                 </div>
               )}
               {everRun && testOpen > 0 && (
-                <p className="mt-3 text-[11px] text-slate-400">
+                <p className="mt-3 text-[11px] text-cc-mist-400">
                   {L(
                     `Live accounts only. ${testOpen} more open exception(s) belong to test accounts — the check cards above count those too; switch on “Test data” in the list below to see them.`,
                     `الحسابات الفعلية فقط. يوجد ${countLabel(testOpen, ["", ""], ["استثناء مفتوح واحد آخر", "استثناءان مفتوحان آخران", "استثناءات مفتوحة أخرى", "استثناءً مفتوحاً آخر", "استثناء مفتوح آخر"])} يخص حسابات تجريبية — وتحسبها بطاقات الفحص أعلاه؛ فعّل «بيانات الاختبار» في القائمة أدناه لعرضها.`,
@@ -289,7 +290,7 @@ export default function ReconciliationPage() {
         )
       )}
 
-      <div className="mb-3 flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
+      <div className="mb-3 flex gap-1 rounded-xl border border-cc-mist-200 bg-white p-1">
         {(
           [
             ["open", L("Open exceptions", "الاستثناءات المفتوحة")],
@@ -299,7 +300,7 @@ export default function ReconciliationPage() {
           <button
             key={k}
             onClick={() => setTab(k)}
-            className={cn("rounded-lg px-3 py-1.5 text-sm transition", tab === k ? "bg-[#0f2744] font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-50")}
+            className={cn("rounded-lg px-3 py-1.5 text-sm transition", tab === k ? "bg-cc-ink-900 font-medium text-white shadow-sm" : "text-cc-mist-600 hover:bg-cc-mist-50")}
           >
             {t}
           </button>

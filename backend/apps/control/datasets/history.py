@@ -30,24 +30,38 @@ class Snapshots(Dataset):
             value=lambda o: o.totals.get("balances")),
         Col("holdings_units", "Units held", "الوحدات المملوكة", type="int", value=lambda o: o.totals.get("holdings_units")),
         Col("arrears", "Arrears (USD)", "المتأخرات (دولار)", type="money", value=lambda o: o.totals.get("arrears")),
+        Col("outstanding", "Installments not yet due (USD)", "أقساط لم تستحق بعد (دولار)", type="money",
+            value=lambda o: o.totals.get("outstanding")),
         Col("lp_balances", "Provider balances (USD)", "أرصدة مزودي السيولة (دولار)", type="money",
             value=lambda o: o.totals.get("lp_balances")),
         Col("rows", "Records", "السجلات", type="int", value=lambda o: o.totals.get("rows")),
+        Col("reconstructed", "Rebuilt from records", "أُعيد بناؤها من السجلات", type="bool", field="reconstructed"),
     ]
-    filters = [Filter("kind", "Type", "النوع", "multi", field="kind", choices=choices_of(Snapshot, "kind"))]
+    filters = [Filter("kind", "Type", "النوع", "multi", field="kind", choices=choices_of(Snapshot, "kind")),
+               Filter("reconstructed", "Rebuilt from records", "أُعيد بناؤها من السجلات", "bool",
+                      apply=lambda qs, v: qs.filter(reconstructed=v in (True, "true", "1")))]
 
     def base_queryset(self):
         return Snapshot.objects.all()
 
 
+def _snapshot_day(pk):
+    snap = Snapshot.objects.filter(pk=pk).values_list("as_of", flat=True).first()
+    if snap is None:
+        return None
+    day = snap.date().isoformat()  # UTC, as every Control Center date
+    return (day, day)
+
+
 @register
 class SnapshotRows(Dataset):
     key, en, ar, module, entity = "snapshot_rows", "Figures as of a reference date", "الأرقام في تاريخ مرجعي", "M14", "investor"
-    description_en = "One snapshot's records: each wallet balance, holding, installment in arrears and provider balance as it stood."
-    description_ar = "سجلات لقطة واحدة: كل رصيد محفظة وحيازة وقسط متأخر ورصيد مزود سيولة كما كان."
+    description_en = "One snapshot's records: each wallet balance, holding, installment in arrears or not yet due and provider balance as it stood."
+    description_ar = "سجلات لقطة واحدة: كل رصيد محفظة وحيازة وقسط متأخر أو لم يستحق بعد ورصيد مزود سيولة كما كان."
     id_field = "user_id"
     party_field = "user"
     property_field = "property"
+    pin_labels = {"snapshot_id": ("Snapshot of", "لقطة", lambda v: _snapshot_day(v))}
     test_field = "is_test"
     default_sort = "-amount_usd"
     search_fields = ("user__email", "property__name", "ref")

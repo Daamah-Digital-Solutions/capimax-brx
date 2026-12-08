@@ -113,7 +113,7 @@ export default function ApprovalsPage() {
         )}
         actions={
           canRequest && (
-            <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => setNewOpen(true)}>
+            <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => setNewOpen(true)}>
               <Plus className="h-4 w-4" />
               {L("New request", "طلب جديد")}
             </Button>
@@ -121,14 +121,14 @@ export default function ApprovalsPage() {
         }
       />
       {kinds.data && !kinds.data.maker_checker && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="mb-4 rounded-xl border border-cc-amber-600/25 bg-cc-amber-100 px-4 py-2 text-sm text-cc-amber-600">
           {L(
             "Maker–checker is switched off in the server settings: money actions taken in the back office run immediately without a second approval.",
             "مبدأ المقدِّم والمعتمِد متوقف في إعدادات الخادم: عمليات الأموال من لوحة الإدارة تُنفذ فوراً دون اعتماد ثانٍ.",
           )}
         </div>
       )}
-      <div className="mb-4 flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
+      <div className="mb-4 flex gap-1 rounded-xl border border-cc-mist-200 bg-white p-1">
         {(
           [
             ["pending", L("Waiting for approval", "بانتظار الاعتماد")],
@@ -136,7 +136,7 @@ export default function ApprovalsPage() {
             ["history", L("Full history", "السجل الكامل")],
           ] as const
         ).map(([k, t]) => (
-          <button key={k} onClick={() => setTab(k)} className={cn("rounded-lg px-3 py-1.5 text-sm", tab === k ? "bg-[#0f2744] font-medium text-white" : "text-slate-600 hover:bg-slate-50")}>
+          <button key={k} onClick={() => setTab(k)} className={cn("rounded-lg px-3 py-1.5 text-sm", tab === k ? "bg-cc-ink-900 font-medium text-white" : "text-cc-mist-600 hover:bg-cc-mist-50")}>
             {t}
             {k === "pending" && list.data && tab === "pending" ? ` (${list.data.length})` : ""}
           </button>
@@ -150,7 +150,7 @@ export default function ApprovalsPage() {
         <ErrorBox error={list.error} />
       ) : !list.data?.length ? (
         <Empty>
-          <ShieldCheck className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
+          <ShieldCheck className="mx-auto mb-2 h-6 w-6 text-cc-green-400" />
           {tab === "pending" ? L("Nothing is waiting for approval.", "لا يوجد ما ينتظر الاعتماد.") : L("You have not filed any request.", "لم تقدّم أي طلب.")}
         </Empty>
       ) : (
@@ -194,43 +194,43 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
   const ent = TARGET_ENTITY[a.target.type];
   const keys = Array.from(new Set([...Object.keys(a.before ?? {}), ...Object.keys(a.after ?? {})]));
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="cc-card p-4 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-sm font-semibold text-[#0b1f3a]">{a.ref}</span>
-            <span className="rounded-md bg-[#c9a227]/15 px-2 py-0.5 text-xs font-medium text-[#7a5c00]">{lang === "ar" ? a.kind_ar : a.kind_en}</span>
+            <span className="font-mono text-sm font-semibold text-cc-ink-900">{a.ref}</span>
+            <span className="rounded-md bg-cc-green-500/15 px-2 py-0.5 text-xs font-medium text-cc-green-700">{lang === "ar" ? a.kind_ar : a.kind_en}</span>
             <StatusBadge value={a.status} label={STATUS_LABELS[a.status] ? L(STATUS_LABELS[a.status][0], STATUS_LABELS[a.status][1]) : a.status} />
           </div>
-          <div className="mt-1 text-sm text-slate-600">
+          <div className="mt-1 text-sm text-cc-mist-600">
             {ent && a.target.id ? (
-              <Link className="font-mono text-[#1d4f91] hover:underline" to={recordPath(ent, a.target.id)}>
+              <Link className="font-mono text-cc-green-700 hover:underline" to={recordPath(ent, a.target.id)}>
                 {a.target.ref || a.target.id}
               </Link>
             ) : (
               <span className="font-mono">{a.target.ref}</span>
             )}{" "}
-            {a.target.label && <span className="text-slate-500">· {a.target.label}</span>}
+            {a.target.label && <span className="text-cc-mist-500">· {a.target.label}</span>}
           </div>
-          {a.reason && <p className="mt-1 text-sm text-slate-700">“{a.reason}”</p>}
+          {a.reason && <p className="mt-1 text-sm text-cc-mist-700">“{a.reason}”</p>}
         </div>
-        <div className="text-end text-[11px] text-slate-400">
+        <div className="text-end text-[11px] text-cc-mist-400">
           <div>
-            {L("Filed by", "قدّمه")} <span className="text-slate-600">{a.maker || "•••"}</span>
+            {L("Filed by", "قدّمه")} <span className="text-cc-mist-600">{a.maker || "•••"}</span>
           </div>
           <div>{fmtDateTime(a.created_at)}</div>
           {a.checker && (
             <div className="mt-1">
-              {L("Decided by", "قرّره")} <span className="text-slate-600">{a.checker}</span> · {fmtDateTime(a.decided_at)}
+              {L("Decided by", "قرّره")} <span className="text-cc-mist-600">{a.checker}</span> · {fmtDateTime(a.decided_at)}
             </div>
           )}
         </div>
       </div>
 
       {keys.length > 0 && (
-        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-100">
+        <div className="mt-3 overflow-x-auto rounded-xl border border-cc-mist-100">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-[11px] uppercase text-slate-500">
+            <thead className="bg-cc-mist-50 text-[11px] uppercase text-cc-mist-500">
               <tr>
                 <th className="px-3 py-1.5 text-start">{L("Value", "القيمة")}</th>
                 <th className="px-3 py-1.5 text-start">{L("Before", "قبل")}</th>
@@ -244,13 +244,13 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
                 const af = a.after?.[k];
                 const changed = JSON.stringify(b) !== JSON.stringify(af);
                 return (
-                  <tr key={k} className="border-t border-slate-50">
-                    <td className="px-3 py-1.5 text-slate-500">{VALUE_LABELS[k] ? L(VALUE_LABELS[k][0], VALUE_LABELS[k][1]) : k.replace(/_/g, " ")}</td>
+                  <tr key={k} className="border-t border-cc-mist-50">
+                    <td className="px-3 py-1.5 text-cc-mist-500">{VALUE_LABELS[k] ? L(VALUE_LABELS[k][0], VALUE_LABELS[k][1]) : k.replace(/_/g, " ")}</td>
                     <td className="px-3 py-1.5 tabular-nums">{show(b, k, L)}</td>
-                    <td className="px-1 text-slate-300">
+                    <td className="px-1 text-cc-mist-300">
                       <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
                     </td>
-                    <td className={cn("px-3 py-1.5 tabular-nums", changed && "font-semibold text-[#0b1f3a]")}>{show(af, k, L)}</td>
+                    <td className={cn("px-3 py-1.5 tabular-nums", changed && "font-semibold text-cc-ink-900")}>{show(af, k, L)}</td>
                   </tr>
                 );
               })}
@@ -259,14 +259,14 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
         </div>
       )}
       {a.split && a.split.length > 0 && (
-        <details className="mt-3 rounded-xl border border-slate-100 p-3 text-sm">
-          <summary className="cursor-pointer text-xs font-semibold text-slate-600">
+        <details className="mt-3 rounded-xl border border-cc-mist-100 p-3 text-sm">
+          <summary className="cursor-pointer text-xs font-semibold text-cc-mist-600">
             {L(`Split across ${a.split.length} holders`, `التوزيع على ${a.split.length} من الحاملين`)}
           </summary>
           <table className="mt-2 w-full text-xs">
             <tbody>
               {a.split.map((r, i) => (
-                <tr key={i} className="border-t border-slate-50">
+                <tr key={i} className="border-t border-cc-mist-50">
                   <td className="py-1">{r.email ?? "•••"}</td>
                   <td className="py-1 text-end tabular-nums">{fmtNumber(r.tokens)}</td>
                   <td className="py-1 text-end tabular-nums">{r.percent}%</td>
@@ -278,32 +278,32 @@ function ApprovalCard({ a, onDone }: { a: Approval; onDone: () => void }) {
         </details>
       )}
       {a.result && Object.keys(a.result).length > 0 && (
-        <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+        <div className="mt-3 rounded-xl bg-cc-mist-50 p-3 text-xs text-cc-mist-600">
           <span className="font-semibold">{L("Result", "النتيجة")}:</span> {Object.entries(a.result).filter(([k]) => !k.endsWith("_id") && !k.endsWith("_ids")).map(([k, v]) => `${VALUE_LABELS[k] ? L(VALUE_LABELS[k][0], VALUE_LABELS[k][1]) : k.replace(/_/g, " ")}: ${show(v, k, L)}`).join(" · ")}
         </div>
       )}
-      {a.decision_note && <div className="mt-2 text-xs text-slate-500">{L("Decision note", "ملاحظة القرار")}: {a.decision_note}</div>}
+      {a.decision_note && <div className="mt-2 text-xs text-cc-mist-500">{L("Decision note", "ملاحظة القرار")}: {a.decision_note}</div>}
 
       {(a.can_decide || a.can_cancel || (a.status === "pending" && a.is_mine)) && (
-        <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+        <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-cc-mist-100 pt-3">
           {a.can_decide && (
             <>
               <Input className="h-9 max-w-md flex-1 text-sm" value={note} onChange={(e) => setNote(e.target.value)} placeholder={L("Note (required to reject)", "ملاحظة (مطلوبة للرفض)")} />
-              <Button variant="outline" className="gap-1.5 text-rose-600" disabled={!!busy} onClick={() => decide("reject")}>
+              <Button variant="outline" className="gap-1.5 text-cc-red-600" disabled={!!busy} onClick={() => decide("reject")}>
                 {busy === "reject" ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
                 {L("Reject", "رفض")}
               </Button>
-              <Button className="gap-1.5 bg-emerald-600 hover:bg-emerald-700" disabled={!!busy} onClick={() => decide("approve")}>
+              <Button className="gap-1.5 bg-cc-green-600 hover:bg-cc-green-700" disabled={!!busy} onClick={() => decide("approve")}>
                 {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 {L("Approve & execute", "اعتماد وتنفيذ")}
               </Button>
             </>
           )}
           {a.status === "pending" && a.is_mine && (
-            <span className="text-xs text-slate-400">{L("You filed this request — another staff member must approve it.", "أنت من قدّم هذا الطلب — يجب أن يعتمده موظف آخر.")}</span>
+            <span className="text-xs text-cc-mist-400">{L("You filed this request — another staff member must approve it.", "أنت من قدّم هذا الطلب — يجب أن يعتمده موظف آخر.")}</span>
           )}
           {a.can_cancel && (
-            <Button variant="ghost" className="ms-auto text-slate-500" disabled={!!busy} onClick={() => decide("cancel")}>
+            <Button variant="ghost" className="ms-auto text-cc-mist-500" disabled={!!busy} onClick={() => decide("cancel")}>
               {L("Withdraw request", "سحب الطلب")}
             </Button>
           )}
@@ -502,13 +502,13 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
                 {L("Preview the split (nothing moves)", "معاينة التوزيع (لا تتحرك أموال)")}
               </Button>
               {preview && (
-                <div className="rounded-xl border border-slate-100 p-3 text-xs">
+                <div className="rounded-xl border border-cc-mist-100 p-3 text-xs">
                   <div className="mb-2 font-semibold">
                     {preview.holders} {L("holders", "حاملين")} · {fmtMoney(preview.total)}
                   </div>
                   <div className="max-h-40 overflow-y-auto">
                     {preview.rows.map((r, i) => (
-                      <div key={i} className="flex justify-between border-t border-slate-50 py-1">
+                      <div key={i} className="flex justify-between border-t border-cc-mist-50 py-1">
                         <span>{r.email ?? "•••"}</span>
                         <span className="tabular-nums">
                           {r.percent}% · {fmtMoney(r.amount)}
@@ -534,16 +534,16 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
                   </SelectContent>
                 </Select>
               </Field>
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-cc-mist-200">
                 {(comms.data?.rows ?? []).map((r) => (
-                  <label key={r._id} className="flex items-center gap-2 border-b border-slate-50 px-3 py-1.5 text-sm">
+                  <label key={r._id} className="flex items-center gap-2 border-b border-cc-mist-50 px-3 py-1.5 text-sm">
                     <Checkbox checked={picked.has(r._id)} onCheckedChange={(v) => { const s = new Set(picked); if (v) s.add(r._id); else s.delete(r._id); setPicked(s); }} />
                     <span className="font-mono text-xs">{String(r.ref)}</span>
-                    <span className="flex-1 truncate text-slate-500">{String(r.broker ?? "")} · {String(r.property ?? "")}</span>
+                    <span className="flex-1 truncate text-cc-mist-500">{String(r.broker ?? "")} · {String(r.property ?? "")}</span>
                     <span className="tabular-nums">{fmtMoney(r.commission)}</span>
                   </label>
                 ))}
-                {comms.data && !comms.data.rows.length && <div className="p-3 text-xs text-slate-400">{L("No commissions at this stage.", "لا توجد عمولات في هذه المرحلة.")}</div>}
+                {comms.data && !comms.data.rows.length && <div className="p-3 text-xs text-cc-mist-400">{L("No commissions at this stage.", "لا توجد عمولات في هذه المرحلة.")}</div>}
               </div>
               {cAction === "mark_paid" && (
                 <Field label={L("Reference of the broker's completed wallet withdrawal", "مرجع سحب الوسيط المكتمل من محفظته")}>
@@ -559,7 +559,7 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{L("Cancel", "إلغاء")}</Button>
-          <Button className="bg-[#0f2744] hover:bg-[#163a63]" disabled={busy} onClick={submit}>
+          <Button className="bg-cc-ink-900 hover:bg-cc-ink-800" disabled={busy} onClick={submit}>
             {busy && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
             {L("File for approval", "تقديم للاعتماد")}
           </Button>

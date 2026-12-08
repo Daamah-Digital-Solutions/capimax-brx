@@ -129,6 +129,10 @@ class DatasetQueryView(ControlView):
 
 class DatasetGroupView(ControlView):
     def post(self, request, key):
+        # Counts and sums by group are statistics: a role with no access to figures (§08 customer
+        # service) works on records one by one, it gets no breakdowns.
+        if not self.grant.can("numbers"):
+            raise PermissionDenied("Your role has no access to figures and statistics.")
         ds = dataset_or_404(key)
         try:
             return Response(ds_base.group(ds, query_params(request), self.grant))
@@ -201,9 +205,14 @@ class JobDownloadView(ControlView):
         if job is None or job.requested_by_id != request.user.pk or not job.file:
             raise NotFound()
         try:  # every file is data: the role must still allow downloads
-            export_grant(grant_for(request.user))
+            mine = export_grant(grant_for(request.user))
         except ExportError as e:
             raise PermissionDenied(str(e))
+        from apps.control.permissions import FILE_CATEGORIES, sees_at_least
+
+        needed = (job.params or {}).get("_modes") or {c: "raw" for c in FILE_CATEGORIES}
+        if not sees_at_least(mine, needed):
+            raise PermissionDenied("This file contains data your role no longer sees — build it again.")
         path = job.file.path
         if not os.path.exists(path):
             raise NotFound("The file is no longer available.")
@@ -221,7 +230,10 @@ class JobDownloadView(ControlView):
 # --------------------------------------------------------------------------- #
 SEARCH_DATASETS = ("investors", "properties", "purchases", "withdrawals", "deposits", "payments", "certificates",
                    "transfers", "tickets", "brokers", "developers", "owners", "lps", "partners", "projects",
-                   "installment_plans", "commissions", "documents")
+                   "installment_plans", "commissions", "documents",
+                   # A3: chain addresses and hashes — wallets, contracts, chain transactions and the
+                   # settlement hash of market deals / LP account entries
+                   "chain_txs", "contracts", "chain_wallets", "secondary_deals", "lp_deals", "lp_transactions")
 
 
 def _hit(ds, row, lang, title_keys):

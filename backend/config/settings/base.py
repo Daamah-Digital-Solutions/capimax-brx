@@ -459,6 +459,10 @@ BANK_DEPOSIT_INTERMEDIARY_SWIFT = env("BANK_DEPOSIT_INTERMEDIARY_SWIFT", default
 BANK_DEPOSIT_BENEFICIARY_ADDRESS = env("BANK_DEPOSIT_BENEFICIARY_ADDRESS", default="")
 BANK_DEPOSIT_NOTE = env("BANK_DEPOSIT_NOTE", default="")
 
+# Control Center (D4): the platform's operating legal entity — the entity a ledger entry belongs to
+# when neither its property (SPV) nor the platform bank account used names one. Blank until set.
+CONTROL_PLATFORM_ENTITY = env("CONTROL_PLATFORM_ENTITY", default="")
+
 # --------------------------------------------------------------------------- #
 # I18N / static / misc
 # --------------------------------------------------------------------------- #

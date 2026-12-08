@@ -676,13 +676,17 @@ def mark_overdue_missed(today: date | None = None) -> int:
     (lifecycle bookkeeping). Idempotent; returns the count newly marked. PAID/CANCELLED
     rows are untouched, and this never changes plan/token state — defaulting is separate.
     """
+    from apps.control.audit import audited_update
+
     today = today or timezone.now().date()
-    return (
+    return audited_update(
         InstallmentPayment.objects.filter(
             plan__status=InstallmentPlanStatus.ACTIVE,
             status=InstallmentPaymentStatus.PENDING,
             due_date__lt=today,
-        ).update(status=InstallmentPaymentStatus.MISSED)
+        ),
+        note="overdue installment marked missed",
+        status=InstallmentPaymentStatus.MISSED,
     )
 
 
@@ -826,6 +830,18 @@ def default_plan(plan_id) -> dict:
                     if supply else Decimal("0")
                 )
                 inv.save(update_fields=["token_amount", "ownership_percentage", "updated_at"])
+                # A plan taken over whole: the holder's own purchase row keeps the same kept units
+                # (the plan's own row above is its bookkeeping; the takeover row is what they hold).
+                from apps.investments.services import plan_holding
+
+                holding = plan_holding(plan)
+                if holding is not None and holding.pk != inv.pk and holding.assumed_plan_id == plan.pk:
+                    holding.token_amount = kept
+                    holding.ownership_percentage = inv.ownership_percentage
+                    holding.save(update_fields=["token_amount", "ownership_percentage", "updated_at"])
+                    from .split import _refresh_certificate
+
+                    _refresh_certificate(holding)
 
         # Void the remaining schedule (every non-paid row → cancelled).
         plan.payments.exclude(status=InstallmentPaymentStatus.PAID).update(

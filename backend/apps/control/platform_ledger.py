@@ -50,7 +50,26 @@ def _property_by_slug(slug):
     if not slug:
         return None
     Property = apps.get_model("properties", "Property")
-    return Property.objects.filter(slug=slug).only("id", "is_test", "country").first()
+    return Property.objects.filter(slug=slug).only("id", "is_test", "country", "legal_entity").first()
+
+
+def _account_of(obj):
+    """The platform bank account the money went through (deposits, withdrawals, LP money), if known."""
+    try:
+        return getattr(obj, "platform_account", None)
+    except Exception:  # noqa: BLE001 — a dangling FK reads as unknown
+        return None
+
+
+def entity_for(prop, acct) -> str:
+    """D4 — which legal entity an entry belongs to: the property's own entity (SPV) when it has
+    one, else the entity holding the platform bank account the money went through, else the
+    platform's operating entity (settings.CONTROL_PLATFORM_ENTITY; blank until it is set)."""
+    from django.conf import settings
+
+    return ((getattr(prop, "legal_entity", "") if prop is not None else "")
+            or (acct.legal_entity if acct is not None else "")
+            or getattr(settings, "CONTROL_PLATFORM_ENTITY", "") or "")
 
 
 def _sync(obj, wanted: list[dict]):
@@ -58,6 +77,7 @@ def _sync(obj, wanted: list[dict]):
     from .refs import ref
 
     st, sid = _label(obj), str(obj.pk)
+    acct = _account_of(obj)
     keep = set()
     for w in wanted:
         amount = Decimal(w["amount"]).quantize(Decimal("0.01"))
@@ -72,7 +92,8 @@ def _sync(obj, wanted: list[dict]):
             amount_original=w.get("amount_original"), fx_rate=w.get("fx_rate"),
             fx_date=w.get("fx_date"), occurred_at=w["at"], party=party,
             property=prop, source_ref=ref(obj)[:40], memo=(w.get("memo") or "")[:255],
-            country=(getattr(prop, "country", "") or "")[:80] if prop else "",
+            legal_entity=entity_for(prop, acct)[:160],
+            country=((getattr(prop, "country", "") if prop else "") or (acct.country if acct else "") or "")[:80],
             is_test=_is_test(party, prop),
         )
         try:
@@ -182,6 +203,32 @@ def _deposit(dep):
     return out
 
 
+def _fee_in_payment(pay) -> Decimal:
+    """The platform fee carried inside a gateway charge (what revenue books for the same money).
+
+    * purchase / down payment — the investment's fee less the Pronova discount (settlement_amount);
+    * one installment          — that row's installment fee;
+    * early payoff             — the fees of every row it settled (the anchor row and all after it;
+                                 rows are paid in sequence, so those were exactly the unpaid ones).
+    """
+    ip = getattr(pay, "installment_payment", None)
+    if ip is not None:
+        if pay.is_installment_payoff:
+            from django.db.models import Sum
+
+            return ip.plan.payments.filter(sequence__gte=ip.sequence).aggregate(
+                s=Sum("fee_amount"))["s"] or ZERO
+        return ip.fee_amount or ZERO
+    inv = pay.investment
+    if inv is None:
+        return ZERO
+    from apps.investments.models import RESALE_PAYMENT_METHODS
+
+    if inv.payment_method in RESALE_PAYMENT_METHODS:
+        return ZERO
+    return (inv.fee_amount or ZERO) - (inv.discount_amount or ZERO)
+
+
 def _payment(pay):
     from .fx import coin_amount_paid
 
@@ -189,14 +236,23 @@ def _payment(pay):
     booked from their Deposit, so they are not counted twice)."""
     out = []
     if pay.status == "succeeded" and not pay.deposit_id:
-        amount = pay.amount_usd or pay.received_amount or pay.amount
+        gross = pay.amount_usd or pay.received_amount or pay.amount
         inv = pay.investment
+        # The charge includes the platform's fee, which is booked as REVENUE by `_investment` /
+        # `_installment_payment`. Client money is the rest — otherwise the fee would sit in both books.
+        amount = gross - _fee_in_payment(pay)
         crypto = bool(pay.pay_currency) and pay.pay_amount
+        if crypto:
+            # keep the coin amount in step with the USD figure (same share of what was paid)
+            coin = coin_amount_paid(pay) or pay.pay_amount
+            original = (Decimal(coin) * amount / gross).quantize(Decimal("0.00000001")) if gross else coin
+        else:
+            original = amount
         out.append(dict(book=Book.CLIENT_MONEY, category=Cat.PURCHASE, amount=amount,
                         at=pay.succeeded_at or pay.created_at, party=inv.user if inv else None,
                         property=inv.property if inv else None,
                         currency=(pay.pay_currency.upper() if crypto else (pay.currency or "usd").upper()),
-                        amount_original=(coin_amount_paid(pay) or pay.pay_amount) if crypto else amount,
+                        amount_original=original,
                         fx_rate=pay.fx_rate, fx_date=pay.fx_date,
                         memo=f"{pay.provider} payment"))
     return out

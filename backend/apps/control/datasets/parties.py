@@ -1,7 +1,7 @@
 """Parties: investors, developers, owners, brokers, liquidity providers, partners (M02, M05, M06, M08)."""
 from __future__ import annotations
 
-from django.db.models import Exists, F, OuterRef, Q, Value
+from django.db.models import CharField, DecimalField, Exists, F, IntegerField, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce, NullIf
 
 from apps.broker.models import BrokerCommission, BrokerProfile
@@ -14,12 +14,196 @@ from apps.kyc.models import UserKYC
 from apps.lp.models import LiquidityProvider
 from apps.owner.models import OwnerProfile
 from apps.partners.models import PartnerProfile
+from apps.distributions.models import DistributionPayout
 from apps.wallets.models import OwnershipToken
 
 from .base import Col, Dataset, Filter, register
-from .helpers import choices_of, ref_col, sub_count, sub_sum
+from .helpers import choices_of, lp_name, property_names, ref_col, sub_count, sub_sum
 
 PRIMARY = Q(payment_status="completed") & ~Q(payment_method__in=list(RESALE_PAYMENT_METHODS) + [PLAN_SPLIT_METHOD])
+# Units SOLD FROM THE OFFERING (C5) — the platform's own rule (investments.services.sold_tokens):
+# every completed purchase except resales. A partial plan sale (plan_split) carries its share of
+# the original primary purchase (the original is reduced by the same), so it stays in.
+SOLD = Q(payment_status="completed") & ~Q(payment_method__in=list(RESALE_PAYMENT_METHODS))
+# What a purchase stood at for its buyer: frozen when they handed the whole plan over (a later holder
+# selling part of it reduces the plan's own row, which is bookkeeping, not what the first buyer put in).
+_HELD_VALUE = Coalesce(F("closed_value"), F("amount_invested"))
+
+
+def sold_at_expr():
+    """When a purchase's units were SOLD from the offering: its own date, or — for a partial plan
+    sale — the date of the original primary purchase it was carved from (a split of a split is
+    followed back up to four levels), so a period's units sold never move to a later month."""
+    from django.db.models import Case, DateTimeField, F, OuterRef as _OR, Subquery, When
+    from django.db.models.functions import Coalesce
+
+    root = Coalesce(*[_OR(f"installment_plan{'__split_from' * n}_id") for n in (4, 3, 2, 1)])
+    original = (Investment.objects.filter(installment_plan_id=root)
+                .exclude(payment_method=PLAN_SPLIT_METHOD).order_by("created_at").values("created_at")[:1])
+    return Case(When(payment_method=PLAN_SPLIT_METHOD,
+                     then=Coalesce(Subquery(original), F("created_at"))),
+                default=F("created_at"), output_field=DateTimeField())
+
+
+# --------------------------------------------------------------------------- #
+# What counts as "a purchase" by an investor (K-03, K-05, K-06, funnel, 360):
+#   * a completed PRIMARY purchase (its Investment row; dated created_at), and
+#   * a completed SECONDARY-market deal where they are the buyer (each executed deal row, incl.
+#     the part of an installment plan; dated completed_at).
+# Units received as a gift / family transfer / estate are NOT purchases, and the cost-basis rows a
+# market purchase may also leave in Investment are not counted again (the deal is the purchase).
+# --------------------------------------------------------------------------- #
+def _parse_upto(v):
+    """Filter value → (yes, cutoff): True / "true" / "1" = yes with no cutoff; {"to": date} = yes,
+    counting only purchases up to the end of that day (a past period's position)."""
+    if isinstance(v, dict):
+        from .base import _parse_dt
+
+        return True, _parse_dt(v.get("to"), end=True)
+    return v in (True, "true", "1"), None
+
+
+def _primary_purchases(upto=None, start=None):
+    qs = Investment.objects.filter(PRIMARY, user=OuterRef("pk"))
+    if upto is not None:
+        qs = qs.filter(created_at__lte=upto)
+    if start is not None:
+        qs = qs.filter(created_at__gte=start)
+    return qs
+
+
+def _market_purchases(upto=None, start=None, role="buyer"):
+    from apps.secondary_market.models import SecondaryMarketListing
+
+    qs = SecondaryMarketListing.objects.filter(status="completed", **{role: OuterRef("pk")})
+    if upto is not None:
+        qs = qs.filter(completed_at__lte=upto)
+    if start is not None:
+        qs = qs.filter(completed_at__gte=start)
+    return qs
+
+
+def _buyer(qs, v):
+    yes, upto = _parse_upto(v)
+    qs = qs.annotate(_b_primary=Exists(_primary_purchases(upto)), _b_market=Exists(_market_purchases(upto)))
+    cond = Q(_b_primary=True) | Q(_b_market=True)
+    return qs.filter(cond) if yes else qs.exclude(cond)
+
+
+def _purchase_count(upto=None):
+    from apps.secondary_market.models import SecondaryMarketListing
+
+    extra = {"created_at__lte": upto} if upto is not None else {}
+    extra_m = {"completed_at__lte": upto} if upto is not None else {}
+    return (sub_count(Investment, "user", q=PRIMARY, **extra)
+            + sub_count(SecondaryMarketListing, "buyer", status="completed", **extra_m))
+
+
+def _market_bought():
+    from django.db.models import ExpressionWrapper
+
+    from apps.secondary_market.models import SecondaryMarketListing
+
+    value = ExpressionWrapper(F("token_amount") * F("unit_price"), output_field=DecimalField(max_digits=20, decimal_places=2))
+    return sub_sum(SecondaryMarketListing, "buyer", value, status="completed")
+
+
+def _first(model, user_field, date_field, **flt):
+    from django.db.models import DateTimeField, Min, Subquery
+
+    sq = (model.objects.filter(**{user_field: OuterRef("pk")}, **flt).order_by()
+          .values(user_field).annotate(_m=Min(date_field)).values("_m"))
+    return Subquery(sq, output_field=DateTimeField())
+
+
+def _first_deposit():
+    from apps.wallets.models import Deposit
+
+    return Coalesce(_first(Deposit, "user", "credited_at", credited=True), _first(Deposit, "user", "created_at", credited=True))
+
+
+def _first_purchase():
+    """E12: the investor's first completed purchase — from an offering or on the secondary market."""
+    from django.db.models.functions import Least
+
+    from apps.secondary_market.models import SecondaryMarketListing
+
+    from django.db.models import DateTimeField, Min, Subquery
+
+    primary = Subquery(Investment.objects.filter(PRIMARY, user=OuterRef("pk")).order_by()
+                       .values("user").annotate(_m=Min("created_at")).values("_m"), output_field=DateTimeField())
+    market = _first(SecondaryMarketListing, "buyer", "completed_at", status="completed")
+    return Least(primary, market)   # PostgreSQL LEAST skips NULLs
+
+
+STAGES = {"registered": ("Registered", "مسجّل"), "verified": ("Verified", "متحقق منه"),
+          "funded": ("Funded", "موّل حسابه"), "bought": ("Bought", "اشترى")}
+
+
+def _stage():
+    """E12: how far the investor has gone — registered → verified → funded → bought (the furthest step)."""
+    from django.db.models import Case, CharField, When
+
+    from apps.secondary_market.models import SecondaryMarketListing
+    from apps.wallets.models import Deposit
+
+    bought = (Exists(Investment.objects.filter(PRIMARY, user=OuterRef("pk")))
+              | Exists(SecondaryMarketListing.objects.filter(buyer=OuterRef("pk"), status="completed")))
+    funded = Exists(Deposit.objects.filter(user=OuterRef("pk"), credited=True))
+    return Case(When(bought, then=Value("bought")), When(funded, then=Value("funded")),
+                When(kyc__status="approved", then=Value("verified")),
+                default=Value("registered"), output_field=CharField())
+
+
+def _repeat(qs, v):
+    yes, upto = _parse_upto(v)
+    qs = qs.annotate(_n_purchases=_purchase_count(upto))
+    return qs.filter(_n_purchases__gte=2) if yes else qs.filter(_n_purchases__lt=2)
+
+
+def _active(qs, v):
+    """§06 approved definition — an active investor in a period: a verified investor holding at
+    least one unit at the end of the period, OR anyone who bought or sold during it."""
+    from apps.lp.models import LPMarketListing
+
+    from .base import _parse_dt
+
+    v = v if isinstance(v, dict) else {}
+    start, end = _parse_dt(v.get("from")), _parse_dt(v.get("to"), end=True)
+    traded = (Q(_a_primary=True) | Q(_a_bought=True) | Q(_a_sold=True) | Q(_a_lp_sold=True))
+    lp_sold = LPMarketListing.objects.filter(status="completed", seller=OuterRef("pk"))
+    if start is not None:
+        lp_sold = lp_sold.filter(completed_at__gte=start)
+    if end is not None:
+        lp_sold = lp_sold.filter(completed_at__lte=end)
+    qs = qs.annotate(_a_primary=Exists(_primary_purchases(end, start)),
+                     _a_bought=Exists(_market_purchases(end, start, "buyer")),
+                     _a_sold=Exists(_market_purchases(end, start, "seller")),
+                     _a_lp_sold=Exists(lp_sold))
+    holders = _holders_at(end)
+    verified = Q(kyc__status="approved") & (Q(kyc__approved_at__lte=end) if end is not None else Q())
+    return qs.filter(traded | (verified & Q(pk__in=holders)))
+
+
+def _holders_at(end):
+    """Users holding ≥1 unit at `end`: today's holdings for a period running to now, else the
+    holdings in the closing snapshot of that day (P-04). With no snapshot for a past date the
+    holders part is empty — the KPI then counts traders only and says so in its definition."""
+    import datetime as _dt
+
+    from django.utils import timezone as _tz
+
+    if end is None or _tz.localtime(end).date() >= _tz.localdate():
+        return (OwnershipToken.objects.filter(status="active", token_amount__gt=0)
+                .values("wallet__user_id"))
+    from apps.control.history import closing_snapshot
+    from apps.control.models import SnapshotRow
+
+    snap = closing_snapshot(_tz.localtime(end).date())
+    if snap is None:
+        return User.objects.none().values("pk")
+    return (SnapshotRow.objects.filter(snapshot=snap, subject="holding", user__isnull=False, quantity__gt=0)
+            .values("user_id"))
 
 
 def investor_queryset():
@@ -27,8 +211,8 @@ def investor_queryset():
     that has bought units — so every buyer is counted once (P-03)."""
     bought = Investment.objects.filter(user=OuterRef("pk"), payment_status="completed")
     return (User.objects.filter(is_staff=False, is_superuser=False)
-            .annotate(_bought=Exists(bought))
-            .filter(Q(profile__role="investor") | Q(_bought=True))
+            .annotate(_bought=Exists(bought), _bought_market=Exists(_market_purchases()))
+            .filter(Q(profile__role="investor") | Q(_bought=True) | Q(_bought_market=True))
             .select_related("profile", "kyc", "balance", "profile__referred_by_broker"))
 
 
@@ -67,16 +251,65 @@ def _country():
     return Coalesce(NullIf(F("kyc__country"), Value("")), NullIf(F("profile__country"), Value("")), Value(""))
 
 
+def _bought_property(qs, property_id):
+    """The investors a property's "unique buyers" counts: a completed primary purchase of it."""
+    return qs.filter(Exists(Investment.objects.filter(PRIMARY, user=OuterRef("pk"), property_id=property_id)))
+
+
+
+def _invested_names():
+    from django.contrib.postgres.aggregates import StringAgg
+
+    return Subquery(Investment.objects.filter(user=OuterRef("pk"), payment_status="completed").order_by()
+                    .values("user").annotate(_n=StringAgg("property__name", delimiter=" · ", distinct=True,
+                                                          ordering="property__name")).values("_n")[:1],
+                    output_field=CharField())
+
+
+def _names_ar(text, lang):
+    """The property names in Arabic for an Arabic reader (each name as the property has it)."""
+    if lang != "ar" or not text:
+        return text
+    names = dict(Property.objects.filter(name__in=text.split(" · ")).values_list("name", "name_ar"))
+    return " · ".join(names.get(n) or n for n in text.split(" · "))
+
+
+def _no_documents_filter(user_path, party_type):
+    """C13: the party has no document KEPT at Capimax as this kind of party — a copy that failed, one
+    only at Sumsub, or the same person's documents as another party type (an investor's KYC for a
+    developer) do not count."""
+    def apply(qs, v):
+        has = Exists(ArchivedDocument.objects.filter(party_user=OuterRef(user_path), party_type=party_type,
+                                                     archive_status=ArchivedDocument.ArchiveStatus.ARCHIVED))
+        return qs.annotate(_has_doc=has).filter(_has_doc=not (v in (True, "true", "1")))
+    return apply
+
+
+KYC_CHOICES = {**choices_of(UserKYC, "status"), "not_started": ("Not started", "لم يبدأ")}
+
+
+def _kyc_filter(qs, v):
+    """Verification status; "not started" = no verification record at all."""
+    vals = [str(x) for x in (v if isinstance(v, (list, tuple)) else [v])]
+    q = Q(kyc__status__in=[x for x in vals if x != "not_started"])
+    if "not_started" in vals:
+        q |= Q(kyc__isnull=True) | Q(kyc__status="")
+    return qs.filter(q)
+
+
 @register
 class Investors(Dataset):
     key, en, ar, module, entity = "investors", "Investors", "المستثمرون", "M02", "investor"
+    pin_hooks = {"bought_property_id": _bought_property}
+    pin_labels = {"bought_property_id": ("Bought units in", "اشتروا وحدات في", lambda v: property_names(pk=v))}
     description_en = "Every investor account: identity, verification, activity and balances."
     description_ar = "كل حسابات المستثمرين: الهوية والتحقق والنشاط والأرصدة."
     date_field = "date_joined"
     party_field = "pk"
     test_field = "is_test"
     default_sort = "-date_joined"
-    search_fields = ("email", "profile__full_name", "kyc__first_name", "kyc__last_name", "profile__phone")
+    search_fields = ("email", "profile__full_name", "kyc__first_name", "kyc__last_name", "profile__phone",
+                     "wallet__wallet_address")
     columns = [
         ref_col("investor"),
         Col("name", "Name", "الاسم", field="profile__full_name", category="personal", link=("investor", "pk")),
@@ -89,25 +322,65 @@ class Investors(Dataset):
             choices=choices_of(Profile, "role"), default=False),
         Col("account_status", "Account status", "حالة الحساب", type="status", field="is_active",
             default=False),
-        Col("kyc", "Verification", "التحقق", type="status", field="kyc__status", choices=choices_of(UserKYC, "status")),
+        Col("kyc", "Verification", "التحقق", type="status", choices=KYC_CHOICES,
+            annot=Coalesce(NullIf(F("kyc__status"), Value("")), Value("not_started"), output_field=CharField())),
         Col("kyc_approved", "Verified on", "تاريخ التحقق", type="datetime", field="kyc__approved_at", default=False),
+        Col("first_deposit", "First deposit", "أول إيداع", type="datetime", default=False, annot=_first_deposit(),
+            description_en="When the first wallet deposit was credited.", description_ar="تاريخ إضافة أول إيداع للمحفظة."),
+        Col("first_purchase", "First purchase", "أول شراء", type="datetime", default=False, annot=_first_purchase(),
+            description_en="The first completed purchase, from an offering or on the secondary market.",
+            description_ar="أول عملية شراء مكتملة، من طرح أو من السوق الثانوي."),
+        Col("stage", "Stage reached", "المرحلة التي بلغها", type="status", default=False, annot=_stage(), choices=STAGES,
+            description_en="The furthest step: registered → verified → funded (a deposit) → bought.",
+            description_ar="أبعد خطوة: مسجّل ← متحقق منه ← موّل حسابه (إيداع) ← اشترى."),
         Col("broker", "Referring broker", "الوسيط المحيل", field="profile__referred_by_broker__contact_name",
-            link=("broker", "profile__referred_by_broker_id")),
+            category="personal", link=("broker", "profile__referred_by_broker_id")),
         Col("source", "Registration source", "مصدر التسجيل", annot=Coalesce(
             NullIf(F("profile__referred_by_broker__referral_code"), Value("")), Value("direct")), default=False,
             choices={"direct": ("Direct (no referral)", "مباشر (بدون إحالة)")}),
-        Col("properties", "Properties", "العقارات", type="int",
-            annot=sub_count(Investment, "user", "property", payment_status="completed"),
-            description_en="Distinct properties bought (primary or market).",
-            description_ar="عدد العقارات المختلفة المشتراة (أولي أو من السوق)."),
+        Col("properties", "Properties held", "العقارات المملوكة", type="int",
+            annot=sub_count(OwnershipToken, "wallet__user", "property_id", status="active", token_amount__gt=0),
+            description_en="Distinct properties the investor holds units in now, however acquired "
+                           "(primary, secondary market, liquidity market, plan sale, gift, inheritance).",
+            description_ar="عدد العقارات المختلفة التي يملك المستثمر وحدات فيها الآن، أياً كانت طريقة "
+                           "الحصول عليها (طرح أولي، سوق ثانوي، سوق السيولة، بيع خطة، هدية، ميراث)."),
         Col("purchases", "Primary purchases", "عمليات الشراء الأولية", type="int",
             annot=sub_count(Investment, "user", q=PRIMARY)),
-        Col("invested", "Total invested (USD)", "إجمالي الاستثمار (دولار)", type="money", agg="sum",
-            annot=sub_sum(Investment, "user", "amount_invested", q=PRIMARY),
+        # M02-C3: every property they put money into (any channel), whether or not they still hold it
+        Col("invested_properties", "Properties invested in", "العقارات المستثمر فيها", type="int", default=False,
+            annot=sub_count(Investment, "user", "property", payment_status="completed"),
+            description_en="Distinct properties with a completed purchase of theirs (any channel), held now or not.",
+            description_ar="العقارات المختلفة التي لهم فيها عملية شراء مكتملة (بأي طريقة)، سواء ما زالوا يملكون فيها أم لا."),
+        Col("invested_property_names", "Property names", "أسماء العقارات", default=False, annot=_invested_names(),
+            localize=_names_ar),
+        Col("invested", "Invested in offerings (USD)", "المستثمر في الطروحات (دولار)", type="money", agg="sum",
+            annot=sub_sum(Investment, "user", _HELD_VALUE, q=PRIMARY),
             description_en="Unit value of completed primary purchases (fees excluded).",
             description_ar="قيمة الوحدات في عمليات الشراء الأولية المكتملة (بدون الرسوم)."),
+        # A15: what the investor paid for units bought from other investors, and the two together.
+        Col("market_invested", "Bought on the market (USD)", "المشترى من السوق (دولار)", type="money", agg="sum",
+            default=False, annot=_market_bought(),
+            description_en="Full value of the units bought on the secondary market (units × price; for an "
+                           "installment position this includes the installments taken over). Fees excluded.",
+            description_ar="القيمة الكاملة للوحدات المشتراة من السوق الثانوي (الوحدات × السعر؛ ولمركز التقسيط تشمل "
+                           "الأقساط المنتقلة للمشتري). بدون الرسوم."),
+        Col("total_invested", "Total invested (USD)", "إجمالي الاستثمار (دولار)", type="money", agg="sum",
+            default=False, annot=sub_sum(Investment, "user", _HELD_VALUE, q=PRIMARY) + _market_bought(),
+            description_en="Invested in offerings + bought on the market. Per investor only: summed over "
+                           "investors a resold unit counts for both its seller and its buyer.",
+            description_ar="المستثمر في الطروحات + المشترى من السوق. للمستثمر الواحد فقط: عند الجمع على كل "
+                           "المستثمرين تُحسب الوحدة المعاد بيعها للبائع والمشتري معاً."),
         Col("units", "Units held", "الوحدات المملوكة", type="int", agg="sum",
             annot=sub_sum(OwnershipToken, "wallet__user", "token_amount", status="active")),
+        # M02-C6: returns already in the investor's wallet vs declared and not yet credited.
+        Col("returns_paid", "Returns distributed (USD)", "العوائد الموزعة (دولار)", type="money", agg="sum",
+            default=False, annot=sub_sum(DistributionPayout, "user", "share_amount_usd", credited=True),
+            description_en="Rental returns credited to the investor's wallet.",
+            description_ar="عوائد الإيجار التي أضيفت إلى محفظة المستثمر."),
+        Col("returns_due", "Returns due (USD)", "العوائد المستحقة (دولار)", type="money", agg="sum",
+            default=False, annot=sub_sum(DistributionPayout, "user", "share_amount_usd", credited=False),
+            description_en="The investor's share of returns already declared but not yet credited to the wallet.",
+            description_ar="حصة المستثمر من عوائد أُعلنت ولم تُضف إلى المحفظة بعد."),
         Col("balance", "Wallet available (USD)", "المتاح في المحفظة (دولار)", type="money", agg="sum",
             field="balance__current_balance"),
         Col("reserved", "Reserved for withdrawals (USD)", "محجوز لطلبات السحب (دولار)", type="money",
@@ -116,7 +389,7 @@ class Investors(Dataset):
         Col("is_test", "Test account", "حساب تجريبي", type="bool", field="is_test", default=False),
     ]
     filters = [
-        Filter("kyc", "Verification", "التحقق", "multi", field="kyc__status", choices=choices_of(UserKYC, "status")),
+        Filter("kyc", "Verification", "التحقق", "multi", field="kyc__status", choices=KYC_CHOICES, apply=_kyc_filter),
         Filter("residence", "Residence country", "دولة الإقامة", "text", apply=lambda qs, v: qs.filter(
             Q(kyc__country__iexact=v) | Q(profile__country__iexact=v))),
         Filter("nationality", "Nationality", "الجنسية", "text", field="kyc__nationality"),
@@ -128,15 +401,12 @@ class Investors(Dataset):
         Filter("inactive", "Inactive for 90 days", "غير نشط منذ 90 يوماً", "bool",
                apply=lambda qs, v: _inactive(qs, v in (True, "true", "1"))),
         Filter("no_documents", "No document archived", "لا توجد مستندات مؤرشفة", "bool",
-               apply=lambda qs, v: qs.annotate(_has_doc=Exists(ArchivedDocument.objects.filter(party_user=OuterRef("pk"))))
-               .filter(_has_doc=not (v in (True, "true", "1")))),
+               apply=_no_documents_filter("pk", "investor")),
         Filter("funded", "Funded (deposit or paid purchase)", "موّل حسابه (إيداع أو شراء مدفوع)", "bool",
                apply=lambda qs, v: _funded(qs, v in (True, "true", "1"))),
-        Filter("buyer", "Completed a purchase", "أتم عملية شراء", "bool",
-               apply=lambda qs, v: qs.filter(_bought=v in (True, "true", "1"))),
-        Filter("repeat", "Bought more than once", "اشترى أكثر من مرة", "bool",
-               apply=lambda qs, v: qs.annotate(_n_done=sub_count(Investment, "user", payment_status="completed"))
-               .filter(**({"_n_done__gte": 2} if v in (True, "true", "1") else {"_n_done__lt": 2}))),
+        Filter("buyer", "Completed a purchase", "أتم عملية شراء", "bool", apply=_buyer),
+        Filter("repeat", "Bought more than once", "اشترى أكثر من مرة", "bool", apply=_repeat),
+        Filter("active", "Active in the period", "نشط في الفترة", "daterange", apply=_active),
         Filter("holder", "Currently holds units", "يملك وحدات حالياً", "bool",
                apply=lambda qs, v: qs.filter(**{"wallet__ownership_tokens__status": "active",
                                                 "wallet__ownership_tokens__token_amount__gt": 0}).distinct()
@@ -152,7 +422,8 @@ class Investors(Dataset):
         return User.objects.select_related("profile", "kyc", "balance", "profile__referred_by_broker")
 
 
-def _kyb_party(model, key, en, ar, module, entity, extra_cols=(), date="applied_at"):
+
+def _kyb_party(model, key, en, ar, module, entity, extra_cols=(), date="applied_at", extra_filters=(), related=()):
     class _DS(Dataset):
         pass
     _DS.key, _DS.en, _DS.ar, _DS.module, _DS.entity = key, en, ar, module, entity
@@ -165,6 +436,10 @@ def _kyb_party(model, key, en, ar, module, entity, extra_cols=(), date="applied_
     cols = [ref_col(entity)]
     if "company_name" in names:
         cols.append(Col("company", "Company", "الشركة", field="company_name", link=(entity, "pk")))
+    if model.__name__ == "LiquidityProvider":
+        # the provider as named everywhere (company, or its LPR-… reference when it has no company)
+        cols.append(Col("provider", "Provider", "المزود", annot=lp_name(), link=(entity, "pk"), default=False,
+                        category="personal"))
     cols += [
         Col("contact", "Contact", "جهة الاتصال", field="contact_name", category="personal",
             link=(entity, "pk") if "company_name" not in names else None),
@@ -189,9 +464,50 @@ def _kyb_party(model, key, en, ar, module, entity, extra_cols=(), date="applied_
                                   choices=choices_of(model, "kyb_status")))
     if "country" in names:
         _DS.filters.append(Filter("country", "Country", "الدولة", "text", field="country"))
-    _DS.base_queryset = lambda self: model.objects.select_related("user")
+    # C13: approved parties of every type with no document kept at Capimax.
+    _DS.filters.append(Filter("no_documents", "No document archived", "لا توجد مستندات مؤرشفة", "bool",
+                              apply=_no_documents_filter("user", entity)))
+    _DS.filters += list(extra_filters)
+    _DS.base_queryset = lambda self: model.objects.select_related("user", *related)
     _DS.__name__ = f"DS_{key}"
     return register(_DS)
+
+
+def _money_cols(prop_path):
+    """C9 — a developer's / owner's money picture: what was sold of their properties and collected
+    from investors, what the platform credited to them (owner payable), what they withdrew and the
+    balance they hold now. `prop_path` = the path from a property to this party."""
+    from django.db.models import Case, When
+
+    from apps.control.models import PlatformLedgerEntry
+    from apps.installments.models import InstallmentPayment
+    from apps.wallets.models import Withdrawal
+
+    money = DecimalField(max_digits=20, decimal_places=2)
+    upfront = Case(When(is_installment=True, then=Coalesce(F("down_payment_amount"), Value(0, output_field=money))),
+                   default=F("amount_invested"), output_field=money)
+    on_prop = f"property__{prop_path}"
+    return [
+        Col("sales", "Sales of its properties (USD)", "مبيعات عقاراته (دولار)", type="money", agg="sum",
+            annot=sub_sum(Investment, on_prop, "amount_invested", q=SOLD),
+            description_en="Units sold from the offering of its properties (resales left out), at their price.",
+            description_ar="الوحدات المباعة من طرح عقاراته (دون إعادة البيع) بسعرها."),
+        Col("units_sold", "Units sold", "الوحدات المباعة", type="int", agg="sum",
+            annot=sub_sum(Investment, on_prop, "token_amount", out=IntegerField(), q=SOLD)),
+        Col("collected_upfront", "Collected at purchase (USD)", "المحصل عند الشراء (دولار)", type="money", agg="sum",
+            annot=sub_sum(Investment, on_prop, upfront, q=SOLD), default=False),   # a split part keeps its share
+        Col("collected_installments", "Installments collected (USD)", "الأقساط المحصلة (دولار)", type="money",
+            agg="sum", annot=sub_sum(InstallmentPayment, f"plan__{on_prop}", "amount", status="paid"), default=False),
+        Col("credited", "Credited to it (USD)", "المضاف لحسابه (دولار)", type="money", agg="sum",
+            annot=sub_sum(PlatformLedgerEntry, "party", "amount_usd", on="user_id", book="payable",
+                          category="owner_payable"),
+            description_en="Sale proceeds the platform credited to its wallet (owner / developer payable).",
+            description_ar="حصيلة البيع التي أضافتها المنصة إلى محفظته (مستحقات المالك / المطور)."),
+        Col("paid_out", "Withdrawn (USD)", "المسحوب (دولار)", type="money", agg="sum",
+            annot=sub_sum(Withdrawal, "user", "amount", on="user_id", status="completed")),
+        Col("wallet_balance", "Wallet balance now (USD)", "رصيد المحفظة الآن (دولار)", type="money", agg="sum",
+            field="user__balance__current_balance"),
+    ]
 
 
 _kyb_party(DeveloperProfile, "developers", "Developers", "المطورون", "M05", "developer", extra_cols=[
@@ -199,18 +515,91 @@ _kyb_party(DeveloperProfile, "developers", "Developers", "المطورون", "M0
         Project, "developer")),
     Col("properties", "Properties", "العقارات", type="int", annot=sub_count(
         Property, "developer_account")),
+    *_money_cols("developer_account"),
 ])
 _kyb_party(OwnerProfile, "owners", "Owners", "الملاك", "M05", "owner", extra_cols=[
     Col("properties", "Properties", "العقارات", type="int", annot=sub_count(
         PropertyOwnerLink, "owner")),
+    *_money_cols("owner_links__owner"),
 ])
-_kyb_party(LiquidityProvider, "lps", "Liquidity providers", "مزودو السيولة", "M08", "lp", extra_cols=[
-    Col("committed", "Registered liquidity (USD)", "السيولة المسجلة (دولار)", type="money", field="investment_amount", agg="sum"),
-    Col("balance", "Available balance (USD)", "الرصيد المتاح (دولار)", type="money", field="current_balance", agg="sum"),
-    Col("deposited", "Total deposited (USD)", "إجمالي الإيداعات (دولار)", type="money", field="total_deposited", default=False),
-    Col("withdrawn", "Total withdrawn (USD)", "إجمالي السحوبات (دولار)", type="money", field="total_withdrawn", default=False),
-    Col("earnings", "Earnings (USD)", "الأرباح (دولار)", type="money", field="total_earnings", default=False),
-])
+# D16 — liquidity providers: what they registered vs the money they really hold and used, the
+# units they hold, the fee share they earned, and where their money goes (bank masked, wallets).
+LP_HOLDING_OPEN = ("held", "listed_lp", "listed_secondary")
+
+
+def _lp_holds():
+    from apps.lp.models import LPHolding
+    return Exists(LPHolding.objects.filter(lp=OuterRef("pk"), status__in=LP_HOLDING_OPEN, token_amount__gt=0))
+
+
+def _lp_active():
+    """Active = approved and holding money or units now."""
+    from django.db.models import BooleanField, Case, When
+    return Case(When(Q(status="approved") & (Q(current_balance__gt=0) | _lp_holds()), then=Value(True)),
+                default=Value(False), output_field=BooleanField())
+
+
+def _lp_active_filter(qs, v):
+    on = v in (True, "true", "1")
+    qs = qs.annotate(_lp_open=_lp_holds())
+    cond = Q(status="approved") & (Q(current_balance__gt=0) | Q(_lp_open=True))
+    return qs.filter(cond) if on else qs.exclude(cond)
+
+
+def _masked_bank(field):
+    from apps.control.permissions import mask_value
+    return lambda o: mask_value(getattr(o, field), "bank") if getattr(o, field, None) else ""
+
+
+def _lp_cols():
+    from apps.lp.models import LPHolding, LPMarketListing
+    bought = {"status": "completed"}
+    return [
+        Col("committed", "Registered liquidity (USD)", "السيولة المسجلة (دولار)", type="money", field="investment_amount",
+            agg="sum", description_en="The amount the provider stated when registering — a stated intention, not money "
+            "received.", description_ar="المبلغ الذي ذكره المزود عند التسجيل — نية معلنة وليس أموالاً مستلمة."),
+        Col("balance", "Available balance (USD)", "الرصيد المتاح (دولار)", type="money", field="current_balance", agg="sum"),
+        Col("used", "Paid for units (USD)", "المدفوع مقابل الوحدات (دولار)", type="money", agg="sum",
+            annot=sub_sum(LPMarketListing, "lp", "total_value", **bought)),
+        Col("deals", "Units bought (deals)", "صفقات الشراء", type="int", agg="sum",
+            annot=sub_count(LPMarketListing, "lp", **bought)),
+        Col("units", "Units held now", "الوحدات المملوكة الآن", type="int", agg="sum",
+            annot=sub_sum(LPHolding, "lp", "token_amount", out=IntegerField(),
+                          status__in=LP_HOLDING_OPEN)),
+        Col("positions_value", "Positions value (USD)", "قيمة المراكز (دولار)", type="money", agg="sum",
+            annot=sub_sum(LPHolding, "lp", "current_value", status__in=LP_HOLDING_OPEN)),
+        Col("fee_share", "Fee share earned (USD)", "حصة الرسوم المكتسبة (دولار)", type="money", agg="sum",
+            annot=sub_sum(LPMarketListing, "lp", "lp_fee_share_amount", **bought)),
+        Col("active", "Active", "نشط", type="bool", annot=_lp_active(),
+            description_en="Approved and holding money or units now.",
+            description_ar="معتمد ولديه رصيد أو وحدات الآن."),
+        Col("deposited", "Total deposited (USD)", "إجمالي الإيداعات (دولار)", type="money", field="total_deposited",
+            agg="sum", default=False),
+        Col("withdrawn", "Total withdrawn (USD)", "إجمالي السحوبات (دولار)", type="money", field="total_withdrawn",
+            agg="sum", default=False),
+        Col("earnings", "Earnings (USD)", "الأرباح (دولار)", type="money", field="total_earnings", agg="sum",
+            default=False),
+        Col("bank", "Bank", "البنك", field="bank_name", category="bank", default=False),
+        Col("bank_holder", "Account holder", "صاحب الحساب", field="bank_account_holder", category="bank", default=False),
+        Col("bank_iban", "IBAN", "IBAN", value=_masked_bank("bank_iban"), category="bank", default=False),
+        Col("bank_number", "Account no.", "رقم الحساب", value=_masked_bank("bank_account_number"), category="bank",
+            default=False),
+        Col("bank_swift", "SWIFT", "SWIFT", field="bank_swift", category="bank", default=False),
+        Col("crypto_wallet", "Payout crypto wallet", "محفظة الكريبتو للسحب", type="hash", field="crypto_wallet_address",
+            default=False),
+        Col("crypto_network", "Crypto network", "شبكة الكريبتو", field="crypto_network", default=False),
+        Col("custody_wallet", "Platform wallet", "محفظة المنصة", type="hash", field="user__wallet__wallet_address",
+            default=False),
+    ]
+
+
+_kyb_party(LiquidityProvider, "lps", "Liquidity providers", "مزودو السيولة", "M08", "lp",
+           extra_cols=_lp_cols(), related=("user__wallet",), extra_filters=[
+               Filter("active", "Active (approved, holding money or units)", "نشط (معتمد ولديه رصيد أو وحدات)", "bool",
+                      apply=_lp_active_filter),
+               Filter("holds_units", "Holds units now", "يملك وحدات الآن", "bool",
+                      apply=lambda qs, v: qs.annotate(_lp_open=_lp_holds()).filter(_lp_open=v in (True, "true", "1"))),
+           ])
 _kyb_party(PartnerProfile, "partners", "Partners", "الشركاء", "M05", "partner")
 
 
@@ -239,7 +628,9 @@ class Brokers(Dataset):
             annot=sub_sum(BrokerCommission, "broker", "paid_amount")),
         Col("applied", "Applied", "تاريخ الطلب", type="datetime", field="applied_at"),
     ]
-    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerProfile, "status"))]
+    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerProfile, "status")),
+               Filter("no_documents", "No document archived", "لا توجد مستندات مؤرشفة", "bool",
+                      apply=_no_documents_filter("user", "broker"))]
 
     def base_queryset(self):
         return BrokerProfile.objects.select_related("user")

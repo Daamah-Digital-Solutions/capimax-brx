@@ -3,15 +3,70 @@ platform ledger, platform bank accounts & statement lines, archived documents, j
 (M09, M10, M14, M15, M16)."""
 from __future__ import annotations
 
+import re
+
 from apps.control.models import (
     ApprovalRequest, ArchivedDocument, AuditLog, BankStatementLine, ControlJob, PaymentEvent,
     PlatformBankAccount, PlatformLedgerEntry, ReconciliationRun, ReconException,
 )
 from apps.control.reconciliation import exception_text
+from apps.control.record_types import RecordTypeNames
 from apps.control.refs import ref_for
 
 from .base import Col, Dataset, Filter, register
-from .helpers import choices_of, ref_col
+from .helpers import RoleNames, choices_of, ref_col
+
+ROLE_NAMES = RoleNames()
+RECORD_TYPES = RecordTypeNames()
+_DEFAULT_STR = re.compile(r"^[A-Za-z0-9_]+ object \((.*)\)$")
+
+
+def audit_description(o) -> str:
+    """The stored description, except Django's bare "X object (pk)" placeholder (models with no
+    readable name), which becomes the record's reference — the record type column names its kind."""
+    label = o.target_label or ""
+    if _DEFAULT_STR.match(label):
+        return o.target_ref or ""
+    return label
+
+
+# Field values inside an audit diff / access detail belong to different permission categories: an
+# amount is "numbers", an IBAN or bank reference is "bank", a file or verification reference is an
+# identity document. The column itself is "personal"; each value inside is ALSO checked against its
+# own category, so a role that sees personal data but not figures or bank data never reads them here.
+_NUMBER_PARTS = {"amount", "balance", "price", "fee", "fees", "value", "units", "commission", "total", "rate",
+                 "reserved", "percentage", "percent", "quantity", "gross", "net", "discount", "principal",
+                 "cost", "supply", "sold", "proceeds", "payout", "usd"}
+_BANK_HINTS = ("iban", "swift", "bic", "routing", "account_number", "account_holder", "bank", "counterparty",
+               "payout_reference", "card_last", "wallet_address")
+_ID_HINTS = ("file", "document", "passport", "kyc", "verification_ref", "id_number", "national_id", "proof",
+             "license", "licence", "applicant")
+_BANK_TARGETS = {"control.bankstatementline", "control.platformbankaccount"}
+
+
+def field_cap(name: str, target_type: str = "") -> str | None:
+    n = (name or "").lower()
+    if target_type in _BANK_TARGETS and n in ("reference", "description", "counterparty", "label"):
+        return "bank"
+    if any(h in n for h in _BANK_HINTS):
+        return "bank"
+    if any(h in n for h in _ID_HINTS):
+        return "id_documents"
+    if set(n.split("_")) & _NUMBER_PARTS:
+        return "numbers"
+    return None
+
+
+def mask_fields(values, grant, target_type: str = ""):
+    """The dict with every value the grant may not see raw replaced by •••."""
+    if not isinstance(values, dict) or grant is None:
+        return values
+    out = {}
+    for k, v in values.items():
+        cap = field_cap(k, target_type)
+        out[k] = "•••" if cap and grant.column_mode(cap) != "raw" else v
+    return out
+
 
 
 @register
@@ -23,12 +78,13 @@ class Audit(Dataset):
     columns = [
         Col("at", "When", "التوقيت", type="datetime", field="at"),
         Col("actor", "Who", "المستخدم", field="actor_label", category="personal"),
-        Col("role", "Role", "الدور", field="actor_role"),
+        Col("role", "Role", "الدور", type="status", field="actor_role", choices=ROLE_NAMES),
         Col("action", "Action", "الإجراء", type="status", field="action", choices=choices_of(AuditLog, "action")),
-        Col("target_type", "Record type", "نوع السجل", field="target_type"),
+        Col("target_type", "Record type", "نوع السجل", field="target_type", choices=RECORD_TYPES),
         Col("target", "Record", "السجل", type="ref", field="target_ref"),
-        Col("label", "Description", "الوصف", field="target_label", category="personal"),
+        Col("label", "Description", "الوصف", field="target_label", value=audit_description, category="personal"),
         Col("changes", "Changes (before → after)", "التغييرات (قبل ← بعد)", value=lambda o: o.changes, default=False,
+            grant_value=lambda o, g: mask_fields(o.changes, g, o.target_type),
             category="personal", masker=lambda v: {k: "•••" for k in (v or {})},
             description_en="Field values may contain personal data — shown masked without full personal-data access.",
             description_ar="قد تحتوي القيم على بيانات شخصية — تظهر مقنّعة لمن لا يملك صلاحية البيانات الشخصية كاملة."),
@@ -54,6 +110,7 @@ class AccessLog(Audit):
     key, en, ar = "access_log", "Sensitive access & exports", "سجل الوصول الحساس والتصدير"
     columns = [c for c in Audit.columns if c.key != "changes"] + [
         Col("detail", "Detail", "التفاصيل", value=lambda o: o.meta, category="personal",
+            grant_value=lambda o, g: mask_fields(o.meta, g, o.target_type),
             masker=lambda v: {k: "•••" for k in (v or {})}),
     ]
 
@@ -91,6 +148,12 @@ class Approvals(Dataset):
         return ApprovalRequest.objects.select_related("maker", "checker")
 
 
+def _staff_choices():
+    from django.contrib.auth import get_user_model
+
+    return {str(u.pk): (u.email, u.email) for u in get_user_model().objects.filter(is_staff=True).order_by("email")}
+
+
 @register
 class Exceptions(Dataset):
     key, en, ar, module, entity = "exceptions", "Exceptions", "قائمة الاستثناءات", "M12", "exception"
@@ -103,27 +166,43 @@ class Exceptions(Dataset):
         ref_col("exception"),
         Col("detected", "Detected", "تاريخ الاكتشاف", type="datetime", field="detected_at"),
         Col("kind", "Type", "النوع", type="status", field="kind", choices=choices_of(ReconException, "kind")),
-        Col("subject", "Record", "السجل", type="ref", field="subject_ref"),
+        Col("subject", "Record", "السجل", type="ref", field="subject_ref", link=("source", "_src")),
         Col("party", "Party", "الطرف", field="party__email", category="personal", link=("investor", "party_id")),
         Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
         Col("amount", "Amount (USD)", "المبلغ (دولار)", type="money", field="amount_usd", agg="sum"),
-        Col("expected", "Expected", "المتوقع", field="expected", localize=exception_text),
-        Col("actual", "Actual", "الفعلي", field="actual", localize=exception_text),
+        # The expected / actual text carries amounts and bank references → governed by the figures
+        # permission (hidden from roles without numbers, a placeholder for masked).
+        Col("expected", "Expected", "المتوقع", field="expected", localize=exception_text, category="numbers",
+            masker=lambda v: "•••" if v else v),
+        Col("actual", "Actual", "الفعلي", field="actual", localize=exception_text, category="numbers",
+            masker=lambda v: "•••" if v else v),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(ReconException, "status")),
         Col("assignee", "Owner", "المسؤول", field="assignee__email"),
         Col("still_present", "Still present", "ما زال قائماً", type="bool", field="still_present"),
         Col("action", "Action taken", "الإجراء المتخذ", field="action_taken", default=False),
+        Col("resolution", "Resolution", "الحل", field="resolution", default=False),
         Col("resolved", "Resolved", "تاريخ الحل", type="datetime", field="resolved_at", default=False),
+        Col("resolved_by", "Resolved by", "حلّه", field="resolved_by__email", default=False),
         Col("age_days", "Age (days)", "العمر (أيام)", type="int",
             value=lambda o: ((o.resolved_at or _now()) - o.detected_at).days),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(ReconException, "status")),
                Filter("kind", "Type", "النوع", "multi", field="kind", choices=choices_of(ReconException, "kind")),
                Filter("open_only", "Open only", "المفتوحة فقط", "bool",
-                      apply=lambda qs, v: qs.filter(status__in=["open", "in_progress"]) if v in (True, "true", "1") else qs)]
+                      apply=lambda qs, v: qs.filter(status__in=["open", "in_progress"]) if v in (True, "true", "1") else qs),
+               # D11: still found by the last run, and who owns it
+               Filter("still_present", "Still present", "ما زال قائماً", "bool", field="still_present"),
+               Filter("owner", "Owner", "المسؤول", "choice", field="assignee_id", choices=lambda: _staff_choices()),
+               Filter("unassigned", "Without an owner", "بلا مسؤول", "bool",
+                      apply=lambda qs, v: qs.filter(assignee__isnull=v in (True, "true", "1")))]
 
     def base_queryset(self):
-        return ReconException.objects.select_related("party", "property", "assignee")
+        from django.db.models import Case, CharField, Value, When
+        from django.db.models.functions import Concat
+
+        return ReconException.objects.select_related("party", "property", "assignee", "resolved_by").annotate(
+            _src=Case(When(subject_type="", then=Value(None)),
+                      default=Concat("subject_type", Value(":"), "subject_id"), output_field=CharField()))
 
 
 @register
@@ -150,6 +229,9 @@ class ReconRuns(Dataset):
 class GatewayEvents(Dataset):
     key, en, ar, module, entity = "gateway_events", "Payment gateway events", "أحداث بوابات الدفع", "M09", "gateway_event"
     date_field = "received_at"
+    # B6: the notification of a test account's payment is test data (unmatched events stay live)
+    test_field = ("payment__investment__user__is_test", "payment__deposit__user__is_test",
+                  "payment__installment_payment__plan__investor__is_test")
     default_sort = "-received_at"
     search_fields = ("external_ref", "order_ref", "event_id", "event_type")
     columns = [
@@ -238,6 +320,13 @@ class PlatformAccounts(Dataset):
         return PlatformBankAccount.objects.all()
 
 
+def _signed(field, sign):
+    """The part of a signed amount going one way (money in > 0, money out shown positive)."""
+    from django.db.models import Case, DecimalField, F, Value, When
+    cond = {f"{field}__gt": 0} if sign > 0 else {f"{field}__lt": 0}
+    return Case(When(**cond, then=F(field) * sign), default=Value(0), output_field=DecimalField(max_digits=20, decimal_places=2))
+
+
 @register
 class StatementLines(Dataset):
     key, en, ar, module, entity = "statement_lines", "Bank statement lines", "حركات كشف الحساب البنكي", "M09", "statement_line"
@@ -247,17 +336,30 @@ class StatementLines(Dataset):
     columns = [
         Col("booked", "Booked", "تاريخ القيد", type="date", field="booked_on"),
         Col("account", "Account", "الحساب", field="account__label"),
-        Col("amount", "Amount", "المبلغ", type="money", field="amount", agg="sum"),
+        # D19: totals only inside one currency, money in and out each with its own total.
+        Col("amount", "Amount", "المبلغ", type="money", field="amount", agg="sum", total_within="currency",
+            currency_field="currency"),
+        Col("money_in", "Money in", "وارد", type="money", agg="sum", total_within="currency", default=False,
+            currency_field="currency",
+            annot=_signed("amount", +1)),
+        Col("money_out", "Money out", "صادر", type="money", agg="sum", total_within="currency", default=False,
+            currency_field="currency",
+            annot=_signed("amount", -1)),
         Col("currency", "Currency", "العملة", field="currency"),
         Col("reference", "Reference", "المرجع", field="reference", category="bank"),
         Col("counterparty", "Counterparty", "الطرف المقابل", field="counterparty", category="bank"),
-        Col("description", "Description", "الوصف", field="description"),
+        Col("description", "Description", "الوصف", field="description", category="bank"),
         Col("matched", "Matched to", "مطابق مع", type="ref",
-            value=lambda o: ref_for(o.matched_type, o.matched_id) if o.matched_type else ""),
+            value=lambda o: (f"Gateway payout {o.matched_id}" if o.matched_type == "gateway_payout"
+                             else ref_for(o.matched_type, o.matched_id) if o.matched_type else ""),
+            localize=lambda t, lang: t.replace("Gateway payout", "تحويل من بوابة الدفع", 1) if lang == "ar" else t),
         Col("batch", "Import batch", "دفعة الاستيراد", field="import_batch", default=False),
     ]
     filters = [Filter("unmatched", "Unmatched only", "غير المطابقة فقط", "bool",
                       apply=lambda qs, v: qs.filter(matched_id="") if v in (True, "true", "1") else qs),
+               Filter("account", "Account", "الحساب", "choice", field="account_id",
+                      choices=lambda: {str(a.pk): (a.label, a.label) for a in PlatformBankAccount.objects.all()}),
+               Filter("currency", "Currency", "العملة", "text", field="currency"),
                Filter("direction", "Direction", "الاتجاه", "choice",
                       choices={"in": ("Money in", "وارد"), "out": ("Money out", "صادر")},
                       apply=lambda qs, v: qs.filter(amount__gt=0) if v == "in" else qs.filter(amount__lt=0) if v == "out" else qs)]
@@ -266,20 +368,115 @@ class StatementLines(Dataset):
         return BankStatementLine.objects.select_related("account")
 
 
+SUPERSEDED_MARK = "@v"  # archive.py keeps an older file of the same upload as "<origin_id>@v<n>"
+
+
+_ARCHIVE_CHOICES = {**choices_of(ArchivedDocument, "archive_status"),
+                    "failed": ("Retrieval failed", "تعذّر الاسترجاع")}
+
+
+def _doc_current():
+    """A12: the party's latest document of that type (and side). Not current: an older file kept when the
+    upload was replaced (C6), or a document of the same party/party type/type submitted later."""
+    from django.db.models import BooleanField, Case, Exists, OuterRef, Q, Value, When
+    from django.db.models.functions import Coalesce
+
+    rank = Coalesce("submitted_at", "archived_at", "created_at")
+    newer = ArchivedDocument.objects.annotate(_r=rank).filter(
+        party_user=OuterRef("party_user"), party_type=OuterRef("party_type"),
+        document_type=OuterRef("document_type"),
+        document_label=OuterRef("document_label"),   # a card's front and back are two documents
+        _r__gt=Coalesce(OuterRef("submitted_at"), OuterRef("archived_at"), OuterRef("created_at")),
+    ).exclude(origin_id__contains=SUPERSEDED_MARK)
+    return Case(When(Q(origin_id__contains=SUPERSEDED_MARK) | Q(Exists(newer)), then=Value(False)),
+                default=Value(True), output_field=BooleanField())
+
+
+# What each archived document is, in both languages: the platform's own upload types (KYC, KYB,
+# role applications, broker licence) and Sumsub's document types. An unknown type is shown
+# humanised ("trade_permit" → "Trade permit"), never dropped.
+DOC_TYPES = {
+    "id_front": ("ID — front", "الهوية — الوجه الأمامي"),
+    "id_back": ("ID — back", "الهوية — الوجه الخلفي"),
+    "id_document": ("ID document", "وثيقة الهوية"),
+    "selfie": ("Selfie", "صورة شخصية"),
+    "proof_of_address": ("Proof of address", "إثبات العنوان"),
+    "company_docs": ("Company documents", "مستندات الشركة"),
+    "broker_license": ("Broker licence", "رخصة الوسيط"),
+    "license": ("Licence", "الرخصة"),
+    "business_license": ("Business licence", "الرخصة التجارية"),
+    "registration_certificate": ("Registration certificate", "شهادة التسجيل"),
+    "passport": ("Passport", "جواز السفر"),
+    "legal": ("Legal document", "مستند قانوني"),
+    "ownership": ("Ownership document", "مستند ملكية"),
+    "document": ("Document", "مستند"),
+    "other": ("Other", "أخرى"),
+    "PASSPORT": ("Passport", "جواز السفر"),
+    "ID_CARD": ("ID card", "بطاقة الهوية"),
+    "DRIVERS": ("Driving licence", "رخصة القيادة"),
+    "RESIDENCE_PERMIT": ("Residence permit", "تصريح الإقامة"),
+    "SELFIE": ("Selfie", "صورة شخصية"),
+    "VIDEO_SELFIE": ("Video selfie", "سيلفي بالفيديو"),
+    "PROFILE_IMAGE": ("Profile photo", "صورة الملف"),
+    "ID_DOC_PHOTO": ("ID photo", "صورة الهوية"),
+    "UTILITY_BILL": ("Utility bill", "فاتورة خدمات"),
+    "COMPANY_DOC": ("Company document", "مستند الشركة"),
+    "AGREEMENT": ("Agreement", "اتفاقية"),
+    "CONTRACT": ("Contract", "عقد"),
+    "OTHER": ("Other", "أخرى"),
+}
+
+# The type filter: one choice per kind of document, matching the platform's own type codes AND
+# Sumsub's (upper-case) ones — "Passport" finds both. "Other" also takes any type not listed here.
+DOC_TYPE_GROUPS = {
+    "passport": ("Passport", "جواز السفر", ("passport", "PASSPORT")),
+    "id": ("ID card / ID document", "بطاقة / وثيقة الهوية", ("id_front", "id_back", "id_document", "ID_CARD", "ID_DOC_PHOTO")),
+    "drivers": ("Driving licence", "رخصة القيادة", ("DRIVERS",)),
+    "residence": ("Residence permit", "تصريح الإقامة", ("RESIDENCE_PERMIT",)),
+    "selfie": ("Selfie", "صورة شخصية", ("selfie", "SELFIE", "VIDEO_SELFIE")),
+    "profile_image": ("Profile photo", "صورة الملف", ("PROFILE_IMAGE",)),
+    "proof_of_address": ("Proof of address", "إثبات العنوان", ("proof_of_address", "UTILITY_BILL")),
+    "company": ("Company documents", "مستندات الشركة", ("company_docs", "COMPANY_DOC")),
+    "business_license": ("Business licence", "الرخصة التجارية", ("business_license",)),
+    "registration_certificate": ("Registration certificate", "شهادة التسجيل", ("registration_certificate",)),
+    "broker_license": ("Broker licence", "رخصة الوسيط", ("broker_license", "license")),
+    "agreement": ("Agreement / contract", "اتفاقية / عقد", ("AGREEMENT", "CONTRACT")),
+    "legal": ("Legal document", "مستند قانوني", ("legal",)),
+    "ownership": ("Ownership document", "مستند ملكية", ("ownership",)),
+    "other": ("Other", "أخرى", ("other", "OTHER", "document")),
+}
+
+
+def _doc_type_filter(qs, v):
+    from django.db.models import Q
+
+    picked = v if isinstance(v, (list, tuple)) else [v]
+    codes = [c for k in picked if k in DOC_TYPE_GROUPS for c in DOC_TYPE_GROUPS[k][2]]
+    q = Q(document_type__in=codes)
+    if "other" in picked:   # any type the list does not name
+        q |= ~Q(document_type__in=[c for _e, _a, cs in DOC_TYPE_GROUPS.values() for c in cs])
+    return qs.filter(q)
+
+
 @register
 class Documents(Dataset):
     key, en, ar, module, entity = "documents", "Document archive", "أرشيف المستندات", "M03", "document"
+    title_col = "type"   # a document's page is titled by what it is ("Broker licence"), not its DOC- number
     date_field = "submitted_at"
     party_field = "party_user"
     test_field = "party_user__is_test"
     default_sort = "-submitted_at"
     search_fields = ("party_user__email", "document_label", "document_type", "verification_ref", "file_name")
     columns = [
-        Col("party", "Party", "الطرف", field="party_user__email", category="personal", link=("investor", "party_user_id")),
+        # the party's own profile: a developer's document opens the developer, an investor's the investor
+        Col("party", "Party", "الطرف", field="party_user__email", category="personal",
+            link=(lambda o: "investor" if o.party_type == "investor" else f"{o.party_type}_user", "party_user_id")),
         Col("party_type", "Party type", "نوع الطرف", type="status", field="party_type",
             choices=choices_of(ArchivedDocument, "party_type")),
-        Col("type", "Document", "المستند", field="document_label", category="id_documents"),
-        Col("doc_type", "Document type", "نوع المستند", field="document_type", default=False),
+        Col("type", "Document", "المستند", field="document_type", choices=DOC_TYPES, category="id_documents"),
+        Col("detail", "Document detail", "تفاصيل المستند", field="document_label", category="id_documents", default=False,
+            description_en="The document as the source names it (e.g. Sumsub's type and side).",
+            description_ar="المستند كما يسميه مصدره (مثل نوع Sumsub والوجه)."),
         Col("country", "Country", "الدولة", type="country", field="country"),
         Col("submitted", "Submitted", "تاريخ التقديم", type="datetime", field="submitted_at"),
         Col("expires", "Expires", "تاريخ الانتهاء", type="date", field="expires_on"),
@@ -287,8 +484,13 @@ class Documents(Dataset):
             choices=choices_of(ArchivedDocument, "review_status")),
         Col("version", "Version", "الإصدار", type="int", field="version", default=False),
         Col("approved_version", "Approved version", "الإصدار المعتمد", type="bool", field="is_approved_version", default=False),
+        Col("current", "Current version", "الإصدار الحالي", type="bool", default=False, annot=_doc_current(),
+            description_en="The party's latest document of this type. An older copy kept when a file was replaced, "
+                           "or a document later replaced by a newer one of the same type, is not current.",
+            description_ar="أحدث مستند للطرف من هذا النوع. النسخة الأقدم المحفوظة عند استبدال الملف، أو المستند "
+                           "الذي استُبدل لاحقاً بأحدث من نفس النوع، ليست حالية."),
         Col("archive", "Archive status", "حالة الأرشفة", type="status", field="archive_status",
-            choices=choices_of(ArchivedDocument, "archive_status")),
+            choices=_ARCHIVE_CHOICES),
         Col("archived", "Archived", "تاريخ الأرشفة", type="datetime", field="archived_at", default=False),
         Col("reference", "Verification ref", "مرجع التحقق", field="verification_ref", category="id_documents", default=False),
         Col("sha256", "Fingerprint (SHA-256)", "البصمة (SHA-256)", type="hash", field="sha256", default=False),
@@ -296,14 +498,21 @@ class Documents(Dataset):
     filters = [
         Filter("party_type", "Party type", "نوع الطرف", "multi", field="party_type",
                choices=choices_of(ArchivedDocument, "party_type")),
+        Filter("type", "Document type", "نوع المستند", "multi", apply=_doc_type_filter, cap="id_documents",
+               choices={k: (en, ar) for k, (en, ar, _c) in DOC_TYPE_GROUPS.items()}),
         Filter("archive", "Archive status", "حالة الأرشفة", "multi", field="archive_status",
-               choices=choices_of(ArchivedDocument, "archive_status")),
+               choices=_ARCHIVE_CHOICES),
         Filter("review", "Review", "المراجعة", "multi", field="review_status",
                choices=choices_of(ArchivedDocument, "review_status")),
-        Filter("expiring", "Expired or expiring in 30 days", "منتهي أو ينتهي خلال 30 يوماً", "bool",
-               apply=lambda qs, v: qs.filter(expires_on__lte=_today_plus(30)) if v in (True, "true", "1") else qs),
+        # C13: the warning window is the one set in the archiving settings (expiry_warning_days).
+        Filter("expiring", "Expired or expiring within the warning period", "منتهي أو ينتهي خلال فترة التنبيه", "bool",
+               apply=lambda qs, v: qs.filter(expires_on__lte=_today_plus(_warning_days()))
+               if v in (True, "true", "1") else qs),
+        Filter("past_retention", "Kept longer than the retention period", "محفوظ لأكثر من مدة الاحتفاظ", "bool",
+               apply=lambda qs, v: qs.filter(archived_at__lt=_retention_cutoff()) if v in (True, "true", "1") else qs),
         Filter("expired", "Expired", "منتهي الصلاحية", "bool",
                apply=lambda qs, v: qs.filter(expires_on__lt=_today_plus(0)) if v in (True, "true", "1") else qs),
+        Filter("current", "Current versions only", "الإصدارات الحالية فقط", "bool", field="_a_current"),
         Filter("country", "Country", "الدولة", "text", field="country"),
     ]
 
@@ -338,6 +547,20 @@ class Jobs(Dataset):
 def _now():
     from django.utils import timezone
     return timezone.now()
+
+
+def _warning_days() -> int:
+    from apps.control.models import ArchivePolicy
+    return int(ArchivePolicy.get().expiry_warning_days or 30)
+
+
+def _retention_cutoff():
+    """Archived before this moment = kept longer than the retention period (for staff review —
+    nothing is ever deleted automatically)."""
+    import datetime as dt
+    from django.utils import timezone
+    from apps.control.models import ArchivePolicy
+    return timezone.now() - dt.timedelta(days=365 * int(ArchivePolicy.get().retention_years or 7))
 
 
 def _today_plus(days):

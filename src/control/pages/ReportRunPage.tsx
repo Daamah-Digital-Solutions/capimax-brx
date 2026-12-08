@@ -1,25 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CalendarClock, Check, Loader2, Play, Save, Search, UserRound, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CalendarClock, Play, Save, SlidersHorizontal, UserRound, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
-import { fmtDate, fmtNumber, rangeArrow } from "../format";
-import { ErrorBox, Loading, PageHeader } from "../components/Page";
+import { fmtDate, fmtMoney, fmtNumber, rangeArrow } from "../format";
+import { Btn, ErrorBox, Loading, PageHeader } from "../components/Page";
+import { EMPTY_REFINE, ReportRefine, SubjectPicker, refineBody, refineCount, type Refine } from "../components/ReportRefine";
 import { PeriodPicker, presetPeriod, type Preset } from "../components/PeriodPicker";
 import type { Period } from "../types";
 import { ApproveButton, ExportButtons, ReportResult, SaveTemplateDialog, useLibrary, type RunResult } from "./reportParts";
-
-interface SubjectHit {
-  id: string;
-  label: string;
-  ref: string;
-  fields: Record<string, unknown>;
-}
 
 /** M13 — run one library report: period, subject (statements), on-screen result, export, save, approve. */
 export default function ReportRunPage() {
@@ -34,6 +25,12 @@ export default function ReportRunPage() {
   const [subject, setSubject] = useState<{ id: string; label: string } | null>(sp.get("subject") ? { id: sp.get("subject")!, label: "" } : null);
   const [page, setPage] = useState(1);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [refine, setRefine] = useState<Refine>(EMPTY_REFINE);
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const changeRefine = (r: Refine) => {
+    setRefine(r);
+    setPages({});
+  };
 
   // Statements are usually about the whole history; other reports default to this month.
   useEffect(() => {
@@ -42,13 +39,17 @@ export default function ReportRunPage() {
     setPreset(p);
     setPeriod(presetPeriod(p));
     setPage(1);
+    setRefine(EMPTY_REFINE);
+    setPages({});
   }, [report?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = !!report && report.kind !== "pack" && (!report.subject || !!subject);
-  const body = { period: report?.uses_period ? period : undefined, subject_id: subject?.id };
+  // Period, subject, scope, sections and per-section filters: the same for the screen, the files,
+  // the saved template and the approved copy.
+  const body = { period: report?.uses_period ? period : undefined, subject_id: subject?.id, ...refineBody(refine) };
   const run = useQuery({
-    queryKey: ["control", "report-run", code, body, page],
-    queryFn: () => capi<RunResult>(`/reports/${code}/run/`, { body: { ...body, page, page_size: 50 } }),
+    queryKey: ["control", "report-run", code, body, page, pages],
+    queryFn: () => capi<RunResult>(`/reports/${code}/run/`, { body: { ...body, page, page_size: 50, section_pages: pages } }),
     enabled: ready,
     placeholderData: keepPreviousData,
   });
@@ -75,19 +76,19 @@ export default function ReportRunPage() {
         actions={
           <>
             <ExportButtons path={`/reports/${report.code}/export/`} body={body} disabled={!ready} />
-            <Button size="sm" variant="outline" className="gap-1.5" disabled={!ready} onClick={() => setSaveOpen(true)}>
+            <Btn size="sm" variant="secondary" disabled={!ready} onClick={() => setSaveOpen(true)}>
               <Save className="h-4 w-4" />
               {L("Save as template", "حفظ كقالب")}
-            </Button>
-            <ApproveButton disabled={!ready || !run.data} body={{ report: report.code, period: body.period, subject_id: subject?.id, title }} />
+            </Btn>
+            <ApproveButton disabled={!ready || !run.data} body={{ report: report.code, ...body, title }} />
           </>
         }
       />
 
-      <div className="mb-5 space-y-3 rounded-2xl border border-slate-200 bg-white/70 p-3">
+      <div className="cc-card mb-5 space-y-4 p-4">
         {report.subject && (
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-slate-600">{subjectName}</span>
+            <span className="text-xs font-medium text-cc-mist-600">{subjectName}</span>
             <SubjectPicker
               subject={report.subject}
               value={subject}
@@ -114,12 +115,26 @@ export default function ReportRunPage() {
             }}
           />
         ) : (
-          <div className="text-xs text-slate-500">{L("This report shows the position as it is now.", "يعرض هذا التقرير الوضع كما هو الآن.")}</div>
+          <div className="text-xs text-cc-mist-500">{L("This report shows the position as it is now.", "يعرض هذا التقرير الوضع كما هو الآن.")}</div>
+        )}
+        {report.kind !== "kpis" && report.kind !== "pack" && (
+          <RefineBlock>
+            <ReportRefine report={report} value={refine} onChange={changeRefine} />
+          </RefineBlock>
+        )}
+        {refineCount(refine) > 0 && (
+          <div className="flex items-center gap-2 text-[12px] text-cc-mist-500">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-cc-green-600" />
+            {L("The same refinements go into the files, the saved template and the approved copy.", "تنطبق نفس التضييقات على الملفات والقالب المحفوظ والنسخة المعتمدة.")}
+            <button type="button" className="font-semibold text-cc-red-600 hover:underline" onClick={() => changeRefine(EMPTY_REFINE)}>
+              {L("Clear all", "مسح الكل")}
+            </button>
+          </div>
         )}
       </div>
 
       {report.kind === "pack" && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        <div className="rounded-xl border border-cc-amber-600/25 bg-cc-amber-100 p-4 text-sm text-cc-amber-600">
           {L("The funding & acquisition pack is prepared in ", "تُجهَّز حزمة التمويل والاستحواذ في ")}
           <Link to="/control/packs/new" className="font-semibold underline">
             {L("Funding & acquisition packs", "حزم التمويل والاستحواذ")}
@@ -129,9 +144,9 @@ export default function ReportRunPage() {
       )}
 
       {report.subject && !subject && (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <UserRound className="h-8 w-8 text-slate-300" />
-          <div className="text-sm text-slate-500">
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-cc-mist-300 bg-white p-10 text-center">
+          <UserRound className="h-8 w-8 text-cc-mist-300" />
+          <div className="text-sm text-cc-mist-500">
             {L(`Choose the ${subjectName?.toLowerCase()} this statement is about.`, `اختر ${subjectName ?? ""} الذي يخصه هذا الكشف.`)}
           </div>
         </div>
@@ -144,7 +159,23 @@ export default function ReportRunPage() {
           {run.data && (
             <div className={cn("transition-opacity", run.isFetching && "opacity-60")}>
               <RunMeta data={run.data} />
-              <ReportResult data={run.data} page={page} onPage={setPage} />
+              {run.data.balances && <Balances b={run.data.balances} />}
+              <ReportResult
+                data={run.data}
+                page={page}
+                onPage={setPage}
+                controls={{
+                  filters: refine.sectionFilters,
+                  onFilters: (i, v) => {
+                    const next = { ...refine.sectionFilters };
+                    if (Object.keys(v).length) next[String(i)] = v;
+                    else delete next[String(i)];
+                    changeRefine({ ...refine, sectionFilters: next });
+                  },
+                  allowed: report.sections.map((x) => x.filters),
+                  onPage: (i, p) => setPages((cur) => ({ ...cur, [String(i)]: p })),
+                }}
+              />
             </div>
           )}
         </>
@@ -155,7 +186,7 @@ export default function ReportRunPage() {
           open
           onOpenChange={setSaveOpen}
           defaultName={subject?.label ? `${title} — ${subject.label}` : title}
-          payload={{ library_code: report.code, config: { subject_id: subject?.id, ...(report.uses_period && preset === "custom" ? { period } : {}) } }}
+          payload={{ library_code: report.code, config: { subject_id: subject?.id, ...refineBody(refine), ...(report.uses_period && preset === "custom" ? { period } : {}) } }}
         />
       )}
     </div>
@@ -166,16 +197,16 @@ function RunMeta({ data }: { data: RunResult }) {
   const { L } = useControl();
   const p = data.period;
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-cc-mist-500">
       {data.subject && (
         <span className="inline-flex items-center gap-1.5">
-          <UserRound className="h-3.5 w-3.5 text-[#9a7a12]" />
-          <span className="font-medium text-slate-700">{data.subject.label}</span>
+          <UserRound className="h-3.5 w-3.5 text-cc-green-700" />
+          <span className="font-medium text-cc-mist-700">{data.subject.label}</span>
         </span>
       )}
       {p && (p.from || p.to) && (
         <span className="inline-flex items-center gap-1.5">
-          <CalendarClock className="h-3.5 w-3.5 text-[#9a7a12]" />
+          <CalendarClock className="h-3.5 w-3.5 text-cc-green-700" />
           <span className="tabular-nums">
             {p.from ? fmtDate(p.from) : "…"} {rangeArrow()} {p.to ? fmtDate(p.to) : "…"}
           </span>
@@ -186,7 +217,7 @@ function RunMeta({ data }: { data: RunResult }) {
           {fmtNumber(data.sections.length)} {L("sections", "أقسام")}
         </span>
       )}
-      <span className="ms-auto inline-flex items-center gap-1 text-emerald-700">
+      <span className="ms-auto inline-flex items-center gap-1 text-cc-green-700">
         <Play className="h-3 w-3" />
         {L("Live figures from the platform", "أرقام حية من المنصة")}
       </span>
@@ -194,81 +225,47 @@ function RunMeta({ data }: { data: RunResult }) {
   );
 }
 
-export function SubjectPicker({
-  subject,
-  value,
-  onChange,
-  placeholder,
-}: {
-  subject: string;
-  value: { id: string; label: string } | null;
-  onChange: (v: { id: string; label: string } | null) => void;
-  placeholder: string;
-}) {
-  const { L } = useControl();
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [qLive, setQLive] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setQLive(q), 250);
-    return () => clearTimeout(t);
-  }, [q]);
-  const hits = useQuery({
-    queryKey: ["control", "report-subjects", subject, qLive],
-    queryFn: () => capi<{ total: number; results: SubjectHit[] }>(`/reports/subjects/${subject}/?q=${encodeURIComponent(qLive)}`),
-    enabled: open,
-    placeholderData: keepPreviousData,
-  });
+/** The refine controls sit under the period, separated by a hairline. */
+function RefineBlock({ children }: { children: React.ReactNode }) {
+  return <div className="border-t border-cc-mist-100 pt-4 empty:hidden [&:not(:has(*))]:hidden">{children}</div>;
+}
+
+/** D7: opening balance, money in, money out and closing balance of the statement's account. */
+function Balances({ b }: { b: NonNullable<RunResult["balances"]> }) {
+  const { L, lang } = useControl();
+  const tiles: [string, string, typeof Wallet, string][] = [
+    [L("Opening balance", "الرصيد الافتتاحي"), b.opening, Wallet, "text-cc-ink-900"],
+    [L("Money in", "الوارد"), b.money_in, ArrowDownLeft, "text-cc-green-700"],
+    [L("Money out", "الصادر"), b.money_out, ArrowUpRight, "text-cc-red-600"],
+    [L("Closing balance", "الرصيد الختامي"), b.closing, Wallet, "text-cc-ink-900"],
+  ];
   return (
-    <div className="flex items-center gap-1">
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            className={cn(
-              "inline-flex min-w-[16rem] items-center gap-2 rounded-lg border px-3 py-2 text-start text-sm transition",
-              value ? "border-[#c9a227] bg-[#fdf8e6] font-medium text-[#0b1f3a]" : "border-slate-200 bg-white text-slate-400 hover:border-slate-300",
-            )}
-          >
-            <Search className="h-4 w-4 shrink-0 text-slate-400" />
-            <span className="truncate">{value ? value.label || value.id : placeholder}</span>
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-[22rem] p-2">
-          <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Name, e-mail or reference…", "الاسم أو البريد أو المرجع…")} className="mb-2" />
-          <div className="max-h-72 overflow-y-auto">
-            {hits.isLoading && (
-              <div className="flex justify-center py-6">
-                <Loader2 className="h-4 w-4 animate-spin text-[#c9a227]" />
+    <div className="mb-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {tiles.map(([label, v, Icon, tone], i) => (
+          <div key={label} className={cn("cc-card flex items-center gap-3 p-4", i === 3 && "ring-1 ring-cc-green-500/40")}>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cc-green-50 text-cc-green-700">
+              <Icon className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[12px] font-medium text-cc-mist-500">{label}</div>
+              <div className={cn("cc-num text-[20px] font-extrabold", tone)} dir="ltr">
+                {fmtMoney(v)}
               </div>
-            )}
-            {hits.data?.results.length === 0 && <div className="py-6 text-center text-xs text-slate-400">{L("Nothing found.", "لا توجد نتائج.")}</div>}
-            {hits.data?.results.map((h) => (
-              <button
-                key={h.id}
-                onClick={() => {
-                  onChange({ id: h.id, label: h.label });
-                  setOpen(false);
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm hover:bg-[#fbf7ea]"
-              >
-                <span className="min-w-0 flex-1 truncate">{h.label}</span>
-                {h.ref && <span className="font-mono text-[11px] text-slate-400">{h.ref}</span>}
-                {value?.id === h.id && <Check className="h-4 w-4 text-emerald-600" />}
-              </button>
-            ))}
-            {hits.data && hits.data.total > hits.data.results.length && (
-              <div className="px-2 pt-1 text-[11px] text-slate-400">
-                {L(`${hits.data.total} in total — type to narrow down.`, `${hits.data.total} إجمالاً — اكتب لتضييق البحث.`)}
-              </div>
-            )}
+            </div>
           </div>
-        </PopoverContent>
-      </Popover>
-      {value && (
-        <Button variant="ghost" size="icon" className="h-8 w-8" title={L("Clear", "مسح")} onClick={() => onChange(null)}>
-          <X className="h-4 w-4" />
-        </Button>
-      )}
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11.5px] text-cc-mist-500">
+        <span>{L("From", "المصدر")}: {lang === "ar" ? b.source_ar : b.source_en}</span>
+        {b.whole_account && <span className="font-medium text-cc-ink-800">{L("Balances are for the whole account — not narrowed by the filters.", "الأرصدة للحساب كاملاً — لا تتأثر بعوامل التصفية.")}</span>}
+        {!b.ledger_matches_balance && (
+          <span className="inline-flex items-center gap-1 rounded-lg bg-cc-amber-100 px-2 py-0.5 font-medium text-cc-amber-600">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {L(`The ledger does not add up to the balance held now (${fmtMoney(b.balance_now)}).`, `مجموع القيود لا يساوي الرصيد الحالي (${fmtMoney(b.balance_now)}).`)}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

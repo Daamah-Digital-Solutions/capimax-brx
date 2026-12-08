@@ -4,16 +4,18 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.db.models import Case, CharField, DateField, DecimalField, ExpressionWrapper, F, FloatField, Func, IntegerField, Min, Q, Value, When
-from django.db.models.functions import Cast, Coalesce, Now
+from django.db.models import (Case, CharField, DateField, DecimalField, Exists, ExpressionWrapper, F, FloatField,
+                              Func, IntegerField, Min, OuterRef, Q, Subquery, Value, When)
+from django.db.models.functions import Cast, Coalesce, Greatest, Now, NullIf
 from django.utils import timezone
 
 from apps.control.models import PaymentEvent
+from apps.core.models import Profile
 from apps.control.refs import ref
 from apps.properties.models import Property
 
 from apps.installments.models import InstallmentPayment, InstallmentPlan
-from apps.investments.models import Investment
+from apps.investments.models import PLAN_SPLIT_METHOD, Investment
 from apps.payments.models import Payment
 from apps.wallets.models import (
     BalanceTransaction, Deposit, InvestorBankAccount, OwnershipToken, UserBalance, UserWallet,
@@ -21,15 +23,53 @@ from apps.wallets.models import (
 )
 
 from .base import Col, Dataset, Filter, register
-from .helpers import ZERO, choices_of, hours_between, ref_col, sub_count, sub_sum
+from .helpers import ZERO, choices_of, hours_between, property_names, ref_col, sub_count, sub_sum
+from .parties import sold_at_expr
 
 MONEY = DecimalField(max_digits=20, decimal_places=2)
+
+
+def _ref_of(label, pk):
+    from apps.control.refs import ref_for
+
+    return ref_for(label, pk) if pk else ""
+
+
+def _on_chain():
+    """C2: a real, confirmed chain mint recorded for the purchase (apps/wallets/chain_log.py)."""
+    from django.db.models import Exists, OuterRef
+    from django.db.models.functions import Cast
+    from django.db.models import CharField
+
+    return Exists(WalletTransaction.objects.filter(
+        source_type="investments.investment", source_id=Cast(OuterRef("pk"), CharField()), tx_type="mint",
+        status="confirmed").exclude(tx_hash__startswith="offchain:"))
 
 
 def _prop_filter(field="property_id"):
     return Filter("property", "Property", "العقار", "choice", field=field,
                   choices=lambda: {(str(p.pk) if field.endswith("_id") and "slug" not in field else p.slug):
                                    (p.name, p.name_ar or p.name) for p in Property.objects.only("id", "slug", "name", "name_ar")})
+
+
+_UNPAID = ("pending", "missed")
+# A purchase handed over whole (its plan passed to someone else) keeps the figures it had then
+# (Investment.closed_*): the plan's rows keep changing after that. An open one is the current holding.
+_CLOSED = Q(closed_at__isnull=False)
+# The whole plan this purchase took over: its holder owes its unpaid installments while it is running.
+_TAKEN_OWED = sub_sum(InstallmentPayment, "plan", "amount", on="assumed_plan_id", status__in=_UNPAID,
+                      plan__status="active", q=Q(plan__investor_id=OuterRef("user_id")))
+# What the taker paid the seller: the position's value less every installment not paid before the
+# takeover (whatever became of it since — paid, missed or forfeited), never below zero …
+_TAKEN_CASH = Greatest(
+    F("amount_invested") - sub_sum(InstallmentPayment, "plan", "amount", on="assumed_plan_id",
+                                   q=~Q(status="paid", paid_at__lt=OuterRef("created_at"))),
+    ZERO, output_field=MONEY,
+)
+# … + the installments paid since (an open takeover is the current holding: no later handover).
+_TAKEN_PAID = _TAKEN_CASH + sub_sum(InstallmentPayment, "plan", "amount", on="assumed_plan_id", status="paid",
+                                    q=Q(paid_at__gte=OuterRef("created_at")))
+_DOWN = Coalesce(F("down_payment_amount"), ZERO)
 
 
 @register
@@ -46,40 +86,97 @@ class Purchases(Dataset):
     columns = [
         ref_col("investment"),
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
+        Col("sold_at", "Units sold on", "تاريخ بيع الوحدات", type="datetime", annot=sold_at_expr(), default=False,
+            description_en="The purchase date; for a partial plan sale, the date of the original purchase.",
+            description_ar="تاريخ الشراء؛ ولجزء مبيع من خطة تقسيط: تاريخ الشراء الأصلي."),
         Col("investor", "Investor", "المستثمر", field="user__email", category="personal", link=("investor", "user_id")),
+        # A10: the buyer's residence country (KYC country, else the profile country — the investors list's rule).
+        Col("residence", "Investor residence", "دولة إقامة المستثمر", type="country", default=False,
+            annot=Coalesce(NullIf(F("user__kyc__country"), Value("")), NullIf(F("user__profile__country"), Value("")),
+                           Value(""))),
         Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
         Col("property_country", "Property country", "دولة العقار", type="country", field="property__country",
             default=False),
         Col("developer", "Developer", "المطور", field="property__developer_account__company_name",
             link=("developer", "property__developer_account_id"), default=False),
         Col("channel", "Channel", "القناة", type="status", field="payment_method"),
-        Col("units", "Units", "الوحدات", type="int", field="token_amount", agg="sum"),
+        Col("units", "Units", "الوحدات", type="int", agg="sum",
+            annot=Coalesce(F("closed_units"), F("token_amount"), output_field=IntegerField()),
+            description_en="Units bought (for a plan handed over whole: the units it had then, including any "
+                           "forfeited at a later default).",
+            description_ar="الوحدات المشتراة (ولخطة انتقلت كاملة: وحداتها وقت الانتقال، بما فيها ما سقط "
+                           "لاحقاً عند التعثر)."),
         Col("unit_price", "Unit price (USD)", "سعر الوحدة (دولار)", type="money", field="price_per_token"),
-        Col("value", "Value (USD)", "القيمة (دولار)", type="money", field="amount_invested", agg="sum"),
+        # M04-C4: what the buyer still owns of that property (all their purchases of it together)
+        Col("owned", "Owned now", "المملوك حالياً", type="int", default=False,
+            annot=sub_sum(OwnershipToken, "wallet__user", "token_amount", on="user_id", out=IntegerField(),
+                          q=Q(property_id=OuterRef("property__slug")), status="active"),
+            description_en="Units of this property the buyer holds now — across all their purchases of it, so "
+                           "it is not added up.",
+            description_ar="وحدات هذا العقار التي يملكها المشتري الآن — عن كل مشترياته منه معاً، لذا لا تُجمع."),
+        Col("value", "Value (USD)", "القيمة (دولار)", type="money", agg="sum",
+            annot=Coalesce(F("closed_value"), F("amount_invested"), output_field=MONEY)),
         Col("fees", "Fees (USD)", "الرسوم (دولار)", type="money", field="fee_amount", agg="sum"),
         Col("discount", "Discount (USD)", "الخصم (دولار)", type="money", field="discount_amount", default=False),
         Col("installment", "Installment plan", "خطة تقسيط", type="bool", field="is_installment"),
         Col("paid", "Paid (USD)", "المدفوع (دولار)", type="money", agg="sum", annot=Case(
+            When(_CLOSED, then=F("closed_paid")),
             When(is_installment=True, payment_status="completed",
-                 then=Coalesce(F("down_payment_amount"), ZERO)
-                 + sub_sum(InstallmentPayment, "plan", "amount", on="installment_plan_id", status="paid")),
+                 then=_DOWN + sub_sum(InstallmentPayment, "plan", "amount", on="installment_plan_id", status="paid")),
+            When(assumed_plan__isnull=False, payment_status="completed", then=_TAKEN_PAID),
             When(payment_status="completed", then=F("amount_invested")),
             default=ZERO, output_field=MONEY),
-            description_en="Unit value paid so far (down payment + paid installments for a plan).",
-            description_ar="قيمة الوحدات المدفوعة حتى الآن (الدفعة المقدمة + الأقساط المسددة للخطة)."),
+            description_en="Unit value paid on this purchase so far: the down payment + the installments paid; for "
+                           "a plan taken over whole, the cash paid to the seller + the installments paid since; for "
+                           "part of a plan bought from its holder, the part already paid when bought + the "
+                           "installments paid since. Once the whole plan passes to someone else, the figure it had "
+                           "then.",
+            description_ar="قيمة الوحدات المدفوعة على هذه العملية حتى الآن: الدفعة المقدمة + الأقساط المسددة؛ ولخطة "
+                           "تم الاستحواذ عليها كاملة: المبلغ المدفوع للبائع + الأقساط المسددة بعدها؛ ولجزء من خطة "
+                           "اشتُري من صاحبها: الجزء المدفوع وقت الشراء + الأقساط المسددة بعدها. وبعد انتقال الخطة "
+                           "كاملة لغيره: الرقم الذي كان عليه وقتها."),
+        Col("upfront", "Paid at purchase (USD)", "المدفوع عند الشراء (دولار)", type="money", agg="sum", default=False,
+            annot=Case(When(_CLOSED, then=F("closed_upfront")),
+                       When(is_installment=True, payment_method=PLAN_SPLIT_METHOD, payment_status="completed",
+                            then=_DOWN + sub_sum(InstallmentPayment, "plan", "amount", on="installment_plan_id",
+                                                 status="paid", q=Q(paid_at__lt=OuterRef("created_at")))),
+                       When(is_installment=True, payment_status="completed", then=_DOWN),
+                       When(assumed_plan__isnull=False, payment_status="completed", then=_TAKEN_CASH),
+                       When(payment_status="completed", then=F("amount_invested")), default=ZERO, output_field=MONEY),
+            description_en="Unit value paid when the purchase completed: the full price; the down payment of an "
+                           "installment plan (later installments are counted when paid); for a plan taken over "
+                           "whole, the cash paid to the seller; for part of a plan, the part already paid then.",
+            description_ar="قيمة الوحدات المدفوعة عند اكتمال العملية: كامل السعر؛ أو الدفعة المقدمة لخطة التقسيط "
+                           "(تُحسب الأقساط اللاحقة عند سدادها)؛ ولخطة تم الاستحواذ عليها كاملة: المبلغ المدفوع "
+                           "للبائع؛ ولجزء من خطة: الجزء المدفوع وقتها."),
         Col("remaining", "Remaining (USD)", "المتبقي (دولار)", type="money", agg="sum", annot=Case(
+            # only a running plan is owed: a draft never started and a cancelled one was refunded — and
+            # only by its holder: a buyer who sold the whole plan owes nothing more (its new holder does)
+            When(_CLOSED, then=ZERO),
             When(is_installment=True, then=sub_sum(InstallmentPayment, "plan", "amount", on="installment_plan_id",
-                                                   status__in=("pending", "missed"))),
-            default=ZERO, output_field=MONEY)),
+                                                   status__in=_UNPAID, plan__status="active",
+                                                   q=Q(plan__investor_id=OuterRef("user_id")))),
+            When(assumed_plan__isnull=False, then=_TAKEN_OWED),
+            default=ZERO, output_field=MONEY),
+            description_en="Installments still to pay on this buyer's running plan — their own or one they took "
+                           "over (none once the plan passes to someone else).",
+            description_ar="الأقساط المتبقية على خطة هذا المشتري السارية — خطته أو خطة استحوذ عليها "
+                           "(لا شيء بعد انتقال الخطة لغيره)."),
         Col("status", "Payment status", "حالة الدفع", type="status", field="payment_status",
             choices=choices_of(Investment, "payment_status")),
-        Col("minted", "Units issued on-chain", "إصدار الوحدات على البلوكشين", type="bool", field="tokens_minted",
-            default=False),
+        Col("minted", "Units issued", "الوحدات صادرة", type="bool", field="tokens_minted", default=False,
+            description_en="The units were credited to the buyer's holdings (on-chain or in the platform ledger).",
+            description_ar="أضيفت الوحدات إلى ممتلكات المشتري (على البلوكشين أو في سجل المنصة)."),
+        Col("on_chain", "Issued on-chain", "صادرة على البلوكشين", type="bool", default=False, annot=_on_chain(),
+            description_en="A confirmed blockchain mint is recorded for this purchase (C2) — not the ledger-only "
+                           "settlement of a property without a contract.",
+            description_ar="توجد عملية إصدار مؤكدة على البلوكشين مسجلة لهذه العملية — وليست تسوية في سجل المنصة "
+                           "فقط لعقار بدون عقد."),
         Col("refunded", "Refunded", "تم الاسترداد", type="datetime", field="refunded_at", default=False),
         Col("settlement_hours", "Settlement time (hours)", "مدة التسوية (ساعة)", type="number", default=False,
             annot=hours_between("created_at", "minted_at"),
-            description_en="From the purchase to its units being issued on-chain.",
-            description_ar="من عملية الشراء حتى إصدار وحداتها على البلوكشين."),
+            description_en="From the purchase to its units being issued (credited to the buyer).",
+            description_ar="من عملية الشراء حتى إصدار وحداتها (إضافتها للمشتري)."),
     ]
     filters = [
         Filter("status", "Payment status", "حالة الدفع", "multi", field="payment_status",
@@ -90,11 +187,20 @@ class Purchases(Dataset):
             "lp_market": ("Liquidity market", "سوق السيولة"), "gift": ("Gift", "هدية"),
             "family_transfer": ("Family transfer", "تحويل عائلي"), "estate": ("Inheritance", "ميراث"),
             "plan_split": ("Plan split", "تقسيم خطة")}),
+        # Units sold from the offering (C5): a partial plan sale keeps its share of the primary sale.
         Filter("primary", "Primary sales only", "المبيعات الأولية فقط", "bool", apply=lambda qs, v: qs.exclude(
-            payment_method__in=["secondary_market", "lp_market", "gift", "family_transfer", "estate", "plan_split"])
-            if v in (True, "true", "1") else qs),
+            payment_method__in=["secondary_market", "lp_market", "gift", "family_transfer", "estate"]).exclude(
+            _resold_part()) if v in (True, "true", "1") else qs),
+        Filter("sold_on", "Units sold between", "تاريخ بيع الوحدات بين", "daterange", field="_a_sold_at"),
+        # A7: purchases whose units were issued BY them (not a resale / gift / partial plan sale,
+        # which carry the issue time of the original purchase)
+        Filter("issued_here", "Units issued by this purchase", "الوحدات صدرت بهذه العملية", "bool",
+               apply=lambda qs, v: qs.exclude(payment_method__in=["secondary_market", "lp_market", "gift",
+                                                                  "family_transfer", "estate", "plan_split"])
+               if v in (True, "true", "1") else qs),
         Filter("installment", "Installment purchases", "شراء بالتقسيط", "bool", field="is_installment"),
-        Filter("minted", "Units issued on-chain", "الوحدات صادرة على البلوكشين", "bool", field="tokens_minted"),
+        Filter("minted", "Units issued", "الوحدات صادرة", "bool", field="tokens_minted"),
+        Filter("on_chain", "Issued on-chain", "صادرة على البلوكشين", "bool", field="_a_on_chain"),
         _prop_filter(),
     ]
 
@@ -122,12 +228,21 @@ class InstallmentPlans(Dataset):
             choices=choices_of(InstallmentPlan, "frequency")),
         Col("paid", "Installments paid (USD)", "الأقساط المدفوعة (دولار)", type="money", agg="sum",
             annot=sub_sum(InstallmentPayment, "plan", "amount", status="paid")),
+        # Owed / overdue only while the plan runs (same rule as the installments list, reconciliation and
+        # snapshots): a draft never started, a cancelled plan was refunded, a defaulted one is voided.
+        # Overdue = due before today (an installment due today is not late yet).
         Col("outstanding", "Outstanding (USD)", "المتبقي (دولار)", type="money", agg="sum",
-            annot=sub_sum(InstallmentPayment, "plan", "amount", status__in=("pending", "missed"))),
+            annot=sub_sum(InstallmentPayment, "plan", "amount", status__in=("pending", "missed"),
+                          plan__status="active")),
         Col("overdue", "Overdue (USD)", "المتأخر (دولار)", type="money", agg="sum",
-            annot=sub_sum(InstallmentPayment, "plan", "amount", status__in=("pending", "missed"), due_date__lt=Now())),
+            annot=sub_sum(InstallmentPayment, "plan", "amount", status__in=("pending", "missed"),
+                          plan__status="active", due_date__lt=Cast(Now(), DateField()))),
         Col("next_due", "Next due date", "تاريخ القسط القادم", type="date",
-            annot=Min("payments__due_date", filter=Q(payments__status="pending"))),
+            annot=Min("payments__due_date", filter=Q(payments__status__in=("pending", "missed"), status="active")),
+            description_en="The due date of the earliest installment not paid yet — a missed one still counts, "
+                           "so a date in the past means the plan is behind.",
+            description_ar="تاريخ استحقاق أقدم قسط لم يُسدد بعد — والقسط الفائت يُحسب أيضًا، "
+                           "فالتاريخ الماضي يعني أن الخطة متأخرة."),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(InstallmentPlan, "status")),
         Col("created", "Created", "تاريخ الإنشاء", type="datetime", field="created_at", default=False),
     ]
@@ -136,6 +251,74 @@ class InstallmentPlans(Dataset):
 
     def base_queryset(self):
         return InstallmentPlan.objects.select_related("investor", "property")
+
+
+def _resold_part():
+    """A part split off a plan someone had already taken over whole: its units are still in the first
+    buyer's purchase (frozen when they handed the plan over), so it is not a sale from the offering."""
+    from django.db.models import Exists
+
+    # at any level up the chain: the plan it came from (or that one's, …) was taken over before the split
+    q = Q(pk__in=[])
+    path = "installment_plan"
+    for _level in range(_SPLIT_DEPTH):
+        q |= Q(Exists(Investment.objects.filter(assumed_plan_id=OuterRef(f"{path}__split_from"),
+                                                created_at__lt=OuterRef(f"{path}__created_at"))))
+        path += "__split_from"
+    return Q(payment_method=PLAN_SPLIT_METHOD) & q
+
+
+_SPLIT_DEPTH = 6   # parts of parts of … a plan — far deeper than any chain on record
+
+
+def held_installments(qs, user_id):
+    """The installments one investor paid or owes — not simply those of the plans they hold now. A plan
+    can change hands whole (a market sale, the liquidity market, a transfer) or in part (its own new
+    plan, whose paid rows were copied from the old one): each holder's paid installments are those paid
+    while they held the plan, and only its current holder owes the unpaid ones."""
+    from apps.investments.models import PLAN_SPLIT_METHOD
+
+    from apps.installments.models import InstallmentPlan
+
+    kids = {}
+    for pk, parent, made in InstallmentPlan.objects.filter(split_from__isnull=False).values_list(
+            "pk", "split_from_id", "created_at"):
+        kids.setdefault(parent, []).append((pk, made))
+
+    def tree(plan_id):
+        out = [plan_id]
+        for pk, _m in kids.get(plan_id, ()):
+            out += tree(pk)
+        return out
+
+    q = Q(pk__in=[])
+    held = (Investment.objects.filter(user_id=user_id)
+            .filter(Q(is_installment=True, installment_plan__isnull=False) | Q(assumed_plan__isnull=False))
+            .values_list("is_installment", "installment_plan_id", "assumed_plan_id", "payment_method", "created_at"))
+    for is_inst, own_plan, taken_plan, method, created in held:
+        plan_id = own_plan if is_inst else taken_plan
+        # The original buyer held it from the start; a taker or a part buyer from their own row.
+        start = None if (is_inst and method != PLAN_SPLIT_METHOD) else created
+        later = Investment.objects.filter(assumed_plan_id=plan_id)
+        if start is not None:
+            later = later.filter(created_at__gt=start)
+        end = later.order_by("created_at").values_list("created_at", flat=True).first()
+        paid = Q(plan_id=plan_id, status="paid")
+        if start is not None:
+            paid &= Q(paid_at__gte=start)
+        if end is not None:
+            paid &= Q(paid_at__lt=end)
+        q |= paid | (Q(plan_id=plan_id, plan__investor_id=user_id) & ~Q(status="paid"))
+        # A part sold off later took its share of every row, the paid ones included (same paid date):
+        # what this holder paid before that sale is in the new plan's rows too.
+        for child, made in kids.get(plan_id, ()):
+            copied = Q(plan_id__in=tree(child), status="paid", paid_at__lt=made)
+            if start is not None:
+                copied &= Q(paid_at__gte=start)
+            if end is not None:
+                copied &= Q(paid_at__lt=end)
+            q |= copied
+    return qs.filter(q)
 
 
 @register
@@ -147,6 +330,7 @@ class Installments(Dataset):
     party_field = "plan__investor"
     test_field = "plan__investor__is_test"
     default_sort = "due_date"
+    pin_hooks = {"held_by_id": held_installments}
     search_fields = ("plan__investor__email", "plan__property_name")
     columns = [
         ref_col("installment"),
@@ -162,12 +346,13 @@ class Installments(Dataset):
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(InstallmentPayment, "status")),
         Col("paid_at", "Paid on", "تاريخ السداد", type="datetime", field="paid_at"),
         Col("days_overdue", "Days overdue", "أيام التأخير", type="int", annot=Case(
-            When(Q(status__in=("pending", "missed")) & Q(due_date__lt=Cast(Now(), DateField())),
+            When(Q(status__in=("pending", "missed")) & Q(plan__status="active") & Q(due_date__lt=Cast(Now(), DateField())),
                  then=Func(Cast(Now(), DateField()), F("due_date"), template="(%(expressions)s)", arg_joiner=" - ",
                            output_field=IntegerField())),
             default=Value(0), output_field=IntegerField())),
         Col("aging", "Arrears bucket", "شريحة التأخير", type="status", default=False, annot=Case(
-            When(~Q(status__in=("pending", "missed")) | Q(due_date__gte=Cast(Now(), DateField())), then=Value("current")),
+            When(~Q(status__in=("pending", "missed")) | ~Q(plan__status="active")
+                 | Q(due_date__gte=Cast(Now(), DateField())), then=Value("current")),
             When(due_date__gte=Cast(Now(), DateField()) - timedelta(days=30), then=Value("d1_30")),
             When(due_date__gte=Cast(Now(), DateField()) - timedelta(days=60), then=Value("d31_60")),
             When(due_date__gte=Cast(Now(), DateField()) - timedelta(days=90), then=Value("d61_90")),
@@ -178,13 +363,14 @@ class Installments(Dataset):
     ]
     filters = [
         Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(InstallmentPayment, "status")),
+        # owed only under a plan that started (an abandoned checkout's draft plan owes nothing)
         Filter("overdue", "Overdue only", "المتأخرة فقط", "bool", apply=lambda qs, v: qs.filter(
-            status__in=("pending", "missed"),
+            status__in=("pending", "missed"), plan__status="active",
             due_date__lt=timezone.now().date()) if v in (True, "true", "1") else qs),
         Filter("due", "Due between", "الاستحقاق بين", "daterange", field="due_date"),
         Filter("paid_on", "Paid between", "السداد بين", "daterange", field="paid_at"),
         Filter("outstanding", "Not paid yet", "غير مسددة", "bool", apply=lambda qs, v: qs.filter(
-            status__in=("pending", "missed")) if v in (True, "true", "1") else qs),
+            status__in=("pending", "missed"), plan__status="active") if v in (True, "true", "1") else qs),
         _prop_filter("plan__property_id"),
     ]
 
@@ -192,11 +378,62 @@ class Installments(Dataset):
         return InstallmentPayment.objects.select_related("plan", "plan__investor", "plan__property")
 
 
+RECON_STATES = {"difference": ("Difference", "فرق"), "resolved": ("Difference resolved", "فرق تمت معالجته"),
+                "clear": ("No difference", "بلا فرق")}
+
+
+def _recon_state(label):
+    """D17: the reconciliation result of a record — an open exception on it, a resolved one, or none."""
+    from django.db.models import Exists
+    from django.db.models.functions import Cast
+
+    from apps.control.models import ReconException
+
+    on = ReconException.objects.filter(subject_type=label, subject_id=Cast(OuterRef("pk"), CharField()))
+    return Case(When(Exists(on.filter(status__in=["open", "in_progress"])), then=Value("difference")),
+                When(Exists(on), then=Value("resolved")), default=Value("clear"), output_field=CharField())
+
+
+def _wallet_entry_property_q(props):
+    """A16: wallet movements of a property — those whose source record (purchase, installment,
+    return, secondary or liquidity deal, transfer, broker commission) belongs to it. Top-ups,
+    withdrawals and adjustments belong to no property."""
+    from django.db.models.functions import Cast
+
+    from apps.broker.models import BrokerCommission
+    from apps.distributions.models import DistributionPayout
+    from apps.lp.models import LPMarketListing
+    from apps.secondary_market.models import SecondaryMarketListing
+    from apps.transfers.models import UnitTransfer
+
+    slugs = props.values("slug")
+
+    def ids(model, **flt):
+        return model.objects.filter(**flt).annotate(_s=Cast("pk", CharField())).values("_s")
+
+    q = Q()
+    for label, model, flt in (
+            ("investments.investment", Investment, {"property__in": props}),
+            ("installments.installmentpayment", InstallmentPayment, {"plan__property__in": props}),
+            ("distributions.distributionpayout", DistributionPayout, {"distribution__property_id__in": slugs}),
+            ("secondary_market.secondarymarketlisting", SecondaryMarketListing, {"property_id__in": slugs}),
+            ("lp.lpmarketlisting", LPMarketListing, {"property_id__in": slugs}),
+            ("transfers.unittransfer", UnitTransfer, {"property_slug__in": slugs}),
+            ("broker.brokercommission", BrokerCommission, {"property_slug__in": slugs})):
+        q |= Q(source_type=label, source_id__in=ids(model, **flt))
+    return q
+
+
 @register
 class Payments(Dataset):
     key, en, ar, module, entity = "payments", "Payments register", "سجل المدفوعات", "M09", "payment"
     date_field = "created_at"
-    test_field = None
+    # E1: a payment belongs to a purchase, an installment or a top-up — any of them scopes it.
+    property_field = ("investment__property", "installment_payment__plan__property")
+    party_field = ("investment__user", "deposit__user", "installment_payment__plan__investor")
+    # B6: a test account's payment (or one for a test property) is test data like its purchase
+    test_field = ("investment__user__is_test", "deposit__user__is_test",
+                  "installment_payment__plan__investor__is_test", "investment__property__is_test")
     default_sort = "-created_at"
     search_fields = ("stripe_payment_intent_id", "nowpayments_payment_id", "investment__user__email",
                      "deposit__user__email", "pay_address")
@@ -205,7 +442,16 @@ class Payments(Dataset):
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
         Col("payer", "Payer", "الدافع", category="personal", annot=Coalesce(
             F("investment__user__email"), F("deposit__user__email"), F("installment_payment__plan__investor__email"),
-            output_field=CharField())),
+            output_field=CharField()), link=("investor", "_payer_id")),
+        # A4: the record each payment paid for — the purchase, the installment plan or the top-up.
+        Col("purchase", "Purchase", "عملية الشراء", type="ref", link=("investment", "investment_id"),
+            value=lambda o: _ref_of("investments.investment", o.investment_id)),
+        Col("plan", "Installment plan", "خطة التقسيط", type="ref", default=False,
+            link=("plan", "installment_payment__plan_id"),
+            value=lambda o: _ref_of("installments.installmentplan",
+                                    o.installment_payment.plan_id if o.installment_payment_id else None)),
+        Col("deposit", "Wallet top-up", "شحن المحفظة", type="ref", default=False, link=("deposit", "deposit_id"),
+            value=lambda o: _ref_of("wallets.deposit", o.deposit_id)),
         Col("purpose", "Purpose", "الغرض", type="status", annot=Case(
             When(deposit__isnull=False, then=Value("deposit")), When(installment_payment__isnull=False, then=Value("installment")),
             When(investment__isnull=False, then=Value("purchase")), default=Value("other"), output_field=CharField()),
@@ -222,14 +468,23 @@ class Payments(Dataset):
         Col("fx_rate", "Rate to USD", "سعر الصرف للدولار", type="number", field="fx_rate", default=False),
         Col("fx_date", "Rate date", "تاريخ السعر", type="date", field="fx_date", default=False),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Payment, "status")),
+        # D17: when the money actually arrived, and what the reconciliation says about it
+        Col("executed", "Executed", "تاريخ التنفيذ", type="datetime", field="succeeded_at"),
+        Col("recon", "Reconciliation", "المطابقة", type="status", annot=_recon_state("payments.payment"),
+            choices=RECON_STATES, description_en="Open exception on this payment → 'Difference'; otherwise 'No difference'.",
+            description_ar="وجود استثناء مفتوح على الدفعة ← «فرق»؛ وإلا «بلا فرق»."),
         Col("events", "Gateway events", "أحداث البوابة", type="int",
             annot=sub_count(PaymentEvent, "payment")),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(Payment, "status")),
-               Filter("provider", "Gateway", "بوابة الدفع", "multi", field="provider", choices=choices_of(Payment, "provider"))]
+               Filter("provider", "Gateway", "بوابة الدفع", "multi", field="provider", choices=choices_of(Payment, "provider")),
+               Filter("executed", "Executed between", "تاريخ التنفيذ بين", "daterange", field="succeeded_at"),
+               Filter("recon", "Reconciliation", "المطابقة", "multi", field="_a_recon", choices=RECON_STATES)]
 
     def base_queryset(self):
-        return Payment.objects.select_related("investment__user", "deposit__user", "installment_payment__plan__investor")
+        return (Payment.objects.select_related("investment__user", "deposit__user", "installment_payment__plan__investor")
+                .annotate(_payer_id=Coalesce(F("investment__user_id"), F("deposit__user_id"),
+                                             F("installment_payment__plan__investor_id"))))
 
 
 @register
@@ -272,7 +527,8 @@ class Withdrawals(Dataset):
         ref_col("withdrawal"),
         Col("date", "Requested", "تاريخ الطلب", type="datetime", field="created_at"),
         Col("party", "Account", "الحساب", field="user__email", category="personal", link=("investor", "user_id")),
-        Col("amount", "Amount", "المبلغ", type="money", field="amount", agg="sum"),
+        Col("amount", "Amount", "المبلغ", type="money", field="amount", agg="sum", total_within="currency",
+            currency_field="currency"),
         Col("currency", "Currency", "العملة", field="currency"),
         Col("method", "Method", "الطريقة", type="status", field="method", choices=choices_of(Withdrawal, "method")),
         Col("destination", "Account used", "الحساب المستخدم", field="destination_label", category="bank"),
@@ -281,12 +537,17 @@ class Withdrawals(Dataset):
         Col("fee", "Fee (USD)", "الرسوم (دولار)", type="money", field="fee_amount", default=False),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Withdrawal, "status")),
         Col("processed", "Executed", "تاريخ التنفيذ", type="datetime", field="processed_at"),
-        Col("payout_ref", "Bank / transfer reference", "مرجع التحويل", field="payout_reference"),
+        Col("payout_ref", "Bank / transfer reference", "مرجع التحويل", field="payout_reference", category="bank"),
         Col("platform_account", "Paid from", "مدفوع من", field="platform_account__label", category="bank", default=False),
         Col("failure", "Failure reason", "سبب الفشل", field="failure_reason", default=False),
+        Col("recon", "Reconciliation", "المطابقة", type="status", default=False, annot=_recon_state("wallets.withdrawal"),
+            choices=RECON_STATES),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(Withdrawal, "status")),
-               Filter("method", "Method", "الطريقة", "multi", field="method", choices=choices_of(Withdrawal, "method"))]
+               Filter("method", "Method", "الطريقة", "multi", field="method", choices=choices_of(Withdrawal, "method")),
+               # D17: paid-out money is dated by when it was executed, not requested
+               Filter("executed", "Executed between", "تاريخ التنفيذ بين", "daterange", field="processed_at"),
+               Filter("recon", "Reconciliation", "المطابقة", "multi", field="_a_recon", choices=RECON_STATES)]
 
     def base_queryset(self):
         return Withdrawal.objects.select_related("user", "bank_account", "platform_account")
@@ -322,7 +583,9 @@ class Wallets(Dataset):
         Col("network", "Network", "الشبكة", field="user__wallet__network", default=False),
     ]
     filters = [Filter("nonzero", "With a balance", "لديها رصيد", "bool",
-                      apply=lambda qs, v: qs.filter(current_balance__gt=0) if v in (True, "true", "1") else qs)]
+                      # money held for a pending withdrawal is still the client's: count it too
+                      apply=lambda qs, v: qs.filter(Q(current_balance__gt=0) | Q(reserved__gt=0))
+                      if v in (True, "true", "1") else qs)]
 
     def base_queryset(self):
         return UserBalance.objects.select_related("user", "user__profile", "user__wallet")
@@ -336,6 +599,7 @@ class WalletEntries(Dataset):
     date_field = "created_at"
     party_field = "balance__user"
     test_field = "balance__user__is_test"
+    property_q = staticmethod(lambda props: _wallet_entry_property_q(props))
     default_sort = "-created_at"
     search_fields = ("reference", "memo", "balance__user__email", "source")
     columns = [
@@ -346,11 +610,13 @@ class WalletEntries(Dataset):
         Col("type", "Credit / debit", "دائن / مدين", type="status", field="entry_type",
             choices=choices_of(BalanceTransaction, "entry_type")),
         Col("source", "Operation", "نوع العملية", type="status", field="source"),
-        Col("amount", "Amount", "المبلغ", type="money", field="amount"),
+        Col("amount", "Amount", "المبلغ", type="money", field="amount", currency_field="currency"),
         Col("signed", "Signed amount", "المبلغ بالإشارة", type="money", agg="sum", annot=Case(
-            When(entry_type="debit", then=-F("amount")), default=F("amount"), output_field=MONEY), default=False),
+            When(entry_type="debit", then=-F("amount")), default=F("amount"), output_field=MONEY), default=False,
+            total_within="currency", currency_field="currency"),
         Col("currency", "Currency", "العملة", field="currency", default=False),
-        Col("balance_after", "Balance after", "الرصيد بعد القيد", type="money", field="balance_after"),
+        Col("balance_after", "Balance after", "الرصيد بعد القيد", type="money", field="balance_after",
+            currency_field="currency"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(BalanceTransaction, "status")),
         Col("linked", "Created by", "أنشأتها العملية", type="ref", value=lambda o: _linked_ref(o),
             link=("record", "pk")),
@@ -378,9 +644,16 @@ def _linked_ref(entry):
     return ref_for(entry.source_type, entry.source_id)
 
 
+def _held_units_of(qs, slug):
+    """The holdings a property's "current holders" counts: units of it in a wallet now."""
+    return qs.filter(property_id=slug, status="active", token_amount__gt=0)
+
+
 @register
 class Holdings(Dataset):
     key, en, ar, module, entity = "holdings", "Holdings", "الحيازات", "M11", "holding"
+    pin_hooks = {"held_units_of": _held_units_of}
+    pin_labels = {"held_units_of": ("Units held now in", "الوحدات المملوكة حالياً في", lambda v: property_names(slug=v))}
     description_en = "Units each account holds now, per property (internal ownership record)."
     description_ar = "الوحدات التي يملكها كل حساب حالياً لكل عقار (سجل الملكية الداخلي)."
     date_field = "acquisition_date"
@@ -392,10 +665,24 @@ class Holdings(Dataset):
         ref_col("holding"),
         Col("holder", "Holder", "الحائز", field="wallet__user__email", category="personal",
             link=("investor", "wallet__user_id")),
+        # an investor, or a liquidity provider holding units bought on the LP market
+        Col("holder_role", "Account role", "نوع الحساب", type="status", field="wallet__user__profile__role",
+            choices=choices_of(Profile, "role")),
         Col("property", "Property", "العقار", field="property_name", link=("property_slug", "property_id")),
         Col("units", "Units", "الوحدات", type="int", field="token_amount", agg="sum"),
         Col("locked", "Locked units", "الوحدات المقفلة", type="int", field="locked_amount", agg="sum"),
-        Col("value", "Value (USD)", "القيمة (دولار)", type="money", field="token_value_usd", agg="sum"),
+        # A9: valued at today's unit price (the stored token_value_usd is refreshed only on some
+        # events and is 0 for most units)
+        Col("value", "Value at current price (USD)", "القيمة بالسعر الحالي (دولار)", type="money", agg="sum",
+            annot=ExpressionWrapper(F("token_amount") * Coalesce(Subquery(
+                Property.objects.filter(slug=OuterRef("property_id")).values("token_price")[:1]), Value(0),
+                output_field=DecimalField(max_digits=12, decimal_places=2)),
+                output_field=DecimalField(max_digits=24, decimal_places=2)),
+            description_en="Units × the property's current unit price.",
+            description_ar="الوحدات × سعر الوحدة الحالي للعقار."),
+        Col("developer", "Developer", "المطور", annot=Subquery(
+            Property.objects.filter(slug=OuterRef("property_id")).values("developer_account__company_name")[:1]),
+            default=False),
         Col("pct", "Ownership %", "نسبة الملكية %", type="percent", field="ownership_percentage"),
         Col("distributions", "Distributions received (USD)", "التوزيعات المستلمة (دولار)", type="money",
             field="total_distributions", agg="sum", default=False),
@@ -422,16 +709,30 @@ class ChainTransactions(Dataset):
     party_field = "wallet__user"
     test_field = "wallet__user__is_test"
     default_sort = "-created_at"
-    search_fields = ("tx_hash", "wallet__wallet_address", "wallet__user__email", "token_symbol")
+    description_en = ("Movements recorded on the blockchain (mints and transfers), each with the purchase, deal "
+                      "or transfer it belongs to. Settlements made in the platform ledger only (no contract yet) "
+                      "are not chain transactions and are not listed here.")
+    description_ar = ("الحركات المسجلة على البلوكشين (إصدار ونقل)، كل منها مع عملية الشراء أو الصفقة أو التحويل "
+                      "التابعة لها. التسويات التي تمت في سجل المنصة فقط (بدون عقد بعد) ليست معاملات بلوكشين ولا تظهر هنا.")
+    search_fields = ("tx_hash", "wallet__wallet_address", "wallet__user__email", "token_symbol", "counterparty",
+                     "contract_address", "property_slug")
     columns = [
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
         Col("hash", "Transaction id", "معرف المعاملة", type="hash", field="tx_hash"),
         Col("type", "Operation", "العملية", type="status", field="tx_type"),
+        Col("direction", "Direction", "الاتجاه", type="status", field="direction",
+            choices={"in": ("Received", "وارد"), "out": ("Sent", "صادر")}),
         Col("wallet", "Wallet", "المحفظة", type="address", field="wallet__wallet_address"),
         Col("party", "Account", "الحساب", field="wallet__user__email", category="personal",
             link=("investor", "wallet__user_id")),
+        Col("counterparty", "Other wallet", "المحفظة الأخرى", type="address", field="counterparty"),
+        Col("property", "Property", "العقار", field="property_slug", link=("property_slug", "property_slug")),
         Col("symbol", "Token", "الرمز", field="token_symbol"),
-        Col("amount", "Quantity / value", "الكمية / القيمة", type="number", field="amount"),
+        Col("units", "Units", "الوحدات", type="int", field="units", agg="sum"),
+        Col("amount", "Value (USD)", "القيمة (دولار)", type="money", field="amount"),
+        Col("linked", "Belongs to", "تابعة لـ", type="ref", value=lambda o: _linked_ref(o),
+            link=("chain_record", "pk")),
+        Col("contract", "Contract", "العقد", type="address", field="contract_address", default=False),
         Col("status", "Status", "الحالة", type="status", field="status"),
         Col("block", "Block", "الكتلة", type="int", field="block_number", default=False),
         Col("chain", "Chain", "الشبكة", type="int", field="chain_id", default=False),
@@ -439,10 +740,15 @@ class ChainTransactions(Dataset):
     filters = [Filter("type", "Operation", "العملية", "multi", field="tx_type", choices=lambda: {
         s: (s, s) for s in WalletTransaction.objects.order_by().values_list("tx_type", flat=True).distinct()}),
         Filter("status", "Status", "الحالة", "multi", field="status", choices=lambda: {
-            s: (s, s) for s in WalletTransaction.objects.order_by().values_list("status", flat=True).distinct()})]
+            s: (s, s) for s in WalletTransaction.objects.order_by().values_list("status", flat=True).distinct()}),
+        Filter("property", "Property", "العقار", "choice", field="property_slug", choices=lambda: {
+            p.slug: (p.name, p.name_ar or p.name) for p in Property.objects.only("slug", "name", "name_ar")}),
+        Filter("unlinked", "Not linked to a record", "غير مربوطة بعملية", "bool",
+               apply=lambda qs, v: qs.filter(source_type="") if v in (True, "true", "1") else qs)]
 
     def base_queryset(self):
-        return WalletTransaction.objects.select_related("wallet__user")
+        # Only real chain transactions: an off-chain settlement carries the "offchain:<id>" marker.
+        return WalletTransaction.objects.select_related("wallet__user").exclude(tx_hash__startswith="offchain:")
 
 
 @register

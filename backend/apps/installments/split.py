@@ -397,6 +397,8 @@ def split_plan(plan, units: int, to_user, *, inv, acquired_price, cost_source: s
         def part(value):
             return _q(Decimal(value or 0) * units / total_units)
 
+        # The new plan's purchase takes over its share of the plan's own (primary) purchase, which is
+        # reduced by the same — so the units and value sold from the offering stay whole.
         amount, fee, discount = part(inv.amount_invested), part(inv.fee_amount), part(inv.discount_amount)
         down = terms["down_payment"] if inv.down_payment_amount is not None else None
         new_inv = Investment.objects.create(
@@ -408,6 +410,18 @@ def split_plan(plan, units: int, to_user, *, inv, acquired_price, cost_source: s
             is_installment=True, down_payment_amount=down, fee_amount=fee,
             discount_amount=discount, installment_plan=new_plan,
         )
+        # A plan taken over whole is held by its taker's purchase (bought at their price): the units
+        # sold leave THAT holding too, at its own price (its cost basis and certificate). The first
+        # buyer's figures were frozen when they handed the plan over.
+        from apps.investments.services import plan_holding
+
+        holding = plan_holding(plan)
+        if holding is not None and holding.assumed_plan_id == plan.pk:
+            holding.amount_invested = Decimal(holding.amount_invested) - part(holding.amount_invested)
+            holding.token_amount = int(holding.token_amount) - units
+            holding.ownership_percentage = _ownership(holding.token_amount, supply)
+            holding.save(update_fields=["token_amount", "amount_invested", "ownership_percentage", "updated_at"])
+            _refresh_certificate(holding)
         inv.token_amount = int(inv.token_amount) - units
         inv.amount_invested = Decimal(inv.amount_invested) - amount
         inv.fee_amount = Decimal(inv.fee_amount or 0) - fee
@@ -450,5 +464,6 @@ def split_plan(plan, units: int, to_user, *, inv, acquired_price, cost_source: s
             user=to_user, property_slug=slug, property_name=prop.name,
             token_symbol=inv.token_symbol, token_amount=units,
             amount_paid=_q(Decimal(acquired_price) * units), wallet=to_wallet, source=cost_source,
+            plan=plan,
         )
     return new_plan

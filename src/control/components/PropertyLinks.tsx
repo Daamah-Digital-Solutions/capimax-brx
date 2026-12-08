@@ -82,15 +82,15 @@ export function PropertyLinksPanel({ slug }: { slug: string }) {
   if (!d) return null;
   const total = d.owners.reduce((a, o) => a + Number(o.share_percent || 0), 0);
   return (
-    <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+    <section className="mt-4 cc-card p-4 shadow-sm">
+      <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-cc-mist-400">
         <Link2 className="h-3.5 w-3.5" />
         {L("Project, developer & owners", "المشروع والمطور والملاك")}
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
       </h2>
       <div className="grid gap-4 md:grid-cols-3">
         <div>
-          <div className="mb-1 text-[11px] text-slate-400">{L("Project", "المشروع")}</div>
+          <div className="mb-1 text-[11px] text-cc-mist-400">{L("Project", "المشروع")}</div>
           <Select disabled={!editable || busy} value={d.project ?? "__none"} onValueChange={(v) => patch({ project: v === "__none" ? null : v })}>
             <SelectTrigger className="h-9 text-sm">
               <SelectValue />
@@ -106,7 +106,7 @@ export function PropertyLinksPanel({ slug }: { slug: string }) {
           </Select>
         </div>
         <div>
-          <div className="mb-1 text-[11px] text-slate-400">{L("Developer account", "حساب المطور")}</div>
+          <div className="mb-1 text-[11px] text-cc-mist-400">{L("Developer account", "حساب المطور")}</div>
           <Select disabled={!editable || busy} value={d.developer_account ?? "__none"} onValueChange={(v) => patch({ developer_account: v === "__none" ? null : v })}>
             <SelectTrigger className="h-9 text-sm">
               <SelectValue />
@@ -122,25 +122,25 @@ export function PropertyLinksPanel({ slug }: { slug: string }) {
           </Select>
         </div>
         <div>
-          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+          <div className="mb-1 flex justify-between text-[11px] text-cc-mist-400">
             <span>{L("Owners", "الملاك")}</span>
-            <span className={total > 100 ? "text-rose-600" : ""}>{total}% / 100%</span>
+            <span className={total > 100 ? "text-cc-red-600" : ""}>{total}% / 100%</span>
           </div>
           <ul className="space-y-1">
             {d.owners.map((o) => (
-              <li key={o.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-2 py-1 text-sm">
+              <li key={o.id} className="flex items-center justify-between rounded-lg bg-cc-mist-50 px-2 py-1 text-sm">
                 <span className="truncate">{o.owner_name}</span>
                 <span className="flex items-center gap-2">
-                  <span className="tabular-nums text-slate-500">{Number(o.share_percent)}%</span>
+                  <span className="tabular-nums text-cc-mist-500">{Number(o.share_percent)}%</span>
                   {editable && (
-                    <button className="text-slate-300 hover:text-rose-600" onClick={() => removeOwner(o.id)} title={L("Remove", "إزالة")}>
+                    <button className="text-cc-mist-300 hover:text-cc-red-600" onClick={() => removeOwner(o.id)} title={L("Remove", "إزالة")}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </span>
               </li>
             ))}
-            {!d.owners.length && <li className="text-xs text-slate-400">{L("No owner linked yet.", "لم يُربط مالك بعد.")}</li>}
+            {!d.owners.length && <li className="text-xs text-cc-mist-400">{L("No owner linked yet.", "لم يُربط مالك بعد.")}</li>}
           </ul>
           {editable && (
             <div className="mt-2 flex gap-1">

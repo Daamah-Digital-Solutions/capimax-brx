@@ -124,11 +124,11 @@ export default function RentPeriodsPage() {
   };
 
   const tiles: [string, number, string, string?][] = [
-    [L("Rent collected", "الإيجار المحصل"), collected, "text-[#0b1f3a]"],
-    [L("Expenses", "المصروفات"), expenses, "text-rose-600"],
-    [L("Net income", "صافي الدخل"), net, "text-[#0b1f3a]"],
-    [L("Distributed to investors", "الموزع على المستثمرين"), distributed, "text-emerald-700"],
-    [L("Not distributed yet", "لم يُوزع بعد"), remaining, remaining > 0 ? "text-amber-600" : "text-slate-500", L("Net income not yet paid out in a distribution.", "صافي الدخل الذي لم يُصرف بعد في توزيع.")],
+    [L("Rent collected", "الإيجار المحصل"), collected, "text-cc-ink-900"],
+    [L("Expenses", "المصروفات"), expenses, "text-cc-red-600"],
+    [L("Net income", "صافي الدخل"), net, "text-cc-ink-900"],
+    [L("Distributed to investors", "الموزع على المستثمرين"), distributed, "text-cc-green-700"],
+    [L("Not distributed yet", "لم يُوزع بعد"), remaining, remaining > 0 ? "text-cc-amber-600" : "text-cc-mist-500", L("Net income not yet paid out in a distribution.", "صافي الدخل الذي لم يُصرف بعد في توزيع.")],
   ];
 
   return (
@@ -156,7 +156,7 @@ export default function RentPeriodsPage() {
               </SelectContent>
             </Select>
             {editable && (
-              <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => setEditing("new")}>
+              <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => setEditing("new")}>
                 <Plus className="h-4 w-4" />
                 {L("Add a period", "إضافة فترة")}
               </Button>
@@ -167,10 +167,10 @@ export default function RentPeriodsPage() {
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {tiles.map(([label, v, color, hint]) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm" title={hint}>
-            <div className="text-[11px] text-slate-500">{label}</div>
+          <div key={label} className="cc-card p-3 shadow-sm" title={hint}>
+            <div className="text-[11px] text-cc-mist-500">{label}</div>
             <div className={cn("mt-1 text-xl font-semibold tabular-nums", color)} dir="ltr">
-              {summary.isLoading ? <Loader2 className="h-4 w-4 animate-spin text-slate-300" /> : fmtMoney(v)}
+              {summary.isLoading ? <Loader2 className="h-4 w-4 animate-spin text-cc-mist-300" /> : fmtMoney(v)}
             </div>
           </div>
         ))}
@@ -184,32 +184,32 @@ export default function RentPeriodsPage() {
               const net = r.collected - r.expenses;
               return (
                 <div key={r.name} className="grid items-center gap-2 sm:grid-cols-[14rem_1fr_auto]">
-                  <button className="truncate text-start text-sm text-[#1d4f91] hover:underline" onClick={() => p && setProp(p.pk)} title={r.name}>
+                  <button className="truncate text-start text-sm text-cc-green-700 hover:underline" onClick={() => p && setProp(p.pk)} title={r.name}>
                     {r.name}
-                    <span className="ms-1 text-[11px] text-slate-400">· {fmtNumber(r.n)} {L("periods", "فترة")}</span>
+                    <span className="ms-1 text-[11px] text-cc-mist-400">· {fmtNumber(r.n)} {L("periods", "فترة")}</span>
                   </button>
-                  <div className="flex h-3 overflow-hidden rounded-full bg-slate-100" style={{ width: `${(r.collected / maxCollected) * 100}%`, minWidth: "2rem" }}>
+                  <div className="flex h-3 overflow-hidden rounded-full bg-cc-mist-100" style={{ width: `${(r.collected / maxCollected) * 100}%`, minWidth: "2rem" }}>
                     {r.collected > 0 && (
                       <>
-                        <div className="h-full bg-rose-400" style={{ width: `${(r.expenses / r.collected) * 100}%` }} title={`${L("Expenses", "المصروفات")} ${fmtMoney(r.expenses)}`} />
-                        <div className="h-full bg-emerald-500" style={{ width: `${(Math.max(0, r.distributed) / r.collected) * 100}%` }} title={`${L("Distributed", "الموزع")} ${fmtMoney(r.distributed)}`} />
-                        <div className="h-full bg-amber-400" style={{ width: `${(Math.max(0, r.remaining) / r.collected) * 100}%` }} title={`${L("Not distributed yet", "لم يُوزع بعد")} ${fmtMoney(r.remaining)}`} />
+                        <div className="h-full bg-cc-red-600" style={{ width: `${(r.expenses / r.collected) * 100}%` }} title={`${L("Expenses", "المصروفات")} ${fmtMoney(r.expenses)}`} />
+                        <div className="h-full bg-cc-green-500" style={{ width: `${(Math.max(0, r.distributed) / r.collected) * 100}%` }} title={`${L("Distributed", "الموزع")} ${fmtMoney(r.distributed)}`} />
+                        <div className="h-full bg-cc-amber-600" style={{ width: `${(Math.max(0, r.remaining) / r.collected) * 100}%` }} title={`${L("Not distributed yet", "لم يُوزع بعد")} ${fmtMoney(r.remaining)}`} />
                       </>
                     )}
                   </div>
-                  <div className="text-end text-xs tabular-nums text-slate-600" dir="ltr">
-                    {fmtMoney(r.collected, true)} <span className="text-slate-400">· {L("net", "صافي")} {fmtMoney(net, true)}</span>
+                  <div className="text-end text-xs tabular-nums text-cc-mist-600" dir="ltr">
+                    {fmtMoney(r.collected, true)} <span className="text-cc-mist-400">· {L("net", "صافي")} {fmtMoney(net, true)}</span>
                   </div>
                 </div>
               );
             })}
           </div>
-          <div className="mt-3 flex flex-wrap gap-4 text-[11px] text-slate-500">
+          <div className="mt-3 flex flex-wrap gap-4 text-[11px] text-cc-mist-500">
             {(
               [
-                ["bg-rose-400", L("Expenses", "المصروفات")],
-                ["bg-emerald-500", L("Distributed", "الموزع")],
-                ["bg-amber-400", L("Not distributed yet", "لم يُوزع بعد")],
+                ["bg-cc-red-600", L("Expenses", "المصروفات")],
+                ["bg-cc-green-500", L("Distributed", "الموزع")],
+                ["bg-cc-amber-600", L("Not distributed yet", "لم يُوزع بعد")],
               ] as const
             ).map(([c, t]) => (
               <span key={t} className="inline-flex items-center gap-1.5">
@@ -222,14 +222,14 @@ export default function RentPeriodsPage() {
       )}
 
       {selected && (
-        <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-          <Link to={recordPath("property", selected.slug || selected.pk)} className="text-[#1d4f91] hover:underline">
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-cc-mist-500">
+          <Link to={recordPath("property", selected.slug || selected.pk)} className="text-cc-green-700 hover:underline">
             {L("Open the property profile", "فتح ملف العقار")}
           </Link>
           {selected.slug && (
             <Link
-              to={dataPath("distributions", { pin: { property_id: selected.slug } }, `${L("Distributions", "التوزيعات")} · ${selected.name}`)}
-              className="text-[#1d4f91] hover:underline"
+              to={dataPath("distributions", { pin: { property_id: selected.slug } }, { en: `Distributions · ${selected.name}`, ar: `التوزيعات · ${selected.name}` })}
+              className="text-cc-green-700 hover:underline"
             >
               {L("Its distributions", "توزيعاته")}
             </Link>
@@ -254,7 +254,7 @@ export default function RentPeriodsPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 px-2 text-rose-600 hover:bg-rose-50"
+                      className="h-7 px-2 text-cc-red-600 hover:bg-cc-red-100"
                       disabled={!rec || !!rec.distribution}
                       title={rec?.distribution ? L("Linked to a distribution — unlink it first.", "مرتبطة بتوزيع — افصلها أولاً.") : L("Delete", "حذف")}
                       onClick={() => remove(r._id, refreshRow)}
@@ -430,7 +430,7 @@ function RentDialog({
           </div>
         </div>
         {f.distribution && (
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+          <div className="flex items-center gap-2 text-xs text-cc-mist-500">
             {(() => {
               const d = dists.data?.rows.find((x) => x._id === f.distribution);
               return d?.status ? <StatusBadge value={String(d.status)} /> : null;
@@ -442,7 +442,7 @@ function RentDialog({
           <Button variant="outline" onClick={onClose}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button disabled={!valid || busy} onClick={save} className="bg-[#0f2744] hover:bg-[#163a63]">
+          <Button disabled={!valid || busy} onClick={save} className="bg-cc-ink-900 hover:bg-cc-ink-800">
             {busy && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {period ? L("Save changes", "حفظ التغييرات") : L("Add period", "إضافة الفترة")}
           </Button>

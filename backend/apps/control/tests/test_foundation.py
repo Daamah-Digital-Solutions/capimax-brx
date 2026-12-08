@@ -153,11 +153,12 @@ class MakerCheckerTests(TestCase):
         self.assertTrue(AuditLog.objects.filter(action="request", target_id=str(req.pk)).exists())
 
     def test_same_person_cannot_approve(self):
+        # finance may both file and approve — still never their own request
         req = approvals.request_approval(
-            ApprovalRequest.Kind.BALANCE_ADJUSTMENT, maker=self.checker, reason="Self test",
+            ApprovalRequest.Kind.BALANCE_ADJUSTMENT, maker=self.maker, reason="Self test",
             payload={"user_id": str(self.inv.pk), "direction": "credit", "amount": "5", "memo": "x"})
         with self.assertRaises(approvals.ApprovalError) as cm:
-            approvals.approve(req.pk, checker=self.checker)
+            approvals.approve(req.pk, checker=self.maker)
         self.assertEqual(cm.exception.code, "same_person")
         self.assertEqual(balance(self.inv), Decimal("100"))
 

@@ -1,22 +1,24 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { FileDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowDownRight, FileDown } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
+import { EMPTY_REFINE, ReportRefine, refineBody, type Refine } from "../components/ReportRefine";
+import { useLibrary } from "./reportParts";
 import { recordPath } from "../drill";
+import { moduleOf } from "../nav";
 import { fmtNumber } from "../format";
 import { CellValue } from "../components/Cell";
 import { DataTable } from "../components/DataTable";
-import { ErrorBox, Loading, PageHeader } from "../components/Page";
+import { Btn, ErrorBox, Loading, PageHeader, SectionTitle, Tabs } from "../components/Page";
 import { PeriodPicker, presetPeriod, type Preset } from "../components/PeriodPicker";
 import { DocumentActions, ExceptionActions } from "../components/RowActions";
 import { PropertyLinksPanel } from "../components/PropertyLinks";
 import { useStartJob } from "../useJob";
-import type { ColumnMeta, Period, QueryParams, Row } from "../types";
+import type { ColumnMeta, Drill, Period, QueryParams, Row } from "../types";
 
 interface ProfileField {
   key: string;
@@ -28,6 +30,8 @@ interface ProfileField {
   category: string;
   choices: Record<string, [string, string]>;
   link: { entity: string; id: string } | null;
+  currency?: string | null;
+  drill?: Drill | null;
   description_en: string;
   description_ar: string;
 }
@@ -50,7 +54,7 @@ interface Profile {
 // Statements downloadable from a profile (M02-D, M04-D, M06-D, M08-D).
 const STATEMENTS: Record<string, { code: string; en: string; ar: string }> = {
   investor: { code: "R-07", en: "Investor statement", ar: "كشف المستثمر" },
-  property: { code: "R-12", en: "Buyers & holders statement", ar: "كشف المشترين والحاملين" },
+  property: { code: "R-12", en: "Buyers & holders statement", ar: "كشف المشترين والحائزين" },
   lp: { code: "R-25", en: "Provider account statement", ar: "كشف حساب المزود" },
   broker: { code: "R-39", en: "Broker statement", ar: "كشف الوسيط" },
 };
@@ -78,7 +82,12 @@ export default function RecordPage() {
   const p = q.data!;
   const sections = p.sections.filter((s) => s.total > 0).concat(p.sections.filter((s) => s.total === 0));
   const current = sections.find((s) => s.key === tab) ?? sections[0];
-  const status = p.fields.find((f) => f.type === "status" && f.value);
+  // The record's own status first — a payment's purpose or gateway is also a coded column, but not its status.
+  const status =
+    ["status", "account_status", "state", "stage", "review"].map((k) => p.fields.find((f) => f.key === k && f.value)).find(Boolean) ??
+    p.fields.find((f) => f.type === "status" && f.value);
+  // A party's verification sits beside its status in the header (Sumsub for investors, business checks for companies).
+  const verification = p.fields.find((f) => (f.key === "kyc" || f.key === "kyb") && f.value && f !== status);
   const stmt = STATEMENTS[p.entity];
   const groups = Object.entries(
     p.fields.reduce<Record<string, ProfileField[]>>((acc, f) => {
@@ -88,98 +97,135 @@ export default function RecordPage() {
     }, {}),
   );
 
+  const Icon = moduleOf(p.module)?.icon;
+  const linked = sections.filter((s) => s.total > 0);
+  const openSection = (key: string) => {
+    setTab(key);
+    requestAnimationFrame(() => document.getElementById("cc-linked")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+
   return (
-    <div>
-      <PageHeader
-        code={p.module}
-        title={p.title}
-        crumbs={[{ label: L(p.dataset_en, p.dataset_ar), to: `/control/data/${p.dataset}` }, { label: p.ref }]}
-        actions={
-          <>
-            {status && <CellValue col={asCol(status)} value={status.value} />}
+    <div className="space-y-6">
+      <PageHeader code={p.module} title="" crumbs={[{ label: L(p.dataset_en, p.dataset_ar), to: `/control/data/${p.dataset}` }, { label: p.ref }]} bare />
+
+      {/* identity band */}
+      <section className="cc-hero cc-rise relative -mt-4 overflow-hidden rounded-[26px] p-6 md:p-7">
+        <div className="cc-grid-texture pointer-events-none absolute inset-0" />
+        <div className="relative flex flex-wrap items-start justify-between gap-5">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-cc-green-300 ring-1 ring-white/15">
+              {Icon ? <Icon className="h-6 w-6" /> : null}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold uppercase tracking-[0.16em] text-cc-green-300 rtl:tracking-normal">{L(p.dataset_en, p.dataset_ar)}</div>
+              <h1 className="mt-1 break-words text-[28px] font-extrabold leading-tight tracking-tight text-white">{p.title}</h1>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {p.ref && p.ref !== p.title && (
+                  <span className="rounded-lg bg-white/10 px-2 py-1 font-mono text-[12px] font-semibold text-white/85 ring-1 ring-white/10" dir="ltr">
+                    {p.ref}
+                  </span>
+                )}
+                {status && <CellValue col={asCol(status)} value={status.value} />}
+                {verification && (
+                  <span className="inline-flex items-center gap-1.5 text-[12px] text-white/60">
+                    {L(verification.en, verification.ar)}
+                    <CellValue col={asCol(verification)} value={verification.value} />
+                  </span>
+                )}
+                {p.resolved_from && (
+                  <span className="rounded-lg bg-white/5 px-2 py-1 text-[12px] text-white/60">
+                    {L("Opened from", "فُتح من")} <span className="font-mono text-white/80" dir="ltr">{p.resolved_from.ref ?? p.resolved_from.id}</span>
+                  </span>
+                )}
+                {p.source && (
+                  <span className="rounded-lg bg-white/5 px-2 py-1 text-[12px] text-white/60">
+                    {L("Created by", "أنشأه")}{" "}
+                    <Link className="font-mono text-cc-green-300 underline-offset-2 hover:underline" dir="ltr" to={recordPath(p.source.entity, p.source.id)}>
+                      {p.source.ref ?? p.source.id}
+                    </Link>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             {stmt && (
-              <Button size="sm" className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => setStmtOpen(true)}>
+              <Btn variant="accent" onClick={() => setStmtOpen(true)}>
                 <FileDown className="h-4 w-4" />
                 {L(stmt.en, stmt.ar)}
-              </Button>
+              </Btn>
             )}
-          </>
-        }
-      />
-      {p.resolved_from && (
-        <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-800">
-          {L("Opened from", "فُتح من")} <span className="font-mono">{p.resolved_from.ref ?? p.resolved_from.id}</span>
+            {p.entity === "document" && <DocumentActions hero row={{ _id: p.id, archive: p.fields.find((f) => f.key === "archive")?.value } as Row} />}
+            {p.entity === "exception" && <ExceptionActions hero row={{ _id: p.id, ref: p.ref, status: status?.value } as Row} refresh={() => q.refetch()} />}
+          </div>
         </div>
-      )}
-      {p.source && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-          {L("Created by", "أنشأه")}{" "}
-          <Link className="font-mono underline" to={recordPath(p.source.entity, p.source.id)}>
-            {p.source.ref ?? p.source.id}
-          </Link>
-        </div>
-      )}
+
+        {/* linked records at a glance */}
+        {linked.length > 0 && (
+          <div className="relative mt-6 grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
+            {linked.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => openSection(s.key)}
+                className="group rounded-2xl bg-white/[0.06] p-3.5 text-start ring-1 ring-white/10 transition hover:bg-white/[0.11] hover:ring-cc-green-400/40"
+              >
+                <div className="cc-num text-[22px] font-extrabold leading-none text-white">{fmtNumber(s.total)}</div>
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] font-medium text-white/60 group-hover:text-white/85">
+                  <span className="truncate" title={pick(s)}>{pick(s)}</span>
+                  <ArrowDownRight className="h-3.5 w-3.5 shrink-0 text-cc-green-300 opacity-0 transition group-hover:opacity-100 rtl:-scale-x-100" />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
 
       <div className="grid gap-4 xl:grid-cols-3">
-        {groups.map(([g, fields]) => (
-          <section key={g} className={cn("rounded-2xl border border-slate-200 bg-white p-4 shadow-sm", g === "general" && fields.length > 8 && "xl:col-span-2")}>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">{L(CATEGORY[g][0], CATEGORY[g][1])}</h2>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+        {groups.map(([g, fields]) => {
+          const wide = g === "general" && fields.length > 8;
+          return (
+          <section key={g} className={cn("cc-card cc-rise p-5", wide && "xl:col-span-2")}>
+            <h2 className="mb-4 flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.12em] text-cc-mist-500 rtl:tracking-normal">
+              <span className="h-1.5 w-1.5 rounded-full bg-cc-green-500" />
+              {L(CATEGORY[g][0], CATEGORY[g][1])}
+            </h2>
+            <dl className={cn("grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2", wide ? "2xl:grid-cols-3" : "xl:grid-cols-1")}>
               {fields.map((f) => (
-                <div key={f.key} className="min-w-0">
-                  <dt className="text-[11px] text-slate-400" title={pick({ en: f.description_en, ar: f.description_ar }) || undefined}>
+                <div key={f.key} className="min-w-0 border-b border-cc-mist-100 pb-3">
+                  <dt className="mb-1 text-[11.5px] font-medium text-cc-mist-500" title={pick({ en: f.description_en, ar: f.description_ar }) || undefined}>
                     {pick(f)}
                   </dt>
-                  <dd className="break-words text-sm text-slate-800 [overflow-wrap:anywhere]">
-                    <CellValue col={asCol(f)} value={f.value} row={f.link ? ({ _id: p.id, _links: { [f.key]: f.link } } as Row) : undefined} />
+                  <dd className="break-words text-[14px] font-semibold text-cc-ink-900 [overflow-wrap:anywhere]">
+                    <CellValue col={asCol(f)} value={f.value}
+                      row={f.link || f.currency || f.drill ? ({ _id: p.id, _links: f.link ? { [f.key]: f.link } : {},
+                                                     _ccy: f.currency ? { [f.key]: f.currency } : undefined,
+                                                     _drills: f.drill ? { [f.key]: f.drill } : undefined } as Row) : undefined} />
                   </dd>
                 </div>
               ))}
             </dl>
           </section>
-        ))}
+          );
+        })}
       </div>
 
       {p.entity === "property" && <PropertyLinksPanel slug={p.id} />}
-      {p.entity === "document" && (
-        <div className="mt-4 flex justify-end">
-          <DocumentActions row={{ _id: p.id, archive: p.fields.find((f) => f.key === "archive")?.value } as Row} />
-        </div>
-      )}
-      {p.entity === "exception" && (
-        <div className="mt-4 flex justify-end">
-          <ExceptionActions row={{ _id: p.id, ref: p.ref, status: status?.value } as Row} refresh={() => q.refetch()} />
-        </div>
-      )}
 
       {sections.length > 0 && (
-        <div className="mt-6">
-          <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
-            {sections.map((s) => (
-              <button
-                key={s.key}
-                onClick={() => setTab(s.key)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition",
-                  s.key === current?.key ? "bg-[#0f2744] font-medium text-white shadow-sm" : s.total ? "text-slate-700 hover:bg-slate-50" : "text-slate-300 hover:bg-slate-50",
-                )}
-              >
-                {pick(s)}
-                <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", s.key === current?.key ? "bg-white/20" : "bg-slate-100 text-slate-500")}>{fmtNumber(s.total)}</span>
-              </button>
-            ))}
-          </div>
+        <div id="cc-linked" className="scroll-mt-24">
+          <SectionTitle hint={L("Everything linked to this record — open any row for its own profile.", "كل ما يرتبط بهذا السجل — افتح أي صف لرؤية ملفه.")}>
+            {L("Linked records", "السجلات المرتبطة")}
+          </SectionTitle>
+          <Tabs value={current?.key ?? ""} onChange={setTab} items={sections.map((s) => ({ key: s.key, label: pick(s), count: s.total, muted: !s.total }))} />
           {current && (
-            <>
-              <DataTable
-                key={`${p.id}:${current.key}`}
-                dataset={current.dataset}
-                locked={{ pin: current.pin, include_test: true } as QueryParams}
-                title={pick(current)}
-                compact
-                rowActions={current.dataset === "documents" ? (r) => <DocumentActions row={r} /> : current.dataset === "exceptions" ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} /> : undefined}
-              />
-            </>
+            <DataTable
+              key={`${p.id}:${current.key}`}
+              dataset={current.dataset}
+              locked={{ pin: current.pin, include_test: true } as QueryParams}
+              title={pick(current)}
+              compact
+              rowActions={current.dataset === "documents" ? (r) => <DocumentActions row={r} /> : current.dataset === "exceptions" ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} /> : undefined}
+            />
           )}
         </div>
       )}
@@ -214,33 +260,36 @@ export function StatementDialog({ code, title, subjectId, onClose }: { code: str
   const [preset, setPreset] = useState<Preset>("all");
   const [period, setPeriod] = useState<Period>(presetPeriod("all"));
   const [format, setFormat] = useState("pdf");
+  const [refine, setRefine] = useState<Refine>(EMPTY_REFINE);
+  const report = useLibrary().data?.reports.find((r) => r.code === code);
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-2xl rounded-3xl border-cc-mist-200 p-7">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="text-[18px] font-extrabold text-cc-ink-900">{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <PeriodPicker preset={preset} period={period} onChange={(a, b) => { setPreset(a); setPeriod(b); }} />
-          <div className="flex gap-2">
+          {report && <ReportRefine report={report} value={refine} onChange={setRefine} className="rounded-2xl bg-cc-mist-50 p-3" />}
+          <div className="grid grid-cols-3 gap-2.5">
             {["pdf", "xlsx", "csv"].map((f) => (
-              <button key={f} onClick={() => setFormat(f)} className={cn("rounded-lg border px-4 py-2 text-sm uppercase", format === f ? "border-[#c9a227] bg-[#fdf8e6] font-semibold" : "border-slate-200")}>
+              <button key={f} onClick={() => setFormat(f)} className={cn("rounded-2xl border px-4 py-3 text-[13px] font-semibold uppercase transition", format === f ? "border-cc-green-500 bg-cc-green-50 text-cc-ink-900 ring-2 ring-cc-green-500/20" : "border-cc-mist-200 text-cc-mist-600 hover:border-cc-green-300")}>
                 {f === "xlsx" ? "Excel" : f}
               </button>
             ))}
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{L("Cancel", "إلغاء")}</Button>
-          <Button
-            className="bg-[#0f2744] hover:bg-[#163a63]"
+        <DialogFooter className="gap-2 sm:gap-2">
+          <Btn variant="ghost" onClick={onClose}>{L("Cancel", "إلغاء")}</Btn>
+          <Btn
+            variant="primary"
             onClick={async () => {
-              const j = await startJob(`/reports/${code}/export/`, { format, period, subject_id: subjectId });
+              const j = await startJob(`/reports/${code}/export/`, { format, period, subject_id: subjectId, ...refineBody(refine) });
               if (j) onClose();
             }}
           >
             {L("Prepare statement", "تجهيز الكشف")}
-          </Button>
+          </Btn>
         </DialogFooter>
       </DialogContent>
     </Dialog>

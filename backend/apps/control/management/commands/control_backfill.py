@@ -12,7 +12,7 @@ import json
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from apps.control import audit, fx, ledger, linking, platform_ledger
+from apps.control import audit, fx, ledger, linking, platform_ledger, snapshots
 
 
 class _DryRun(Exception):
@@ -42,6 +42,9 @@ class Command(BaseCommand):
             ("property_parties", linking.backfill_property_parties),
             ("commissions_fifo", linking.backfill_commissions),
             ("platform_ledger", platform_ledger.backfill),
+            # B5: month ends before the first snapshot, rebuilt from the dated records (last, so
+            # the ledger links and balances above are in place)
+            ("month_end_snapshots", snapshots.backfill_month_ends),
         ]
         if opts["dry_run"]:
             # One transaction, rolled back at the end: shows every count, writes nothing.

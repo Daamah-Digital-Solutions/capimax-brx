@@ -19,6 +19,7 @@ urlpatterns = [
     path("kpis/compute/", insights.KpiComputeView.as_view()),
     path("kpis/<str:code>/", insights.KpiDetailView.as_view()),
     path("dashboard/", insights.DashboardScreensView.as_view()),
+    path("dashboard/<str:screen>/export/", insights.DashboardExportView.as_view()),
     path("dashboard/<str:screen>/", insights.DashboardView.as_view()),
     # Reports (M14): library, statements, templates, schedules
     path("reports/", reporting.ReportLibraryView.as_view()),
@@ -34,6 +35,7 @@ urlpatterns = [
     path("reports/<str:code>/export/", reporting.ReportExportView.as_view()),
     # Data quality & history (M14)
     path("quality/", history.QualityView.as_view()),
+    path("quality/export/", history.QualityExportView.as_view()),
     path("dictionary/", history.DictionarySummaryView.as_view()),
     path("dictionary/seed/", history.DictionarySeedView.as_view()),
     path("dictionary/<int:pk>/", history.DictionaryEntryView.as_view()),
@@ -49,6 +51,7 @@ urlpatterns = [
     path("finance/reconciliation/", finance.ReconStatusView.as_view()),
     path("finance/reconciliation/run/", finance.ReconRunView.as_view()),
     path("finance/accounts/", finance.AccountListView.as_view()),
+    path("finance/bank-reveal/", finance.BankRevealView.as_view()),
     path("finance/accounts/<str:pk>/", finance.AccountDetailView.as_view()),
     path("finance/statements/import/", finance.StatementImportView.as_view()),
     path("finance/statements/rematch/", finance.StatementRematchView.as_view()),
@@ -82,6 +85,7 @@ urlpatterns = [
     path("staff/directory/", ops.StaffDirectoryView.as_view()),
     path("staff/<str:pk>/role/", ops.StaffAssignView.as_view()),
     # Exceptions
+    path("tickets/<str:pk>/action/", ops.TicketActionView.as_view()),
     path("exceptions/<str:pk>/action/", ops.ExceptionActionView.as_view()),
     # Documents archive
     path("documents/<str:pk>/view/", ops.DocumentFileView.as_view()),

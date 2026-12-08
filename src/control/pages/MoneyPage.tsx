@@ -6,7 +6,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip as R
 import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
-import { dataPath } from "../drill";
+import { dataPath, type Title } from "../drill";
 import { fmtMoney, fmtNumber, toNum } from "../format";
 import { DataTable, useDatasetMeta } from "../components/DataTable";
 import { KpiCard, useKpiDefs } from "../components/Kpi";
@@ -19,7 +19,7 @@ type Book = (typeof BOOKS)[number];
 
 const BOOK_STYLE: Record<Book, { color: string; icon: typeof Banknote; en: string; ar: string; short: [string, string]; note: [string, string] }> = {
   revenue: {
-    color: "#c9a227",
+    color: "#2FAD6F",
     icon: Banknote,
     en: "Platform revenue & fees",
     ar: "إيرادات المنصة ورسومها",
@@ -27,7 +27,7 @@ const BOOK_STYLE: Record<Book, { color: string; icon: typeof Banknote; en: strin
     note: ["The platform's own money: fees earned, net of what it gives back.", "أموال المنصة الخاصة: الرسوم المحققة بعد خصم ما تردّه."],
   },
   client_money: {
-    color: "#0f2744",
+    color: "#0A2928",
     icon: Landmark,
     en: "Client money",
     ar: "أموال العملاء",
@@ -35,7 +35,7 @@ const BOOK_STYLE: Record<Book, { color: string; icon: typeof Banknote; en: strin
     note: ["Cash that entered or left the platform from or to clients — never mixed with revenue.", "النقد الداخل إلى المنصة أو الخارج منها من العملاء وإليهم — لا يُخلط أبداً بالإيرادات."],
   },
   payable: {
-    color: "#0f766e",
+    color: "#1F5A56",
     icon: HandCoins,
     en: "Party payables",
     ar: "مستحقات الأطراف",
@@ -163,7 +163,7 @@ export default function MoneyPage() {
     const d = new Date(`${s}-01T00:00:00`);
     return isNaN(d.getTime()) ? s : d.toLocaleDateString(lang === "ar" ? "ar-EG" : "en-GB", { month: "short", year: "2-digit" });
   };
-  const drill = (filters: Record<string, unknown>, title: string, where?: Record<string, unknown>) =>
+  const drill = (filters: Record<string, unknown>, title: Title, where?: Record<string, unknown>) =>
     dataPath("platform_ledger", { filters, period, ...(where ? { where } : {}) }, title);
   const cm = byBook.client_money;
   const cmIn = cm.cats.filter((c) => c.amount > 0).reduce((a, c) => a + c.amount, 0);
@@ -201,26 +201,26 @@ export default function MoneyPage() {
             const bk = byBook[b];
             const max = Math.max(1, ...bk.cats.map((c) => Math.abs(c.amount)));
             return (
-              <section key={b} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <section key={b} className="flex flex-col cc-card p-4 shadow-sm">
                 <div className="mb-1 flex items-center gap-2">
                   <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: `${st.color}14`, color: st.color }}>
                     <Icon className="h-4 w-4" />
                   </span>
-                  <h2 className="text-sm font-semibold text-[#0b1f3a]">{L(st.en, st.ar)}</h2>
+                  <h2 className="text-sm font-semibold text-cc-ink-900">{L(st.en, st.ar)}</h2>
                 </div>
-                <p className="mb-3 text-[11px] leading-snug text-slate-500">{L(...st.note)}</p>
-                <Link to={drill({ book: [b] }, L(st.en, st.ar))} className="mb-1 block text-2xl font-semibold tabular-nums text-[#0b1f3a] hover:text-[#b8860b]" dir="ltr">
+                <p className="mb-3 text-[11px] leading-snug text-cc-mist-500">{L(...st.note)}</p>
+                <Link to={drill({ book: [b] }, { en: st.en, ar: st.ar })} className="mb-1 block text-2xl font-semibold tabular-nums text-cc-ink-900 hover:text-cc-green-700" dir="ltr">
                   {fmtMoney(bk.total)}
                 </Link>
-                <div className="mb-3 text-[11px] text-slate-400">
+                <div className="mb-3 text-[11px] text-cc-mist-400">
                   {fmtNumber(bk.n)} {bk.n === 1 ? L("entry", "قيد") : L("entries", "قيد")}
                   {b === "client_money" && (cmIn || cmOut) ? (
                     <span className="ms-2 inline-flex items-center gap-2">
-                      <span className="inline-flex items-center text-emerald-700" dir="ltr">
+                      <span className="inline-flex items-center text-cc-green-700" dir="ltr">
                         <ArrowDownLeft className="h-3 w-3" />
                         {fmtMoney(cmIn, true)}
                       </span>
-                      <span className="inline-flex items-center text-rose-600" dir="ltr">
+                      <span className="inline-flex items-center text-cc-red-600" dir="ltr">
                         <ArrowUpRight className="h-3 w-3" />
                         {fmtMoney(Math.abs(cmOut), true)}
                       </span>
@@ -228,20 +228,20 @@ export default function MoneyPage() {
                   ) : null}
                 </div>
                 {bk.cats.length === 0 ? (
-                  <p className="mt-auto rounded-lg bg-slate-50 py-3 text-center text-xs text-slate-400">{L("No entries in this period.", "لا توجد قيود في هذه الفترة.")}</p>
+                  <p className="mt-auto rounded-lg bg-cc-mist-50 py-3 text-center text-xs text-cc-mist-400">{L("No entries in this period.", "لا توجد قيود في هذه الفترة.")}</p>
                 ) : (
                   <ul className="mt-auto space-y-1.5">
                     {bk.cats.map((c) => (
                       <li key={c.category}>
-                        <Link to={drill({ book: [b], category: [c.category] }, `${L(st.en, st.ar)} · ${choice("category", c.category)}`)} className="group block rounded-md px-1 py-0.5 hover:bg-slate-50">
+                        <Link to={drill({ book: [b], category: [c.category] }, `${L(st.en, st.ar)} · ${choice("category", c.category)}`)} className="group block rounded-md px-1 py-0.5 hover:bg-cc-mist-50">
                           <div className="flex items-baseline justify-between gap-2 text-xs">
-                            <span className="truncate text-slate-600 group-hover:text-[#0b1f3a]">{choice("category", c.category)}</span>
-                            <span className={cn("tabular-nums font-medium", c.amount < 0 ? "text-rose-600" : "text-slate-800")} dir="ltr">
+                            <span className="truncate text-cc-mist-600 group-hover:text-cc-ink-900">{choice("category", c.category)}</span>
+                            <span className={cn("tabular-nums font-medium", c.amount < 0 ? "text-cc-red-600" : "text-cc-ink-900")} dir="ltr">
                               {fmtMoney(c.amount)}
                             </span>
                           </div>
-                          <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-slate-100">
-                            <div className="h-full rounded-full" style={{ width: `${(Math.abs(c.amount) / max) * 100}%`, background: c.amount < 0 ? "#e11d48" : st.color }} />
+                          <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-cc-mist-100">
+                            <div className="h-full rounded-full" style={{ width: `${(Math.abs(c.amount) / max) * 100}%`, background: c.amount < 0 ? "#C23B3B" : st.color }} />
                           </div>
                         </Link>
                       </li>
@@ -264,15 +264,15 @@ export default function MoneyPage() {
             <div className="h-72" dir="ltr">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={trendRows} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="month" tickFormatter={monthLabel} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
-                  <YAxis tickFormatter={(v) => fmtMoney(v, true)} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} width={70} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E4E9E7" />
+                  <XAxis dataKey="month" tickFormatter={monthLabel} tick={{ fontSize: 11, fill: "#6B7B78" }} axisLine={false} tickLine={false} />
+                  <YAxis tickFormatter={(v) => fmtMoney(v, true)} tick={{ fontSize: 11, fill: "#6B7B78" }} axisLine={false} tickLine={false} width={70} />
                   <RTooltip
                     formatter={(v: number, name: string) => [fmtMoney(v), L(BOOK_STYLE[name as Book]?.en ?? name, BOOK_STYLE[name as Book]?.ar ?? name)]}
                     labelFormatter={(l) => monthLabel(String(l))}
                     contentStyle={{ borderRadius: 12, fontSize: 12 }}
                   />
-                  <Legend formatter={(name: string) => <span className="text-xs text-slate-600">{L(BOOK_STYLE[name as Book]?.en ?? name, BOOK_STYLE[name as Book]?.ar ?? name)}</span>} />
+                  <Legend formatter={(name: string) => <span className="text-xs text-cc-mist-600">{L(BOOK_STYLE[name as Book]?.en ?? name, BOOK_STYLE[name as Book]?.ar ?? name)}</span>} />
                   {BOOKS.map((b) => (
                     <Bar key={b} dataKey={b} fill={BOOK_STYLE[b].color} radius={[3, 3, 0, 0]} maxBarSize={28} />
                   ))}
@@ -285,7 +285,7 @@ export default function MoneyPage() {
         <Card
           title={
             <span className="inline-flex items-center gap-1.5">
-              <Layers className="h-4 w-4 text-[#c9a227]" />
+              <Layers className="h-4 w-4 text-cc-green-500" />
               {L("Statement by", "كشف حسب")}
             </span>
           }
@@ -295,7 +295,7 @@ export default function MoneyPage() {
                 <button
                   key={k}
                   onClick={() => setDim(k)}
-                  className={cn("rounded-md px-2 py-0.5 text-[11px] transition", dim === k ? "bg-[#0f2744] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}
+                  className={cn("rounded-md px-2 py-0.5 text-[11px] transition", dim === k ? "bg-cc-ink-900 text-white" : "bg-cc-mist-100 text-cc-mist-600 hover:bg-cc-mist-200")}
                 >
                   {L(en, ar)}
                 </button>
@@ -313,7 +313,7 @@ export default function MoneyPage() {
           ) : (
             <div className="max-h-72 overflow-y-auto">
               <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-white text-[10px] uppercase text-slate-400">
+                <thead className="sticky top-0 bg-white text-[10px] uppercase text-cc-mist-400">
                   <tr>
                     <th className="py-1.5 text-start font-medium">{L(DIMENSIONS.find((d) => d[0] === dim)![1], DIMENSIONS.find((d) => d[0] === dim)![2])}</th>
                     {BOOKS.map((b) => (
@@ -328,16 +328,16 @@ export default function MoneyPage() {
                   {splitRows.map((r) => {
                     const label = r.key === "" ? L("Not set", "غير محدد") : dim === "category" ? choice("category", r.key) : r.key;
                     return (
-                      <tr key={r.key} className="border-t border-slate-50">
-                        <td className="max-w-[9rem] truncate py-1.5 text-slate-700" title={label}>{label}</td>
+                      <tr key={r.key} className="border-t border-cc-mist-50">
+                        <td className="max-w-[9rem] truncate py-1.5 text-cc-mist-700" title={label}>{label}</td>
                         {BOOKS.map((b) => (
                           <td key={b} className="py-1.5 text-end tabular-nums" dir="ltr">
                             {r[b] ? (
-                              <Link className="hover:text-[#b8860b] hover:underline" to={drill({ book: [b] }, `${label} · ${L(BOOK_STYLE[b].en, BOOK_STYLE[b].ar)}`, { [dim]: r.raw })}>
+                              <Link className="hover:text-cc-green-700 hover:underline" to={drill({ book: [b] }, `${label} · ${L(BOOK_STYLE[b].en, BOOK_STYLE[b].ar)}`, { [dim]: r.raw })}>
                                 {fmtMoney(r[b], true)}
                               </Link>
                             ) : (
-                              <span className="text-slate-300">—</span>
+                              <span className="text-cc-mist-300">—</span>
                             )}
                           </td>
                         ))}

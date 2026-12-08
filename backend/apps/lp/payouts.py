@@ -39,6 +39,23 @@ def _tell(tx, lp, kind, **extra):
     )
 
 
+def _last4(v) -> str:
+    s = "".join(ch for ch in str(v or "") if ch.isalnum())
+    return f"•••• {s[-4:]}" if len(s) > 4 else ("••••" if s else "")
+
+
+def destination_label(lp, method: str) -> str:
+    """Where this payout goes, masked — kept on the withdrawal (C15)."""
+    if method == "bank":
+        parts = [lp.bank_name, _last4(lp.bank_account_number), _last4(lp.bank_iban)]
+        return " · ".join(p for p in parts if p)[:255]
+    if method == "crypto":
+        addr = lp.crypto_wallet_address or ""
+        masked = f"{addr[:6]}…{addr[-4:]}" if len(addr) > 12 else addr
+        return " · ".join(p for p in (lp.crypto_network or "", masked) if p)[:255]
+    return ""
+
+
 def request_lp_withdrawal(lp_id, amount, *, method: str, notes: str = "") -> LPTransaction:
     amount = Decimal(amount)
     with transaction.atomic():
@@ -50,7 +67,7 @@ def request_lp_withdrawal(lp_id, amount, *, method: str, notes: str = "") -> LPT
         tx = LPTransaction.objects.create(
             lp=lp, tx_type="withdrawal", amount=amount, currency="USD",
             status=LPTransaction.TxStatus.PENDING, withdrawal_method=method,
-            notes=notes or None,
+            notes=notes or None, destination_label=destination_label(lp, method),
         )
         _tell(tx, lp, "LP_WITHDRAWAL_REQUESTED")
         return tx

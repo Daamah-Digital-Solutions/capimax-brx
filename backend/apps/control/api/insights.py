@@ -35,7 +35,8 @@ class KpiComputeView(_Numbers):
         unknown = [c for c in codes if c not in kpis.BY_CODE]
         if unknown:
             bad(f"Unknown KPI: {', '.join(unknown)}", "codes")
-        return Response([kpis.compute(kpis.BY_CODE[c], self.grant, period, compare) for c in codes])
+        with kpis.scoped(p.get("scope")):
+            return Response([kpis.compute(kpis.BY_CODE[c], self.grant, period, compare) for c in codes])
 
 
 class KpiDetailView(_Numbers):
@@ -43,17 +44,48 @@ class KpiDetailView(_Numbers):
         k = kpis.BY_CODE.get(code)
         if k is None:
             raise NotFound("Unknown KPI.")
-        period, compare = _period(body(request))
-        return Response({"definition": kpis.definition(k),
-                         "value": kpis.compute(k, self.grant, period, compare or "previous")})
+        p = body(request)
+        period, compare = _period(p)
+        with kpis.scoped(p.get("scope")):
+            return Response({"definition": kpis.definition(k),
+                             "value": kpis.compute(k, self.grant, period, compare or "previous")})
 
 
 class DashboardView(_Numbers):
     def post(self, request, screen):
         if screen not in dashboard.SCREENS:
             raise NotFound("Unknown screen.")
-        period, compare = _period(body(request))
-        return Response(dashboard.build(screen, self.grant, period, compare))
+        p = body(request)
+        period, compare = _period(p)
+        return Response(dashboard.build(screen, self.grant, period, compare, scope=p.get("scope")))
+
+
+class DashboardExportView(_Numbers):
+    """M01-D: the screen as a PDF / Excel / CSV file, built as a background job (audited)."""
+
+    def post(self, request, screen):
+        from ..exports import ExportError, export_grant
+        from ..jobs import enqueue
+        from .core import job_json
+
+        if screen not in dashboard.SCREENS:
+            raise NotFound("Unknown screen.")
+        try:
+            export_grant(self.grant)
+        except ExportError as e:
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied(str(e))
+        p = body(request)
+        fmt = str(p.get("file_format") or p.get("format") or "pdf").lower()
+        if fmt not in ("pdf", "xlsx", "csv"):
+            bad("Unknown file format.", "file_format")
+        period, _compare = _period(p)
+        lang = "ar" if str(p.get("lang") or self.lang()).startswith("ar") else "en"
+        _code, en, ar, _k = dashboard.SCREENS[screen]
+        job = enqueue("export", user=request.user, title=ar if lang == "ar" else en,
+                      params={"dashboard": screen, "format": fmt, "lang": lang, "period": period,
+                              "scope": kpis.clean_scope(p.get("scope")), "title": ar if lang == "ar" else en})
+        return Response(job_json(job), status=201)
 
 
 class DashboardScreensView(_Numbers):

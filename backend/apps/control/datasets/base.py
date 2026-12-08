@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from django.core.exceptions import EmptyResultSet
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import F, Q
 from django.db.models.functions import TruncDay, TruncMonth, TruncQuarter, TruncWeek, TruncYear
 from django.utils import timezone
@@ -85,8 +86,15 @@ class Col:
     agg: str | None = None            # "sum" | "avg" | "count" — shown in the totals row
     total_within: str | None = None   # column key: total only when the rows share ONE value of it
     choices: dict | None = None       # status labels {value: (en, ar)}
+    # column key holding this amount's currency (money columns default to USD): each row carries it
+    # in `_ccy` so the screen never prints "$" on another currency; the total is shown only when
+    # the rows share one currency (set total_within to the same key).
     currency_field: str | None = None
+    # fn(obj) -> (dataset key, params) — the records a count counts (a property's unique buyers →
+    # those investors); shown as a link on the figure, in lists and on the record profile
+    drill: Callable | None = None
     masker: Callable | None = None    # custom fn(value) used instead of mask_value when masked
+    grant_value: Callable | None = None  # fn(obj, grant) -> value, for mixed-category values (audit diffs)
     localize: Callable | None = None  # fn(text, lang) → the same text in that language (free text)
     field_ar: str | None = None       # ORM path of the Arabic variant shown to an Arabic reader when set
     description_en: str = ""
@@ -126,6 +134,9 @@ class Filter:
     lookup: str = "exact"
     choices: Any = None               # dict | callable() -> dict
     apply: Callable | None = None     # custom fn(qs, value) -> qs
+    # The data category the filter reveals (like a column's): a role that does not see it raw is not
+    # offered the filter, and a value sent anyway is ignored — filtering would show what it hides.
+    cap: str | None = None
 
 
 class Dataset:
@@ -139,13 +150,21 @@ class Dataset:
     id_field: str = "pk"
     date_field: str | None = None     # the period filter applies to this field
     property_field: str | None = None  # ORM path to Property (FK) or slug field ("slug:property_id")
+    # A16: rows linked to a property only through their source record (e.g. a wallet movement):
+    # a callable (properties queryset) -> Q. Used when there is no property_field.
+    property_q: Any = None
     country_field: str | None = None
     party_field: str | None = None     # ORM path to the User
-    test_field: str | None = None      # ORM path to an is_test boolean (live reports exclude)
+    test_field: Any = None             # ORM path(s) to an is_test boolean, or a callable → Q (live reports exclude)
     default_sort: str = "-pk"
+    title_col: str | None = None       # the column a record's page is titled by, before the usual name/e-mail keys
     columns: list[Col] = []
     filters: list[Filter] = []
     search_fields: tuple = ()
+    # Drill-down pins the dataset answers itself: {pin key: (queryset, value) → queryset}.
+    pin_hooks: dict = {}
+    # How a drill-down pin reads to staff: {pin key: (en, ar, fn(value) -> (name en, name ar) | None)}.
+    pin_labels: dict = {}
 
     # ------------------------------------------------------------------ #
     def base_queryset(self):  # pragma: no cover - each dataset defines it
@@ -175,7 +194,9 @@ class Dataset:
                 continue
             cols.append({
                 "key": c.key, "en": c.en, "ar": c.ar, "type": c.type, "sortable": c.sortable,
-                "default": c.default, "agg": c.agg, "link": list(c.link) if c.link else None,
+                "default": c.default, "agg": c.agg,
+                # a per-row record type (callable) is named on each row's own link
+                "link": ["row" if callable(c.link[0]) else c.link[0], c.link[1]] if c.link else None,
                 "masked": mode == "masked", "category": c.cap,
                 "choices": {k: list(v) for k, v in (c.choices or {}).items()},
                 "groupable": c.sortable and c.type not in ("money", "number", "percent"),
@@ -183,6 +204,8 @@ class Dataset:
             })
         flt = []
         for f in self.filters:
+            if not filter_usable(f, grant):
+                continue
             ch = f.choices() if callable(f.choices) else f.choices
             flt.append({"key": f.key, "en": f.en, "ar": f.ar, "type": f.type,
                         "choices": {k: (list(v) if isinstance(v, (list, tuple)) else [v, v]) for k, v in (ch or {}).items()}})
@@ -270,14 +293,158 @@ PERSONAL_SEARCH_HINTS = ("email", "full_name", "first_name", "last_name", "conta
                          "counterparty", "wallet_address", "pay_address", "recipient", "company_name", "license")
 
 
+BANK_SEARCH_HINTS = ("iban", "swift", "routing", "account_number", "bank", "counterparty", "payout_reference")
+ID_SEARCH_HINTS = ("verification_ref", "document", "applicant", "passport", "file_name")
+
+
+def filter_usable(f: Filter, grant) -> bool:
+    """A capped filter works only for a role that sees that data unmasked; for anyone else it is
+    neither offered, applied, nor named in a file's header."""
+    return not (f.cap and grant is not None and grant.column_mode(f.cap) != "raw")
+
+
+def search_cap(ds: Dataset, path: str) -> str:
+    """The permission a search path falls under: the category of the column showing that field,
+    else what the field name says (personal / bank / identity document), else general."""
+    for c in ds.columns:
+        if c.field == path:
+            return c.cap
+    n = path.lower()
+    if any(h in n for h in BANK_SEARCH_HINTS):
+        return "bank"
+    if any(h in n for h in ID_SEARCH_HINTS):
+        return "id_documents"
+    if any(h in n for h in PERSONAL_SEARCH_HINTS):
+        return "personal"
+    return "general"
+
+
 def search_fields_for(ds: Dataset, grant) -> tuple:
-    if grant is None or grant.column_mode("personal") == "raw":
+    """Only fields the role sees raw can be searched — typing a value would otherwise reveal which
+    records hold it (P-05 "in search")."""
+    if grant is None:
         return tuple(ds.search_fields)
-    return tuple(f for f in ds.search_fields if not any(h in f for h in PERSONAL_SEARCH_HINTS))
+    return tuple(f for f in ds.search_fields
+                 if grant.column_mode(search_cap(ds, f)) == "raw"
+                 and not (any(h in f for h in PERSONAL_SEARCH_HINTS) and grant.column_mode("personal") != "raw"))
+
+
+# --------------------------------------------------------------------------- #
+# Report scope (E1): one property / property country / party applied to every section of a report
+# whose dataset relates to it. The property link comes from the dataset's declared
+# property_field, else from its own property link column — so every list that links a property
+# can be scoped, and a section that cannot is reported, never silently left unfiltered.
+# --------------------------------------------------------------------------- #
+SCOPE_KEYS = ("property", "country", "party", "residence")
+
+
+def _paths(v) -> tuple:
+    return tuple(v) if isinstance(v, (tuple, list)) else ((v,) if v else ())
+
+
+def property_path(ds: Dataset):
+    """("fk", path) — path to the Property FK ("pk" for the properties list itself) — or
+    ("slug", path) for a property slug field, or None."""
+    if ds.property_field:
+        if isinstance(ds.property_field, (tuple, list)):
+            return "fk", tuple(ds.property_field)          # any of several FKs (e.g. a payment)
+        if ds.property_field.startswith("slug:"):
+            return "slug", ds.property_field[5:]
+        return "fk", ds.property_field
+    if ds.entity == "property":
+        return "fk", "pk"
+    if ds.property_q is not None:
+        return "custom", ds.property_q
+    for c in ds.columns:
+        if c.link and c.link[0] == "property" and c.link[1] != "pk":
+            path = c.link[1]
+            return "fk", path[:-3] if path.endswith("_id") else path
+        if c.link and c.link[0] == "property_slug":
+            return "slug", c.link[1]
+    return None
+
+
+def scope_supported(ds: Dataset) -> dict:
+    prop = property_path(ds)
+    return {"property": prop is not None, "country": bool(ds.country_field) or prop is not None,
+            "party": bool(ds.party_field), "residence": bool(ds.party_field)}
+
+
+def _property_q(ds, prop_value=None, country=None):
+    from apps.properties.models import Property
+
+    kind, path = property_path(ds)
+    props = Property.objects.all()
+    if prop_value not in (None, ""):
+        try:
+            props = props.filter(Q(pk=prop_value) | Q(slug=str(prop_value)))
+        except (ValueError, TypeError, DjangoValidationError):
+            props = props.filter(slug=str(prop_value))
+    if country:
+        props = props.filter(country=country)
+    if kind == "slug":
+        return Q(**{f"{path}__in": props.values("slug")})
+    if kind == "custom":
+        return path(props)
+    cond = Q()
+    for one in _paths(path):
+        cond |= Q(**{f"{one}__in": props.values("pk")})
+    return cond
+
+
+def _party_q(ds, user_id=None, residence=None):
+    """Rows of one person (party) and/or of people residing in a country (KYC country, else the
+    profile country — the investors list's own residence rule)."""
+    cond = Q()
+    for one in _paths(ds.party_field):
+        pre = "" if one == "pk" else f"{one}__"
+        part = Q()
+        if user_id not in (None, ""):
+            part &= Q(**{"pk" if one == "pk" else one: user_id})
+        if residence:
+            part &= (Q(**{f"{pre}kyc__country": residence}) |
+                     (Q(**{f"{pre}kyc__country__in": ["", None]}) | Q(**{f"{pre}kyc__isnull": True}))
+                     & Q(**{f"{pre}profile__country": residence}))
+        cond |= part
+    return cond
+
+
+def apply_scope(ds: Dataset, qs, scope: dict):
+    """(queryset, keys applied, keys this dataset cannot be scoped by)."""
+    applied, unsupported = [], []
+    scope = {k: v for k, v in (scope or {}).items() if k in SCOPE_KEYS and v not in (None, "", [])}
+    sup = scope_supported(ds)
+    for k in scope:
+        (applied if sup[k] else unsupported).append(k)
+    if "property" in applied or ("country" in applied and not ds.country_field):
+        qs = qs.filter(_property_q(ds, scope.get("property"),
+                                   scope.get("country") if not ds.country_field else None))
+    if "country" in applied and ds.country_field:
+        qs = qs.filter(**{ds.country_field: scope["country"]})
+    if "party" in applied or "residence" in applied:
+        try:
+            qs = qs.filter(_party_q(ds, scope.get("party"), scope.get("residence")))   # FK paths: no duplicates
+        except (ValueError, TypeError, DjangoValidationError):
+            qs = qs.none()
+    return qs, applied, unsupported
+
+
+def test_q(ds: Dataset) -> Q:
+    """The rows that are test data (B6): one is_test path, several (any of them), or a callable
+    returning a Q (e.g. a property referenced by slug)."""
+    tf = ds.test_field
+    if callable(tf):
+        return tf()
+    cond = Q()
+    for p in _paths(tf):
+        cond |= Q(**{p: True})
+    return cond
 
 
 def apply_filters(ds: Dataset, qs, params: dict, grant=None):
     params = params or {}
+    if params.get("scope"):
+        qs, _a, _u = apply_scope(ds, qs, params["scope"])
     # Period
     period = params.get("period") or {}
     if ds.date_field and (period.get("from") or period.get("to")):
@@ -288,7 +455,7 @@ def apply_filters(ds: Dataset, qs, params: dict, grant=None):
             qs = qs.filter(**{f"{ds.date_field}__lte": end})
     # Live vs test data (DF-18): live by default.
     if ds.test_field and not params.get("include_test"):
-        qs = qs.exclude(**{ds.test_field: True})
+        qs = qs.exclude(test_q(ds))
     # Free-text search
     q = (params.get("q") or "").strip()
     fields = search_fields_for(ds, grant)
@@ -306,6 +473,8 @@ def apply_filters(ds: Dataset, qs, params: dict, grant=None):
             continue
         v = values[f.key]
         if v in (None, "", [], {}):
+            continue
+        if not filter_usable(f, grant):
             continue
         if f.apply:
             qs = f.apply(qs, v)
@@ -366,8 +535,13 @@ def apply_filters(ds: Dataset, qs, params: dict, grant=None):
         qs = apply_check(ds, qs, params["dq"])
     pins = params.get("pin") or {}
     for path, val in pins.items():
-        if path in ALLOWED_PIN_SUFFIXES or path.endswith(ALLOWED_PIN_SUFFIXES):
-            qs = qs.filter(**{path: val})
+        try:
+            if path in ds.pin_hooks:
+                qs = ds.pin_hooks[path](qs, val)
+            elif path in ALLOWED_PIN_SUFFIXES or path.endswith(ALLOWED_PIN_SUFFIXES):
+                qs = qs.filter(**{path: val})
+        except (ValueError, TypeError, DjangoValidationError):
+            qs = qs.none()  # a malformed id (an edited link) matches nothing — never a server error
     return qs
 
 
@@ -385,7 +559,7 @@ def _bucket_end(start, unit):
 ALLOWED_PIN_SUFFIXES = ("_id", "__id", "pk", "__slug", "slug", "__pk", "property_id", "status",
                         "source_type", "source_id", "kind", "book", "category", "subject", "entry_type",
                         "provider", "method", "payment_method", "tx_type", "party_type", "archive_status",
-                        "review_status", "action", "target_type", "target_id")
+                        "review_status", "action", "target_type", "target_id", "subject_type", "matched_type")
 
 
 def _sort(ds, qs, sort, grant=None):
@@ -452,6 +626,10 @@ def visible_columns(ds: Dataset, grant, requested=None):
         mode = grant.column_mode(c.cap) if grant else "raw"
         if mode == "hidden":
             continue
+        if c.grant_value is not None:
+            import dataclasses
+
+            c = dataclasses.replace(c, value=lambda o, _f=c.grant_value, _g=grant: _f(o, _g))
         out.append((c, mode))
     return out
 
@@ -462,6 +640,7 @@ def render_row(ds, obj, cols):
     rid = obj.pk if ds.id_field == "pk" else _raw_value(Col(key="_", en="", ar="", field=ds.id_field), obj)
     row = {"_id": str(rid)}
     links = {}
+    drills = {}
     for c, mode in cols:
         v = _raw_value(c, obj)
         if mode == "masked":
@@ -478,12 +657,29 @@ def render_row(ds, obj, cols):
             if v_ar:
                 v = v_ar
         row[c.key] = _json(v)
+        if c.drill is not None and mode == "raw" and v not in (None, 0, ""):
+            d = c.drill(obj)
+            if d:
+                drills[c.key] = {"dataset": d[0], "params": d[1]}
         if c.link and mode == "raw":
             entity, path = c.link
+            if callable(entity):   # the record type depends on the row (e.g. a document's party)
+                entity = entity(obj)
             lid = _raw_value(Col(key="_", en="", ar="", field=path), obj) if path != "pk" else obj.pk
             if lid not in (None, ""):
                 links[c.key] = {"entity": entity, "id": str(lid)}
     row["_links"] = links
+    if drills:
+        row["_drills"] = drills
+    ccy = {}
+    for c, mode in cols:
+        if c.currency_field and mode != "hidden":
+            cc = ds.col(c.currency_field)
+            code = _raw_value(cc, obj) if cc is not None else None
+            if code:
+                ccy[c.key] = str(code).upper()
+    if ccy:
+        row["_ccy"] = ccy
     return row
 
 
@@ -555,7 +751,37 @@ def aggregates(ds, qs, cols):
     if not measures:
         return {}
     row = _sql_aggregate(qs, measures)[0]
-    return {k: _json(v) for k, v in row.items()}
+    out = {k: _json(v) for k, v in row.items()}
+    ccy = {}
+    for c, _mode in cols:
+        cc = ds.col(c.currency_field) if c.currency_field else None
+        if c.key in out and cc is not None and cc.orm:
+            codes = list(qs.order_by().values_list(cc.orm, flat=True).distinct()[:2])
+            if len(codes) == 1 and codes[0]:
+                ccy[c.key] = str(codes[0]).upper()
+    if ccy:
+        out["_ccy"] = ccy
+    return out
+
+
+def pin_text(ds, pins) -> list:
+    """The drill-down pins a list is narrowed to, in words: "Bought units in Marina Bay" rather
+    than a raw key and id. A pin the dataset does not describe is left out (shown as is)."""
+    out = []
+    for key, val in (pins or {}).items():
+        spec = ds.pin_labels.get(key)
+        if not spec:
+            continue
+        en, ar, fn = spec
+        names = None
+        if fn is not None:
+            try:
+                names = fn(val)
+            except (ValueError, TypeError, DjangoValidationError):
+                names = None
+        out.append({"key": key, "en": en, "ar": ar,
+                    "value_en": names[0] if names else "", "value_ar": names[1] if names else ""})
+    return out
 
 
 def query(ds: Dataset, params: dict, grant):
@@ -568,7 +794,8 @@ def query(ds: Dataset, params: dict, grant):
     rows = [render_row(ds, o, cols) for o in rows_qs]
     return {"total": total, "page": page, "page_size": size, "rows": rows,
             "totals": aggregates(ds, qs, cols),
-            "columns": [c.key for c, _m in cols]}
+            "columns": [c.key for c, _m in cols],
+            "pins": pin_text(ds, params.get("pin"))}
 
 
 TRUNC = {"day": TruncDay, "week": TruncWeek, "month": TruncMonth, "quarter": TruncQuarter, "year": TruncYear}

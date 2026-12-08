@@ -174,6 +174,15 @@ class WalletTransaction(models.Model):
     status = models.CharField(max_length=16, default="confirmed")
     block_number = models.BigIntegerField(null=True, blank=True)
     chain_id = models.PositiveIntegerField(null=True, blank=True)
+    # Trace (apps/wallets/chain_log.py): what this movement belongs to. Blank on rows written
+    # before these fields existed that the backfill could not match to exactly one record.
+    source_type = models.CharField(max_length=40, blank=True, default="", db_index=True)  # "investments.investment"…
+    source_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    property_slug = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    units = models.PositiveIntegerField(null=True, blank=True)
+    direction = models.CharField(max_length=4, blank=True, default="")          # "in" | "out"
+    counterparty = models.CharField(max_length=66, blank=True, default="")      # the other wallet's address
+    contract_address = models.CharField(max_length=42, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

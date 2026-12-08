@@ -71,7 +71,7 @@ export default function ExceptionsPage() {
 
       {kinds.length > 0 && (
         <div className="mb-4">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{L("Still open, by type · live accounts", "المفتوحة حسب النوع · الحسابات الفعلية")}</div>
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-cc-mist-400">{L("Still open, by type · live accounts", "المفتوحة حسب النوع · الحسابات الفعلية")}</div>
           <div className="flex flex-wrap gap-2">
             {kinds.map((g) => {
               const k = String(g.kind);
@@ -82,13 +82,13 @@ export default function ExceptionsPage() {
                   onClick={() => setKind(active ? null : k)}
                   className={cn(
                     "rounded-xl border px-3 py-2 text-start transition",
-                    active ? "border-[#c9a227] bg-[#fdf8e6] shadow-sm" : "border-slate-200 bg-white hover:border-slate-300",
+                    active ? "border-cc-green-500 bg-cc-green-50 shadow-sm" : "border-cc-mist-200 bg-white hover:border-cc-mist-300",
                   )}
                 >
-                  <div className="text-xs text-slate-500">{kindLabel(k)}</div>
+                  <div className="text-xs text-cc-mist-500">{kindLabel(k)}</div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-lg font-semibold tabular-nums text-[#0b1f3a]">{fmtNumber(g.m0)}</span>
-                    {Number(g.amount ?? 0) > 0 && <span className="text-xs tabular-nums text-slate-500">{fmtMoney(g.amount, true)}</span>}
+                    <span className="text-lg font-semibold tabular-nums text-cc-ink-900">{fmtNumber(g.m0)}</span>
+                    {Number(g.amount ?? 0) > 0 && <span className="text-xs tabular-nums text-cc-mist-500">{fmtMoney(g.amount, true)}</span>}
                   </div>
                 </button>
               );
@@ -97,16 +97,16 @@ export default function ExceptionsPage() {
         </div>
       )}
 
-      <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
+      <div className="mb-3 flex flex-wrap gap-1 rounded-xl border border-cc-mist-200 bg-white p-1">
         {TABS.map((x) => (
           <button
             key={x.key}
             onClick={() => setTab(x.key)}
-            className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm", tab === x.key ? "bg-[#0f2744] font-medium text-white" : "text-slate-600 hover:bg-slate-50")}
+            className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm", tab === x.key ? "bg-cc-ink-900 font-medium text-white" : "text-cc-mist-600 hover:bg-cc-mist-50")}
           >
             {L(x.en, x.ar)}
             {x.key !== "all" && (
-              <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", tab === x.key ? "bg-white/20" : "bg-slate-100 text-slate-500")}>{fmtNumber(statusCount(x.key))}</span>
+              <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", tab === x.key ? "bg-white/20" : "bg-cc-mist-100 text-cc-mist-500")}>{fmtNumber(statusCount(x.key))}</span>
             )}
           </button>
         ))}

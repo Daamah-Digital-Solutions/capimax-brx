@@ -142,8 +142,9 @@ def refresh_reserved(user_id) -> None:
             .aggregate(s=Sum("amount"))["s"]) or ZERO
     from . import audit
 
-    with audit.suspended():
-        UserBalance.objects.filter(user_id=user_id).exclude(reserved=held).update(reserved=held)
+    # B13: the held amount is part of the client's balance — its change is in the audit trail
+    audit.audited_update(UserBalance.objects.filter(user_id=user_id).exclude(reserved=held),
+                         note="held for withdrawals not yet paid out", reserved=held)
 
 
 def withdrawal_saved(sender, instance, **kwargs):
@@ -164,50 +165,92 @@ def _broker_user(user_id):
 
 
 def settle_commissions_fifo(broker_id) -> int:
-    """Walk the broker's completed withdrawals oldest first and apply them to the commissions
-    oldest first. A commission is "paid" once withdrawals cover it in full; `paid_amount`
-    shows partial cover. Commissions finance marked paid by hand (payout reference, no
-    withdrawal) are left as they are and consume no withdrawal money. Returns rows changed."""
+    """How much of each commission the broker has actually cashed out (DF-08 / M06-C4).
+
+    Commissions are credited to the broker's wallet when they accrue, and wallet money is spent
+    oldest-first: we replay the broker's wallet entries in order, every debit consuming the oldest
+    credits still unspent. A commission is cashed out to the extent its credit was consumed by a
+    COMPLETED withdrawal — money spent on a purchase was used, not paid out, and money from sales,
+    deposits or distributions never counts as commission (a withdrawal that only spent that money
+    pays no commission). Pending withdrawals do not count yet; failed ones were refunded.
+
+    Status: covered in full + approved → "paid" (via the withdrawal that finished it). The cycle
+    accrued → approved → paid is never skipped: an unapproved commission keeps "accrued" and only
+    shows how much is already covered. A payout recorded through a maker-checker approval (payout
+    reference) is fixed: it is never changed here, and the money it names is reserved out of that
+    withdrawal so the same dollars can never settle a second commission. Returns rows changed.
+    """
     from django.utils import timezone
 
     BrokerCommission = apps.get_model("broker", "BrokerCommission")
     BrokerProfile = apps.get_model("broker", "BrokerProfile")
+    BalanceTransaction = apps.get_model("wallets", "BalanceTransaction")
     Withdrawal = apps.get_model("wallets", "Withdrawal")
     broker = BrokerProfile.objects.filter(pk=broker_id).first()
     if not broker:
         return 0
-    wds = list(Withdrawal.objects.filter(user_id=broker.user_id, status="completed")
-               .order_by("processed_at", "created_at"))
-    pool = [[w, Decimal(w.amount)] for w in wds]
-    changed = 0
-    from . import audit
+    wds = {str(w.pk): w for w in Withdrawal.objects.filter(user_id=broker.user_id)}
 
-    with transaction.atomic(), audit.suspended():
+    def wd_of(e):
+        key = e.source_id if e.source_type == "wallets.withdrawal" else e.reference
+        return wds.get(str(key or ""))
+
+    changed = 0
+    with transaction.atomic():
         rows = list(BrokerCommission.objects.select_for_update().filter(broker_id=broker_id)
                     .order_by("created_at", "id"))
+        fixed = {c.pk for c in rows if c.status == "paid" and c.payout_reference}
+        reserved = {}                                   # withdrawal id → money already tied to fixed payouts
         for c in rows:
-            manual = c.status == "paid" and c.paid_via_withdrawal_id is None and c.payout_reference
-            if manual:
+            if c.pk in fixed and c.paid_via_withdrawal_id:
+                k = str(c.paid_via_withdrawal_id)
+                reserved[k] = reserved.get(k, ZERO) + Decimal(c.commission)
+        by_credit = {c.balance_transaction_id: c for c in rows if c.balance_transaction_id}
+        queue = []                                      # [credit entry id, unspent amount]
+        covered = {c.pk: ZERO for c in rows}
+        last_wd = {}
+        entries = BalanceTransaction.objects.filter(balance__user_id=broker.user_id).order_by("created_at", "id")
+        for e in entries:
+            amount = Decimal(e.amount)
+            w = wd_of(e) if e.source in ("withdrawal", "withdrawal_refund") else None
+            if w is not None and w.status != "completed":
+                continue                                # not paid out (yet) / refunded: both sides ignored
+            if e.entry_type == "credit":
+                c = by_credit.get(e.pk)
+                if c is not None and c.pk in fixed:
+                    continue                            # settled by an approved payout, outside the replay
+                queue.append([e.pk, amount])
                 continue
-            need = Decimal(c.commission)
-            covered, last = ZERO, None
-            while need > covered and pool:
-                w, left = pool[0]
-                take = min(left, need - covered)
-                covered += take
-                last = w
-                pool[0][1] = left - take
-                if pool[0][1] <= 0:
-                    pool.pop(0)
-            new_status = c.status
-            if covered >= need and need > 0:
-                new_status = "paid"
-            elif c.status == "paid":  # a withdrawal was reversed: back to its prior state
-                new_status = "approved" if c.approved_at else "accrued"
-            new = dict(paid_amount=covered, status=new_status,
-                       paid_via_withdrawal=last if new_status == "paid" else None,
-                       paid_at=(c.paid_at or (last.processed_at if last else None) or timezone.now())
-                       if new_status == "paid" else None)
+            if w is not None:                           # a completed withdrawal: first the reserved part
+                held = reserved.get(str(w.pk), ZERO)
+                use = min(held, amount)
+                reserved[str(w.pk)] = held - use
+                amount -= use
+            while amount > 0 and queue:
+                cid, left = queue[0]
+                take = min(left, amount)
+                amount -= take
+                queue[0][1] = left - take
+                if queue[0][1] <= 0:
+                    queue.pop(0)
+                c = by_credit.get(cid)
+                if c is not None and w is not None:
+                    covered[c.pk] += take
+                    last_wd[c.pk] = w
+        for c in rows:
+            if c.pk in fixed:
+                continue
+            got = min(covered[c.pk], Decimal(c.commission))
+            full = got >= Decimal(c.commission) > 0
+            if full and c.status in ("approved", "paid"):
+                w = last_wd.get(c.pk)
+                new = dict(status="paid", paid_amount=got, paid_via_withdrawal=w,
+                           paid_at=(w.processed_at if w and w.processed_at else None) or c.paid_at or timezone.now())
+            else:
+                status = c.status
+                if status == "paid":                    # no longer covered (withdrawal reversed)
+                    status = "approved" if c.approved_at else "accrued"
+                new = dict(status=status, paid_amount=got, paid_via_withdrawal=None, paid_at=None)
             if any(getattr(c, k) != v for k, v in new.items()):
                 for k, v in new.items():
                     setattr(c, k, v)

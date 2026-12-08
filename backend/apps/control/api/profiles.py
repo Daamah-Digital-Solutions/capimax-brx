@@ -37,10 +37,20 @@ def _audit(label):
 
 
 # entity → [(section key, dataset, pin(obj) → dict)]; titles come from the dataset itself.
+def _trace(label, chain=True):
+    """D9: the wallet entries (and chain movements) a record produced, and the exceptions raised on it."""
+    out = [("wallet_entries", "wallet_entries", lambda o: {"source_type": label, "source_id": str(o.pk)})]
+    if chain:
+        out.append(("chain_txs", "chain_txs", lambda o: {"source_type": label, "source_id": str(o.pk)}))
+    out.append(("exceptions", "exceptions", lambda o: {"subject_type": label, "subject_id": str(o.pk)}))
+    return out
+
+
 RELATED = {
     "investor": [
         ("purchases", "purchases", lambda u: {"user_id": u.pk}),
         ("plans", "installment_plans", lambda u: {"investor_id": u.pk}),
+        ("installments", "installments", lambda u: {"held_by_id": u.pk}),
         ("holdings", "holdings", lambda u: {"wallet__user_id": u.pk}),
         ("certificates", "certificates", lambda u: {"user_id": u.pk}),
         ("wallets", "wallets", lambda u: {"user_id": u.pk}),
@@ -67,9 +77,14 @@ RELATED = {
     "property": [
         ("purchases", "purchases", lambda p: {"property_id": p.pk}),
         ("plans", "installment_plans", lambda p: {"property_id": p.pk}),
+        ("installments", "installments", lambda p: {"plan__property_id": p.pk}),   # C5: overdue ones too
         ("holdings", "holdings", lambda p: {"property_id": p.slug}),
+        ("owners", "owners", lambda p: {"property_links__property_id": p.pk}),
         ("certificates", "certificates", lambda p: {"property_id": p.pk}),
         ("prices", "prices", lambda p: {"property_id": p.pk}),
+        ("valuations", "valuations", lambda p: {"property_id": p.pk}),
+        ("insurance", "insurance", lambda p: {"property_id": p.pk}),
+        ("property_documents", "property_documents", lambda p: {"property_id": p.pk}),
         ("rent_periods", "rent_periods", lambda p: {"property_id": p.pk}),
         ("distributions", "distributions", lambda p: {"property_id": p.slug}),
         ("payouts", "distribution_payouts", lambda p: {"distribution__property_id": p.slug}),
@@ -84,13 +99,24 @@ RELATED = {
         ("platform_ledger", "platform_ledger", lambda p: {"property_id": p.pk}),
     ],
     "project": [("properties", "properties", lambda o: {"project_id": o.pk})],
+    # C9: their properties' sales and installments, what was credited to them, their wallet and payouts.
     "developer": [
         ("properties", "properties", lambda d: {"developer_account_id": d.pk}),
         ("projects", "projects", lambda d: {"developer_id": d.pk}),
+        ("purchases", "purchases", lambda d: {"property__developer_account_id": d.pk}),
+        ("installments", "installments", lambda d: {"plan__property__developer_account_id": d.pk}),
+        ("platform_ledger", "platform_ledger", lambda d: {"party_id": d.user_id}),
+        ("wallet_entries", "wallet_entries", lambda d: {"balance__user_id": d.user_id}),
+        ("withdrawals", "withdrawals", lambda d: {"user_id": d.user_id}),
         ("documents", "documents", lambda d: {"party_user_id": d.user_id}),
     ],
     "owner": [
         ("properties", "properties", lambda o: {"owner_links__owner_id": o.pk}),
+        ("purchases", "purchases", lambda o: {"property__owner_links__owner_id": o.pk}),
+        ("installments", "installments", lambda o: {"plan__property__owner_links__owner_id": o.pk}),
+        ("platform_ledger", "platform_ledger", lambda o: {"party_id": o.user_id}),
+        ("wallet_entries", "wallet_entries", lambda o: {"balance__user_id": o.user_id}),
+        ("withdrawals", "withdrawals", lambda o: {"user_id": o.user_id}),
         ("listings", "listing_requests", lambda o: {"submitter_id": o.user_id}),
         ("documents", "documents", lambda o: {"party_user_id": o.user_id}),
     ],
@@ -119,10 +145,14 @@ RELATED = {
         ("payments", "payments", lambda o: {"investment_id": o.pk}),
         ("certificates", "certificates", lambda o: {"investment_id": o.pk}),
         ("commissions", "commissions", lambda o: {"investment_id": o.pk}),
+        *_trace("investments.investment"),
     ],
-    "payment": [("events", "gateway_events", lambda o: {"payment_id": o.pk})],
-    "deposit": [("payments", "payments", lambda o: {"deposit_id": o.pk})],
-    "withdrawal": [("commissions", "commissions", lambda o: {"paid_via_withdrawal_id": o.pk})],
+    "payment": [("events", "gateway_events", lambda o: {"payment_id": o.pk}), *_trace("payments.payment", chain=False)],
+    "deposit": [("payments", "payments", lambda o: {"deposit_id": o.pk}), *_trace("wallets.deposit", chain=False)],
+    "withdrawal": [("commissions", "commissions", lambda o: {"paid_via_withdrawal_id": o.pk}),
+                   *_trace("wallets.withdrawal", chain=False),
+                   ("bank_lines", "statement_lines", lambda o: {"matched_type": "wallets.withdrawal",
+                                                                "matched_id": str(o.pk)})],
     "distribution": [
         ("payouts", "distribution_payouts", lambda o: {"distribution_id": o.pk}),
         ("rent_periods", "rent_periods", lambda o: {"distribution_id": o.pk}),
@@ -139,7 +169,8 @@ RELATED = {
         ("chain_txs", "chain_txs", lambda o: {"wallet_id": o.pk}),
     ],
     "wallet": [("entries", "wallet_entries", lambda o: {"balance_id": o.pk})],
-    "lp_deal": [("positions", "lp_positions", lambda o: {"listing_id": o.pk})],
+    "lp_deal": [("positions", "lp_positions", lambda o: {"listing_id": o.pk}), *_trace("lp.lpmarketlisting")],
+    "secondary_deal": [*_trace("secondary_market.secondarymarketlisting")],
     "transfer": [("certificates", "certificates", lambda o: {"transfer_id": o.pk})],
 }
 
@@ -147,9 +178,12 @@ RELATED = {
 # Two sections of one profile can read the same list (sold / bought, sent / received): their
 # own titles keep them apart.
 SECTION_TITLES = {
+    "documents": ("Documents & verification", "المستندات والتحقق"),   # M03-C1
+    "bank_lines": ("Bank statement lines matched to it", "حركات كشف الحساب المطابقة له"),
     "sales": ("Sold on the secondary market", "المباع في السوق الثانوي"),
     "purchases_secondary": ("Bought on the secondary market", "المشترى من السوق الثانوي"),
-    "lp_sales": ("Sold to liquidity providers", "المباع لمزودي السيولة"),
+    "lp_sales": ("Exit requests — sold or offered to liquidity providers",
+                 "طلبات التخارج — المباع أو المعروض لمزودي السيولة"),
     "transfers_sent": ("Transfers & gifts sent", "التحويلات والهدايا المرسلة"),
     "transfers_in": ("Transfers & gifts received", "التحويلات والهدايا المستلمة"),
     "audit": ("Audit trail", "سجل التدقيق"),
@@ -164,23 +198,32 @@ def _fetch(ds, pk):
 
 def resolve_target(entity: str, rid: str):
     """(dataset, object, resolved_from) for a link target; aliases follow other keys."""
-    if entity == "record":
-        # A wallet entry → the transaction that created it.
-        entry = _fetch(all_datasets()["wallet_entries"], rid)
+    if entity == "source":
+        # D9: any record named by "<model label>:<id>" (an exception's subject, a statement line's match)
+        label, _, sid = (rid or "").partition(":")
+        from .core import dataset_for_label
+        ds = dataset_for_label(label) if label and sid else None
+        obj = _fetch(ds, sid) if ds else None
+        return (ds, obj, None) if obj else None
+    if entity in ("record", "chain_record"):
+        # A wallet entry / a chain movement → the business record it belongs to (C8).
+        own_key, own_entity = ("wallet_entries", "entry") if entity == "record" else ("chain_txs", "chain_tx")
+        entry = _fetch(all_datasets()[own_key], rid)
         if entry is None:
             return None
         from .core import dataset_for_label
         ds = dataset_for_label(entry.source_type) if entry.source_type else None
         obj = _fetch(ds, entry.source_id) if ds else None
         if obj is None:
-            ds, obj = all_datasets()["wallet_entries"], entry
-        return ds, obj, {"entity": "entry", "id": str(entry.pk), "ref": refs.ref(entry)}
+            ds, obj = all_datasets()[own_key], entry
+        return ds, obj, {"entity": own_entity, "id": str(entry.pk), "ref": refs.ref(entry)}
     if entity == "property_slug":
         ds = all_datasets()["properties"]
         obj = ds.queryset(profile=True).filter(slug=rid).first() if rid else None
         return (ds, obj, None) if obj else None
-    if entity == "owner_user":
-        ds = all_datasets()["owners"]
+    if entity.endswith("_user") and entity[:-5] in PARTY_ENTITIES and entity != "investor_user":
+        # a party reached by its user account (a document's party, a property's submitter)
+        ds = entity_dataset(entity[:-5])
         try:
             obj = ds.queryset(profile=True).filter(user_id=rid).first()
         except (ValueError, TypeError, DjangoValidationError):
@@ -233,6 +276,8 @@ class ProfileView(ControlView):
             fields.append({"key": c.key, "en": c.en, "ar": c.ar, "type": c.type, "value": row.get(c.key),
                            "masked": mode == "masked", "category": c.cap,
                            "choices": m.get("choices") or {}, "link": row["_links"].get(c.key),
+                           "currency": (row.get("_ccy") or {}).get(c.key),
+                           "drill": (row.get("_drills") or {}).get(c.key),
                            "description_en": c.description_en, "description_ar": c.description_ar})
         ent = ds.entity
         label = obj._meta.label_lower
@@ -242,7 +287,12 @@ class ProfileView(ControlView):
             sections.append(section_summary(g, key, rds, pin(obj)))
         sections.append(section_summary(g, "audit", all_datasets()["audit"], _audit(label)(obj)))
         by_key = {f["key"]: f["value"] for f in fields}
-        title = next((by_key[k] for k in TITLE_KEYS if by_key.get(k)), None) or refs.ref(obj)
+        title = None
+        if ds.title_col and by_key.get(ds.title_col) not in (None, "", "•••"):
+            v = str(by_key[ds.title_col])
+            ch = (next((f["choices"] for f in fields if f["key"] == ds.title_col), None) or {}).get(v)
+            title = (ch[1] if self.lang() == "ar" else ch[0]) if ch else v.replace("_", " ").capitalize()
+        title = title or next((by_key[k] for k in TITLE_KEYS if by_key.get(k)), None) or refs.ref(obj)
         if ent in PARTY_ENTITIES and g.column_mode("personal") == "raw":
             audit.log_event(AuditLog.Action.VIEW_SENSITIVE, target=obj, actor=request.user,
                             meta={"screen": "profile", "entity": ent})

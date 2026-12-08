@@ -87,10 +87,27 @@ def ref_for(label: str, pk, business_ref: str | None = None) -> str:
     spec = REF_SPEC.get(label)
     if business_ref:
         return business_ref
+    if spec and spec[1] and pk not in (None, ""):
+        # D10: a record with a business reference (WD-…, CERT-…, a ticket or transfer reference)
+        # has exactly that one reference wherever it is pointed to from — never a second one.
+        business_ref = _business_ref(label, spec[1], pk)
+        if business_ref:
+            return business_ref
     prefix = spec[0] if spec else label.split(".")[-1][:3].upper()
     if isinstance(pk, uuid.UUID) or (isinstance(pk, str) and len(pk) >= 32):
         return f"{prefix}-{str(pk).replace('-', '')[:12].upper()}"
     return f"{prefix}-{pk}"
+
+
+def _business_ref(label, field, pk):
+    from django.apps import apps as django_apps
+    from django.core.exceptions import ValidationError
+
+    try:
+        model = django_apps.get_model(label)
+        return model.objects.filter(pk=pk).values_list(field, flat=True).first() or None
+    except (LookupError, ValueError, TypeError, ValidationError):
+        return None
 
 
 def ref(obj) -> str:
@@ -110,7 +127,7 @@ def resolve(text: str):
     Find the record a reference points to. Returns (model_label, queryset) or None.
     Accepts business refs first (WD-…, CERT-…, ticket and transfer refs — exact, any case),
     then generated refs (INV-1A2B3C4D5E6F → the record whose UUID starts with those hex chars;
-    the short 8-char form is accepted too).
+    the short 8-char form, or the first 4+ characters, are accepted too).
     """
     from django.apps import apps
 
@@ -124,6 +141,21 @@ def resolve(text: str):
         qs = model.objects.filter(**{f"{field}__iexact": text})
         if qs.exists():
             return label, qs
+    # A record's own full ID — what a gateway sends back (the NOWPayments order id, Stripe metadata)
+    # or what a log line shows: the record with that primary key, whatever its type.
+    try:
+        full = uuid.UUID(text)
+    except ValueError:
+        full = None
+    if full is not None:
+        for label in REF_SPEC:
+            model = apps.get_model(label)
+            if model._meta.pk.get_internal_type() != "UUIDField":
+                continue
+            qs = model.objects.filter(pk=full)
+            if qs.exists():
+                return label, qs
+        return None
     m = _REF_RE.match(text.upper())
     if not m:
         return None
@@ -134,9 +166,11 @@ def resolve(text: str):
     model = apps.get_model(label)
     pk_field = model._meta.pk
     if pk_field.get_internal_type() == "UUIDField":
-        if len(body) not in (8, 12) or not re.fullmatch(r"[0-9A-F]+", body):
+        # The full 12-character reference, the short 8-character form, or the first few characters
+        # of either (at least 4) — staff often type part of a reference read out on the phone.
+        if not 4 <= len(body) <= 12 or not re.fullmatch(r"[0-9A-F]+", body):
             return None
-        pattern = body.lower() if len(body) == 8 else f"{body[:8]}-{body[8:]}".lower()
+        pattern = body.lower() if len(body) <= 8 else f"{body[:8]}-{body[8:]}".lower()
         where = f'CAST("{model._meta.db_table}"."{pk_field.column}" AS text) LIKE %s'
         return label, model.objects.extra(where=[where], params=[pattern + "%"])
     if body.isdigit():

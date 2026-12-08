@@ -129,6 +129,366 @@ empty PDF table (removed); Kosovo added to the country names.
 
 ---
 
+## Screen-by-screen review in the redesigned UI (2026-12-07)
+
+The client approved the new look on 2026-12-07; every screen is now re-driven in it, in Arabic and
+English, against the proposal text. Anything found is fixed before the item moves to `[~]`.
+
+### M01 — drill chip (carried over)
+- "Showing the records behind" chip now reads words, not raw values: "الشهر: يونيو 2026 · التصنيف: رسوم
+  سوق السيولة" (was "period: month = 2026-06-01T00:00:00 · category = lp_fee"). Stacked revenue
+  June segment → 2 records, $2.00.
+
+### M02 — Unified search, investor profile, statements
+**Search (S1, C1)**
+- The search screen now has its own search box (was "type in the box above"); typing searches after a
+  short pause and the address keeps `?q=` so a search can be shared; chips list what it searches.
+- Each result leads with what it is about (property / person) with its reference as a chip; a payment
+  is no longer titled by its gateway ("stripe"). Exact-match band in brand green (was the old gold).
+- **Part of a reference** now finds the record: "INV-7CD0" → INV-7CD018815B6A (was "nothing found");
+  4+ characters, labelled "Records whose reference starts with this" vs "Exact reference match".
+  Test: `test_backend_review.StatementPartsTests.test_part_of_a_reference_finds_the_record`.
+- Gateway reference "pi_dev_25830335e6a14a8892" → PAY-25830335E6A1 (payments, M09).
+- Switching language refreshes what is on screen (was: Arabic labels kept from the cache after
+  switching to English). Browser: same card read "Purchases · Marina Gate Residences" → "عمليات الشراء ·
+  مساكن بوابة المارينا" → back.
+
+**Trace (T)** payment reference → purchase → investor → wallet entry → certificate
+- PAY-25830335E6A1 (Stripe, $100, succeeded) → INV-C40C19F041D1 → p5card investor; linked payment 1,
+  certificate 1, blockchain tx 1; no wallet entry because it was paid by card (correct).
+- Wallet-paid INV-1C1858CC1131 (kensington, $100 + $2 fee) → wallet entries 1, certificate 1.
+- INV-7CD018815B6A ($15,000 demo seed, 1 Jul) has no wallet debit and no certificate — a seed
+  artefact; it is listed in the exceptions ("استثمار مكتمل بدون شهادة") as it should be.
+
+**Record header (all records)**
+- Status pill is the record's own status: payment shows "ناجح" (was its purpose "شراء"); investor
+  shows "نشط" (was the account type "مستثمر") plus "التحقق: معتمد".
+- Reference chip hidden when it equals the title (payment showed PAY-… twice). Currency "USD" (was "usd").
+
+**Investor profile (S2, C2–C7)** — Sara Al-Rashid (investor@demo)
+- 7 purchases totalling $54,400 = sum of the rows (100+1,000+300+8,000+10,000+15,000+20,000).
+- 534 units = holdings total (203 + 150 + 100 + 80 + 1 + 0): Olaya 200+3 bought; Riyadh 10 sold in the
+  installment-position sale; the LP sale expired and both unit gifts were cancelled, so no units left.
+- Wallet $30,888 = ledger: in 25,000 + 6,000 + 300 + 5 = $31,305; out 300 + 10 + 102 + 5 = $417.
+
+**Statements (S3, D)**
+- Built in the UI what the backend already supported (E1/E16) but no screen offered: on every library
+  report — **sections** to include, **property**, **property country**, **investor**, **residence
+  country** (only what the report's sections can take; a statement is already about one party), and
+  **each section's own filters** and paging. The same choices go into the Excel/CSV/PDF, the saved
+  template and the approved copy. A section that cannot take the chosen scope says so.
+- New backend option `only` (section numbers): a statement of investments only / installments only /
+  wallet only / withdrawals only. Tests: `StatementPartsTests` (6 tests: screen + file + template +
+  export job, cleaning, balances note, Arabic property names, partial refs).
+- **Opening / in / out / closing balances** now on screen (were only in files): $0.00 / $31,305.00 /
+  $417.00 / $30,888.00 for Sara; when a scope is chosen, screen and file say the balances are for the
+  whole account.
+- Statement from the investor's profile, Excel, sections Purchases + Wallet movements, property
+  "برجا العليا التوأم": file has 2 purchases (203 units, $20,300) + 2 wallet entries (reinvestment
+  −$300, distribution +$6,000), header "الأقسام: المشتريات، حركة المحفظة · العقار: برجا العليا التوأم".
+- Per-section filter: Purchases → channel Card → 1 record (INV-BC77BB67652F).
+- Property list/picker now names properties in Arabic for Arabic readers (was English in the picker).
+- Arabic "0 سجلات" (was "0 سجل").
+
+**Independent review of M02 — gaps found and what was done** (tests: `test_backend_review.ReviewGapTests`, 9)
+- G1 statement PDF kept only the first 8 columns (dropped fees / paid / remaining / status) → each
+  statement section names the columns its PDF shows (`Section.pdf`); the investor (same on every row)
+  is left to the header. PDF rendered EN + AR and read page by page: Purchases = reference, date,
+  property, units, value, fees, paid, remaining, status; references print whole (were "INV-1C1858C…");
+  Arabic dates whole (were "28 أكتوبر …"); balances read 31,305.00 (were 31305.00); the "N of M
+  columns" note now also shows when the rows note does.
+- G2 the referring broker's name in the investor list was not marked personal (it is everywhere else)
+  → personal: masked for roles without personal data.
+- G3 plan lists counted cancelled / draft plans as outstanding and overdue, and an installment due
+  today as overdue → active plans only, overdue = due before today (same rule as the installments
+  list, reconciliation and snapshots).
+- Found while checking G3 on real data: Sara sold her whole Riyadh plan (14 Oct) and the buyer now
+  holds it, yet her purchase INV-BC77BB67652F still showed paid $400 / remaining $600 (the buyer's
+  installment and debt) → paid = down payment + installments paid before the sale, remaining = 0 once
+  sold. Now $200 / $0; her purchases total $54,400 value / $53,600 paid.
+- G4 a payment's own ID (the NOWPayments order id / Stripe metadata) found nothing → a full record ID
+  (with or without dashes) opens that record. Browser: 7bfe3e2e-… → "The record with this ID" →
+  PAY-7BFE3E2EBBF8 (NOWPayments, INV-6D0B13BF309F).
+- G5 staff accounts reachable by reference in search: they are user accounts the role may already see;
+  no change (noted).
+- G6 / C5 the profile had plans but not each installment → "Installments" section added to the
+  investor profile (dates, paid, overdue per installment).
+- G7 exit requests not named as such → the liquidity-provider sales section is titled "Exit requests —
+  sold or offered to liquidity providers".
+- G8 returns due vs distributed → investor fields "Returns distributed" / "Returns due" (credited / not
+  yet credited). Sara: $6,000 distributed (= the +$6,000 distribution in her wallet) / $0 due.
+- G9 the trace had no test → `test_trace_payment_to_purchase_investor_wallet_entry_and_certificate`
+  (payment reference → payment → purchase → investor → wallet entry and certificate of that purchase).
+- G10 registration source is a referral code or "direct" — that is what the platform records (noted).
+- Also: an investor who never started verification showed a blank status → "Not started" (filterable).
+
+### M03 — Verification & document archive
+- **S1 Verification register**: investors 12 (approved 10 / pending 2 / not started 2). The developer,
+  owner, broker, LP and partner tabs showed sales and wallet money — now identity + verification only
+  (company, contact, country, status, business verification, applied, approved; brokers: licence and
+  expiry).
+- **S2 Archive**: the 3 local documents belong to the demo account (test data), so the list is empty
+  until "Test data" is on — correct. With it on: Broker licence / Licence / ID document, broker party,
+  approved, "Kept at Capimax", Preview + Download.
+- **Document type** reads as a name in both languages from a single list (was raw `broker_license` /
+  Sumsub codes); filterable by type; the document page is titled by its type ("Broker licence").
+- **S3 Preview / C7**: Preview and Download sit in the document page header. A preview is logged as
+  "Viewed document" by qa-admin at 16:22:39 UTC and shows in the document's own audit trail.
+- **Archiving run (S5)**: "Run now" waits for the job and says what happened (3 kept, then "3 already
+  up to date"; "Sumsub is not connected on this server" locally) and refreshes the counts (was "file
+  being prepared" and stale counts).
+- **S4 Missing & expired**: tabs Expired / Expiring soon / Archiving failed / Only at Sumsub / Investors
+  without documents / No expiry date; the investors-without-documents tab now shows identity and
+  verification columns, not money.
+- **Audit trail record type** read "control.archiveddocument" and the description "ArchivedDocument
+  object (uuid)" → record types read as names in both languages (مستند مؤرشف / حساب مستخدم / مستثمر …,
+  130+ types); a record with no readable name is described by its reference (DOC-0CD699193DAC).
+- **Times in UTC**: every screen shows UTC with the label (07 Dec 2026, 16:22 UTC), as the files do —
+  the screen showed the browser's local time (18:22) for the same entry.
+
+### Independent review of M02 + M03 fixes — second pass findings and what was done
+- **B1 (high) — a plan taken over whole showed fully paid.** The new holder's purchase row (recorded at
+  the handover) carried no link to the plan, so it read paid = the whole position value, remaining $0,
+  and the plan's unpaid installments sat on no purchase. → The row now records the plan it took over
+  (`Investment.assumed_plan`, set by the market's whole-position sale and by a part sale / liquidity
+  market / transfer of every unit); takeovers made before the change are linked by the migration
+  (the row is written in the same transaction as the handover, matched within 2 minutes; checked: an
+  unrelated purchase a day later is not linked). Paid = the seller's cash at the takeover (value − the
+  installments then unpaid, never below 0) + the installments paid while they hold it; remaining =
+  the plan's unpaid installments while it runs and is theirs. Real data (plan PLN-139A4D6CF962, Sara →
+  broker@demo, 14 Oct): broker INV-EB9EE2422F66 value $1,100 / paid $500 ($300 cash + $200 installment
+  of 15 Oct) / remaining $600 (was $1,100 / $0); Sara INV-BC77BB67652F $200 / $0. Purchases remaining
+  total $1,139 = installment plans outstanding $1,139 (was $539 vs $1,139).
+- **B2 — a plan handed over by a part sale of every unit, the liquidity market or a gift/family
+  transfer** was not seen as sold, so the first buyer kept the new holder's installments → "sold" is
+  now any whole handover (the takeover rows above), on every channel.
+- **B3 — "Next due date" skipped a missed installment** → earliest unpaid (pending or missed); a past
+  date means the plan is behind. Test: missed 40 days ago + pending in 20 days → the missed date.
+- **B4 — an investor's installments were those of the plans they hold now**: a seller lost their own
+  history, a buyer was shown the seller's payments, and a part buyer the rows copied from the old plan
+  → the profile section and the statement (R-07) list the installments the investor paid while they
+  held the plan, plus the unpaid ones of plans they hold. Real data: Sara 0 (she paid only the down
+  payment), broker@demo 4 (paid #1 + 3 pending), split buyer / seller 6 pending each.
+- Tests (`test_plan_handover.py`, driven through the real market services): whole-position sale and a
+  part sale of all 7 units — first buyer, new holder, plans outstanding and each one's installments;
+  backfill; a part buyer is not credited the seller's copied payments; next due.
+- **PDF columns** (`PDF_COLUMNS`, max 9 per section): test — every listed report/section/column exists,
+  and every non-grouped report section wider than 9 columns names its PDF columns (none missing).
+- **R-13 price history** now also carries the secondary-market prices (completed deals, in the period);
+  M04-S4 has tabs Offering prices / Valuations / Secondary-market prices.
+- **A1** the archiving switch said "On approval" but it switches the nightly run (which also retries
+  failures) → "Archive automatically every night — after 03:00 UTC … Off: only when someone runs
+  archiving now", EN + AR.
+- **A2** the type filter missed Sumsub's upper-case types → one choice per kind of document covering
+  both (Passport = passport + PASSPORT; ID = id_front/id_back/id_document/ID_CARD/ID_DOC_PHOTO; …;
+  Other = anything not listed).
+- **A3** the type filter worked for roles that may not see document types → not offered to them and
+  ignored if sent (finance: same rows with or without it).
+- **A4** an applicant whose documents could not be read was only in the job result → also listed under
+  "Archiving failed" (reference = applicant id) until a later run reads it, then removed (it holds no
+  file, so retention does not apply to it).
+- **A5** "Without documents" counted failed copies and other party types (a developer with only their
+  investor KYC) → only documents kept at Capimax for that kind of party.
+- **A6** a broker licence was dated by the broker account's creation → by its submission.
+- **A7** expired tab showed copies already replaced → Expired / Expiring tabs show current documents
+  only; a card's front and back are both current (side counted); an expired document is no longer the
+  approved version; a document's party opens that party's own profile (developer, owner, broker, LP,
+  partner — investor profile if they have no such account). Tests: `test_archive_review.py` (8).
+
+### Independent review of the handover fix — third pass findings and what was done (2026-12-08)
+The reviewer found the "linked takeover row" fix (B1/B2 above) still worked out each holder's figures
+from the plan as it stands *now*, which breaks once the plan changes hands again or is split later.
+Approach changed to **freezing each holding at the moment it is handed over whole**:
+`Investment.closed_at / closed_units / closed_value / closed_paid / closed_upfront` are written on the
+outgoing holder's row in the same transaction as the handover (market whole sale, part sale of every
+unit, liquidity market, gift / family transfer — all through `record_acquisition_cost(plan=…)`).
+A closed row shows its frozen figures and owes $0; only the open row owes the plan's unpaid installments.
+- **#1 / #2 — a plan handed on again (A → B → C, or back to A)**: each earlier holder keeps exactly
+  what they had paid when they handed it over; B's row no longer grows with C's payments. Test: round
+  trip A → B → A — A's first purchase (down + #1, owes $0), B (cash + #2, owes $0), A's second purchase
+  (cash + #3, owes the rest); sum of what purchases owe = plans outstanding; each one's installments.
+- **#3 — the taker later sells part of the plan**: the part buyer's new row is the offering's units at
+  the **original** price (so primary sales and units sold stay the same), the taker's own row is
+  reduced by the part's share of what they paid, and the first buyer is untouched (their purchase row
+  and their "Invested in offerings" are frozen). Test: 7 → taker → 3 sold on; first buyer identical,
+  taker 4 units at 4/7 of their value, part buyer `plan_split` at $103.33, property primary sales and
+  units sold unchanged, owed = outstanding.
+- **#4 — a taken-over plan defaults** (only when `INSTALLMENT_FORFEIT_ENABLED`, off in production): the
+  holder's own row now drops to the kept units too (it kept the full count before). Test.
+- **#5 — grouped report sections printed a list's PDF columns** (R-03 / R-37 put a list and groups of
+  the same dataset side by side, so a group could lose its measures) → grouped sections never take a
+  PDF column list. Test: R-03 and R-37, every grouped section prints all its group + measure columns.
+- **#6 — the backfill**: the migration rebuilds the links **and** the frozen figures from the record
+  alone (secondary sales, liquidity market, transfers, plan acquisition, in time order, ±2 min). Test:
+  after the round trip, wipe every link and frozen figure, run the migration → identical to live.
+- **#7 — a filter the role may not use** (document type for finance) was still named in the file
+  header and offered in the report library → `filter_usable()` is the one rule for offering, applying
+  and naming a filter; the export header, the report options line and the library all follow it. Test.
+- **#8 (minor) — archive tests** strengthened: finance sees the documents themselves (the "filter
+  ignored" check is not vacuous); a newer front replaces only the older front, the back stays current;
+  the investor profile's installments section uses the "held by" rule (seller 1, taker the rest), and
+  the property profile lists every installment of its plans and has an Owners section.
+- Dev data after the change (purchases list): broker INV-EB9EE2422F66 10 u / $1,100 / paid $500 /
+  upfront $300 / owes $600; Sara INV-BC77BB67652F (closed) 10 u / $1,000 / $200 / $200 / $0; split buyer
+  INV-C0E0261F45A8 2 u / $200 / $46 / $46 / $154; split seller INV-65F7A55792F7 5 u / $500 / $115 /
+  $115 / $385. Purchases owe $1,139 = installment plans outstanding $1,139.
+
+### Independent review — fourth pass (the frozen-holding fix itself), 2026-12-08
+Live figures met rules 1, 2, 5 and 6; the reviewer found gaps mostly in rebuilding OLD records:
+- **#1 (high) the backfill froze a holding as the plan is now**, not as it was when handed over: a part
+  sold off later (or a default) shrank the first buyer's frozen units, and an old takeover row was
+  never reduced by the parts sold while it held the plan → the backfill now sees each plan **as it
+  stood then** (the parts split off later are added back: their units, value, down payment and their
+  share of every installment; units forfeited at a later default too), and reduces an old takeover row
+  for each part sold while it held the plan with the same arithmetic as the live code (its share at
+  its own price, rounded the same way; kept units after a default). Test: takeover → taker pays #2 →
+  sells 3 units → pays #3 → hands the rest on; old state restored, links and figures wiped, migration
+  run → every purchase's link, frozen figures, value and units identical to live.
+- **#2 (medium) the backfill could take a part sale for a handover** and link an unrelated purchase →
+  only whole handovers (a new plan split off within 2 minutes means a part sale; the plan's own
+  "acquired" date is no longer used), matched only to a row of the same channel and the same units,
+  never linked twice. Test: part sale + a plain purchase of the same units a minute later → nothing
+  linked, the seller still holds and owes the plan.
+- **#8 (low)** the backfill ignored paid installments with no paid date → counted like the live code.
+- **#3 (medium) an investor's installments lost what a later part sale copied** into the new plan
+  (the seller paid #1 in full; 70% stayed on the old plan, 30% went to the new one) → the copied paid
+  rows are credited to whoever held the plan when they were paid. Test: the seller's paid installments
+  add up to what they paid; the part buyer is credited nothing.
+- **#4 (medium) "Primary sales only" (R-11) counted units twice after a takeover + part sale** (the
+  first buyer's frozen 7 + the part's 3) → a part split off a plan that was already taken over is not
+  a sale from the offering (its units are in the first buyer's purchase). Test: primary units/value =
+  the property's sales (7 / $723.31).
+- **#5 (medium) a developer's / owner's "Collected at purchase" fell after a part sale** → counts the
+  part's share of the down payment. Test: equal to the down payment before and after.
+- **#6 (low)** a default left the taker's certificate on the forfeited units → refreshed. Test.
+- **#7 (low)** saved templates still listed the restricted filter → follow the role. Test.
+- **#9 (test gaps)** the older backfill test now wipes and checks the frozen figures too; the liquidity
+  market takeover test checks paid / owed and owed = outstanding.
+- Each new test was checked to fail with its fix undone (4 failed as expected), then restored.
+- **Deploy issue found while re-migrating dev:** adding the columns and writing rows in one migration
+  fails on PostgreSQL ("pending trigger events") → `investments 0007` = the columns, `0008` = the
+  backfill. Dev re-migrated through both; purchases owe $1,139 = plans outstanding $1,139 (unchanged).
+- Earlier in the same pass: two older tests updated to the new behaviour (a test that built a
+  takeover by hand now freezes the seller like the real sale does; a totals test expects the
+  one-currency marker), full suite 582/582 OK before this round.
+
+**Reviewer's check of these fixes:**
+- **Fully fixed:** #3, #5, #6, #7, #8 and #9.
+- **Partly fixed, with three new edge cases:**
+  - The backfill counted a part at its size *now*. If the part had since been split again, the takeover row was rebuilt too large. → It now counts the part's units at the moment it left the plan.
+  - A whole handover made within 2 minutes after a part sale was missed. → A split counts as a part sale only if it was made for *that* recipient.
+  - "Primary sales only" checked only the plan's direct parent, so a part of a part was still counted. → The check now walks up the chain of splits.
+- **Tests added for each:**
+  - The backfill test now includes a part of the part.
+  - A part sale followed a minute later by a gift of the rest: links and frozen figures are identical to live.
+  - Primary sales stay at 7 units / the property's sales after a part of a part.
+- Each of the three tests was confirmed to fail with its fix undone (3 failures as expected), then the fixes were restored.
+- The Units column description now says a frozen holding includes any units forfeited at a later default. Forfeiture is off in production.
+- **Dev database:** re-migrated from 0006 through the new 0007 and 0008. Figures unchanged: owes $1,139 = outstanding $1,139.
+- **Note for deploy:** production never ran the old 0007, which held the backfill. Only this dev database did, and it was rolled back and re-migrated.
+- **Full suite before this round:** 585/585 OK.
+
+### M04 — Properties, offering & projects (browser, EN + AR, 2026-12-08)
+- **M04-S1 register**: offered = sold + held by test accounts + remaining on screen (Olaya
+  0 + 203 + 119,797 = 120,000); Marina Bay 17 sold / 4 buyers / 6 holders checked against the records.
+- **M04-S2 property profile**: Marina Bay — 17 units / $1,700 primary sales, same as the register;
+  Skyline Heights — new Installments section lists all 12 installments of its two plans ($539.00 =
+  the database sum; the last row of each plan carries the rounding: $25.70 / $64.15), each linked to
+  its holder; Olaya — Owners "Demo Owner", owner accounts 1, Owners tab 1. Every tab name in Arabic.
+- **M04-S3 R-12** (Skyline Heights): purchases 7 units / $700 / paid $161 / owes $539 (= its
+  installments); holders 7 units, 6 locked. PDF EN + AR: 9 of 11 purchase columns with the note to use
+  Excel for all. Fixed: Arabic section "الحملة الحاليون" (read as "the current campaign") → "الحائزون
+  الحاليون"; R-09 description likewise; the screen's Arabic name was different in the menu and on the
+  property page → "كشف المشترين والحائزين" in both; a tiny ownership printed "0.00%" in PDFs →
+  "<0.01%". The holdings' property link (by slug) opens the property profile.
+- **M04-S4**: offering prices with localized phase names ("المرحلة 3"); secondary-market prices tab —
+  3 completed live deals, newest first, 4 units / $410 (the broker's takeover is between test
+  accounts, so it is left out of live figures, as designed).
+- **M04-S5 rental returns**: $8,000 collected − $1,500 expenses = $6,500 net; $6,000 distributed;
+  $500 not yet distributed; realised yield 0.2% a year on the $12M approved value (91-day quarter).
+
+### Proposal-text review of M02–M04 (independent reviewer, 2026-12-08)
+An independent reviewer compared every M02–M04 item with the proposal's own wording. Result: 35 met,
+5 partly met. The 5 were closed as follows (tests: `test_m04_review.ProposalGapTests`; each fails with
+its fix undone):
+- **M04-T / P-01 — a count opens the records it counts.** A property's "Unique buyers" opens exactly
+  the investors it counts. "Current holders" opens the **holdings** behind it, one row per holder
+  (see the next section for why). Both links work in lists and on the property profile. A zero has no link.
+- **M04-C4 — the buyers statement shows what each buyer owns now.** R-12 has a new "Owned now" column,
+  on screen and in the PDF.
+- **M04-C1 — location.** The property profile shows the location, in Arabic when there is one.
+- **M02-C3 — properties invested in.** The investor profile shows the number of properties and their
+  names, in Arabic when the site is in Arabic.
+- **M03-C5 / C6 / C1 — documents:**
+  - status "Retrieval failed" / "تعذّر الاسترجاع";
+  - R-44 has an "Archiving failed" section;
+  - M03-S4 has a "without documents" tab for every kind of party: investors, developers, owners,
+    brokers, LPs and partners;
+  - the profile section is titled "Documents & verification" / "المستندات والتحقق".
+
+**Remaining limitations** (told to the client; nothing more was built for them):
+- **M03-C7:** a view-only role sees a document preview opened as a browser file, which the browser can
+  still save. Fully preventing that would need a watermark or an in-page viewer.
+- **"Missing document":** this means the party has no document kept at Capimax as that kind of party.
+  A missing *specific* type, such as no proof of address, is not detected.
+- **Sumsub:** the live retrieval path is tested only with mocks, because there are no live Sumsub keys
+  on this machine.
+
+### Drill-down follow-ups (browser, EN + AR, 2026-12-08)
+- **The holders count and its list did not match.** Marina Bay showed **6** current holders, but its
+  list opened **5** investors. The sixth holder is `lpbuyer@example.com`, a liquidity provider that
+  holds 2 units bought on the LP market, and the investors list (by design) does not include LP
+  accounts. Fix: "Current holders" now opens the **Holdings** list for that property, one row per
+  holder, and that list gained an "Account role" column ("Liquidity Provider" / "مزود سيولة"). The
+  R-12 holders PDF prints the same column. Result: 6 rows, totalling 17 units and $1,700, the same as
+  the 17 units sold. The test also adds an LP holder, which must be counted and listed.
+- **The filter chip showed a raw key.** It read "bought_property_id = 17518d3f-0e6". It now reads
+  "Bought units in Marina Bay Tower" / "اشتروا وحدات في برج مارينا باي", and the holders chip reads
+  "Units held now in Marina Bay Tower" / "الوحدات المملوكة حالياً في برج مارينا باي". Each drill-down
+  pin is described by its dataset. Property names come from the database, not from the link.
+  Distribution and snapshot pins are described too.
+- **A malformed id in an edited link caused a server error.** It now matches nothing ("0 records").
+  This applies to every pin; tested with a bad property id and a bad plan id.
+- **Page titles stayed in the language they were clicked in.** This happened across the Control
+  Center: "Unique buyers" stayed in English after switching to Arabic. Links now carry the title in
+  both languages and the page shows the one in use. Where a title exists in only one language, the
+  link records which, and in the other language the page shows the list's own name instead. Checked:
+  Arabic → English on the holders list, and an Arabic-only title opened in English.
+- **The screen and the PDF showed different percentages.** The screen showed "<0.1%" where the PDF
+  showed 0.02% and <0.01%. The screen now uses 2 decimals and "<0.01%" / ">-0.01%", as the PDF and
+  Excel files do. R-12 on screen: 0.02%, <0.01% ×5. The dashboard tiles were checked: the layout
+  is unchanged.
+- **Also checked in the browser:**
+  - M03-S4 has all six party tabs. The LP tab lists 3 live LPs, each with 0 documents in the
+    database; the 4th LP is a test account.
+  - The investor profile shows "Properties invested in 1", "Property names: Marina Bay Tower" /
+    "برج مارينا باي", and "Documents & verification" / "المستندات والتحقق".
+  - The document filter offers "تعذّر الاسترجاع".
+  - R-44 lists "تعذرت أرشفتها" among its 8 sections.
+  - The R-12 PDF in Arabic: "المملوك حالياً" (owned now) is filled, and "نوع الحساب" (account type)
+    shows "مزود سيولة" (liquidity provider) for the LP.
+- **Mutation check** (scratchpad `mutate6.py`): each fix was undone one at a time and its test re-run;
+  every file was restored afterwards. **10 of 10 were caught:**
+  - the buyers link removed;
+  - the holders link pointed back at investors;
+  - the holdings list no longer requiring units above 0;
+  - the holdings list no longer requiring "active" status;
+  - the readable pin labels removed;
+  - a bad id crashing again;
+  - account role missing from the PDF;
+  - "Owned now" missing from the PDF;
+  - the Arabic location dropped;
+  - the "Retrieval failed" label dropped.
+
+  The first run found a gap: the holders test had no sold or emptied position, so the two holdings
+  conditions went untested. Two holdings were added to the test: one marked sold that still has units,
+  and one active with 0 units. Neither may be listed or counted.
+- **Full suite:** 591/591 OK (control, reports, installments, secondary_market, investments, lp,
+  transfers, certificates). Run before the test was strengthened; the change was to the test only, and
+  test_m04_review + test_plan_handover were re-run afterwards (28 OK). Frontend typecheck clean.
+
+---
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test), template "مشتريات شهرية (اختبار)" + its monthly schedule (no e-mail

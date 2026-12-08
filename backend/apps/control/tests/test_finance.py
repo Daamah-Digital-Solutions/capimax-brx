@@ -41,7 +41,7 @@ class FinanceTests(TestCase):
 
     def _deposit(self, amount, ref, credited=True):
         d = Deposit.objects.create(user=self.inv, amount=Decimal(amount), payment_method="bank", reference=ref,
-                                   status="credited" if credited else "pending", credited=credited,
+                                   status="completed" if credited else "pending", credited=credited,
                                    credited_at=timezone.now() if credited else None, platform_account=self.acc)
         return d
 
@@ -113,6 +113,63 @@ class FinanceTests(TestCase):
         rows, _ = bank.parse(f"date,amount,description\n{d},100.00,no ref\n".encode())
         res = bank.import_lines(self.acc, rows)
         self.assertEqual(res["matched"], 0)                      # two possible deposits → never guess
+
+    def test_a_receipt_never_reconciles_against_money_not_credited_or_another_account(self):
+        """D1: a bank receipt must not match a failed / pending deposit, a deposit booked to another
+        platform account, or a line in another currency — the line stays unmatched and is raised."""
+        other = PlatformBankAccount.objects.create(code="ops", label="Operations", currency="USD")
+        failed = Deposit.objects.create(user=self.inv, amount=Decimal("777"), payment_method="bank", reference="DEP-FAIL",
+                                        status="failed", credited=False, platform_account=self.acc)
+        pending = Deposit.objects.create(user=self.inv, amount=Decimal("300"), payment_method="bank",
+                                         reference="DEP-PEND", status="pending", credited=False, platform_account=self.acc)
+        elsewhere = self._deposit("410", "DEP-ELSE")
+        elsewhere.platform_account = other
+        elsewhere.save(update_fields=["platform_account"])
+        d = self.today.isoformat()
+        rows, _ = bank.parse("\n".join([
+            "date,amount,currency,reference,description",
+            f"{d},777.00,USD,DEP-FAIL,x", f"{d},300.00,USD,DEP-PEND,x",
+            f"{d},410.00,USD,DEP-ELSE,x", f"{d},500.00,AED,,x", ""]).encode())
+        res = bank.import_lines(self.acc, rows)
+        self.assertEqual((res["imported"], res["matched"]), (4, 0))
+        for obj in (failed, pending):
+            line = BankStatementLine.objects.get(reference=obj.reference)
+            with self.assertRaises(bank.StatementError):
+                bank.set_match(line, "deposit", str(obj.pk))
+        with self.assertRaises(bank.StatementError):
+            bank.set_match(BankStatementLine.objects.get(reference="DEP-ELSE"), "deposit", str(elsewhere.pk))
+        # once the pending deposit is really credited, the same line reconciles
+        pending.status, pending.credited, pending.credited_at = "completed", True, timezone.now()
+        pending.save()
+        self.assertEqual(bank.match(self.acc), 1)
+        self.assertEqual(BankStatementLine.objects.get(reference="DEP-PEND").matched_id, str(pending.pk))
+
+    def test_identical_lines_in_one_statement_are_both_kept(self):
+        """D2: two genuine identical lines (same day, amount, text) are two movements; re-importing the
+        same file still adds nothing, and a later file with a third identical line adds just that one."""
+        d = self.today.isoformat()
+        fee = f"{d},-15.00,Monthly fee"
+        two = "\n".join(["date,amount,description", fee, fee, ""]).encode()
+        rows, _ = bank.parse(two)
+        self.assertEqual(bank.import_lines(self.acc, rows)["imported"], 2)
+        again = bank.import_lines(self.acc, bank.parse(two)[0])
+        self.assertEqual((again["imported"], again["duplicates"]), (0, 2))
+        three = bank.parse("\n".join(["date,amount,description", fee, fee, fee, ""]).encode())[0]
+        self.assertEqual(bank.import_lines(self.acc, three)["imported"], 1)
+        self.assertEqual(BankStatementLine.objects.filter(description="Monthly fee").count(), 3)
+
+    def test_bank_transfer_without_a_platform_account_is_raised(self):
+        """D12: a credited bank deposit / completed bank withdrawal with no platform account is an exception,
+        not silently skipped."""
+        dep = self._deposit("60", "DEP-NOACC")
+        dep.platform_account = None
+        dep.save(update_fields=["platform_account"])
+        wd = self._withdrawal("40", "WD-NOACC")
+        wd.platform_account = None
+        wd.save(update_fields=["platform_account"])
+        reconciliation.run("bank")
+        got = set(ReconException.objects.filter(kind="bank_no_account").values_list("subject_id", flat=True))
+        self.assertEqual(got, {str(dep.pk), str(wd.pk)})
 
     # ------------------------------------------------------------------ accounts
     def test_accounts_encrypted_and_masked_by_role(self):

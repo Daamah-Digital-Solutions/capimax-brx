@@ -275,9 +275,10 @@ def _fail_payment(payment: Payment, *, reason: str = "") -> None:
         if payment.deposit_id is not None:
             from apps.wallets.models import Deposit
 
-            Deposit.objects.filter(
-                pk=payment.deposit_id, credited=False
-            ).update(status=Deposit.Status.FAILED)
+            from apps.control.audit import audited_update
+
+            audited_update(Deposit.objects.filter(pk=payment.deposit_id, credited=False),
+                           note="its payment failed", status=Deposit.Status.FAILED)
             return
         if payment.installment_payment_id is not None:
             return  # installment failure leaves the plan as-is (no investment to fail)

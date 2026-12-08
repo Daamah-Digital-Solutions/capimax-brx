@@ -11,6 +11,14 @@ from apps.control.refs import ref
 
 from .base import Col
 
+
+def property_names(**lookup):
+    """(English, Arabic) name of one property — how a drill-down pin on it reads."""
+    from apps.properties.models import Property
+
+    row = Property.objects.filter(**lookup).values_list("name", "name_ar").first()
+    return (row[0], row[1] or row[0]) if row else None
+
 ZERO = Value(Decimal("0"), output_field=DecimalField(max_digits=20, decimal_places=2))
 
 # English names that are not just the stored value capitalised (brands, abbreviations).
@@ -41,6 +49,8 @@ AR = {
     "under_review": "قيد المراجعة", "pending_verification": "بانتظار التحقق",
     "bank": "تحويل بنكي", "crypto": "عملات رقمية", "card": "بطاقة", "stripe": "Stripe",
     "nowpayments": "NOWPayments", "wallet": "المحفظة", "balance": "رصيد المحفظة",
+    "holding": "حيازة", "arrears": "متأخرات", "lp_balance": "رصيد مزود السيولة",
+    "outstanding": "أقساط لم تستحق بعد",
     "gift": "هدية", "family": "تحويل عائلي", "estate": "ميراث", "units": "وحدات", "cash": "نقد",
     "monthly": "شهري", "quarterly": "ربع سنوي", "ready": "جاهز", "construction": "قيد الإنشاء",
     "sold-out": "مباع بالكامل", "planned": "مخطط", "under_construction": "قيد الإنشاء",
@@ -55,6 +65,9 @@ AR = {
     # reconciliation exceptions
     "amount_mismatch": "اختلاف في المبلغ", "bank_unmatched": "حركة بنكية غير مطابقة",
     "bank_missing": "تحويل بنكي غير موجود في كشف البنك",
+    "bank_no_account": "تحويل بنكي بدون حساب بنكي للمنصة",
+    "unhandled_event": "إشعار من بوابة الدفع لم تتم معالجته",
+    "double_charge": "تحصيل أكثر من مرة لنفس الشراء / الشحن",
     "duplicate_event": "إشعار دفع مكرر", "ledger_diff": "رصيد المحفظة يختلف عن قيودها",
     "overdue_installment": "قسط متأخر", "ownership_diff": "فرق في الملكية",
     "pending_certificate": "استثمار مكتمل بدون شهادة", "reversed_payment": "دفعة معكوسة / مستردة",
@@ -137,3 +150,76 @@ def sub_count(model, outer, distinct_field=None, q=None, on="pk", **filters):
 
 def ref_col(entity, en="Reference", ar="المرجع", link_field="pk"):
     return Col("ref", en, ar, type="ref", value=ref, link=(entity, link_field))
+
+
+class RoleNames(dict):
+    """{role code: (English name, Arabic name)} read live from the staff roles — custom roles added
+    later are named too. Behaves as a column's `choices` (screen, filters, files); refreshed at most
+    every few seconds so a long export does not query once per row."""
+
+    TTL = 5.0
+
+    def __init__(self):
+        super().__init__()
+        self._at = 0.0
+
+    def _fresh(self):
+        import time
+
+        now = time.monotonic()
+        if now - self._at > self.TTL:
+            from apps.control.models import StaffRole
+
+            try:
+                rows = {r.code: (r.name_en, r.name_ar) for r in StaffRole.objects.only("code", "name_en", "name_ar")}
+            except Exception:  # no table yet (early migrations) — names simply stay codes
+                rows = {}
+            dict.clear(self)
+            dict.update(self, rows)
+            self._at = now
+        return self
+
+    def __contains__(self, k):
+        return dict.__contains__(self._fresh(), k)
+
+    def __getitem__(self, k):
+        return dict.__getitem__(self._fresh(), k)
+
+    def __iter__(self):
+        return dict.__iter__(self._fresh())
+
+    def __len__(self):
+        return dict.__len__(self._fresh())
+
+    def __bool__(self):
+        return True   # a role column always has labels, even before the first read
+
+    def get(self, k, d=None):
+        return dict.get(self._fresh(), k, d)
+
+    def items(self):
+        return dict.items(self._fresh())
+
+    def keys(self):
+        return dict.keys(self._fresh())
+
+    def values(self):
+        return dict.values(self._fresh())
+
+
+def lp_name(prefix: str = ""):
+    """A liquidity provider as named on screen: its company name, or — when it has none — its own
+    stable reference (LPR-…, the same one its profile shows). Never blank, so two unnamed providers
+    are never merged into one "(none)" bar, and no personal data is used as the fallback."""
+    from django.db.models import CharField
+    from django.db.models.functions import Cast, Concat, NullIf, Replace, Substr, Upper
+
+    ref = Concat(Value("LPR-"), Upper(Substr(Replace(Cast(f"{prefix}id", CharField()), Value("-"), Value("")), 1, 12)),
+                 output_field=CharField())
+    name = Coalesce(NullIf(F(f"{prefix}company_name"), Value("")), ref, output_field=CharField())
+    if not prefix:
+        return name
+    from django.db.models import Case, When
+
+    # a record with no provider (yet) stays empty rather than showing a bare "LPR-"
+    return Case(When(**{f"{prefix}id__isnull": True}, then=Value(None)), default=name, output_field=CharField())

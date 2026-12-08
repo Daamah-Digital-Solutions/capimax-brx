@@ -61,6 +61,14 @@ class LiquidityProviderAdmin(admin.ModelAdmin):
         )
 
 
+def _file_settlement(admin_obj, request, items):
+    """Maker-checker (MC-01): file approval requests instead of settling directly."""
+    from apps.control.approvals import file_from_admin
+    from apps.control.models import ApprovalRequest
+
+    return file_from_admin(request, admin_obj, ApprovalRequest.Kind.MANUAL_SETTLEMENT, items)
+
+
 @admin.register(LPTransaction)
 class LPTransactionAdmin(admin.ModelAdmin):
     """
@@ -100,6 +108,13 @@ class LPTransactionAdmin(admin.ModelAdmin):
 
     @admin.action(description="Withdrawal: mark as PAID (completed)")
     def action_paid(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return _file_settlement(self, request, [
+                ({"action": "lp_withdrawal_paid", "target_id": str(tx.pk), "payout_reference": tx.bank_reference or ""},
+                 f"Paid outside the platform (filed from the admin panel for LP withdrawal {tx.pk})")
+                for tx in queryset.filter(tx_type="withdrawal")])
         from .payouts import complete_lp_withdrawal
 
         self._run(
@@ -109,6 +124,13 @@ class LPTransactionAdmin(admin.ModelAdmin):
 
     @admin.action(description="Withdrawal: mark as FAILED and return the amount to the LP balance")
     def action_failed(self, request, queryset):
+        from apps.control.approvals import maker_checker_enabled
+
+        if maker_checker_enabled():
+            return _file_settlement(self, request, [
+                ({"action": "lp_withdrawal_failed", "target_id": str(tx.pk), "failure_reason": tx.failure_reason or ""},
+                 f"Payout failed (filed from the admin panel for LP withdrawal {tx.pk})")
+                for tx in queryset.filter(tx_type="withdrawal")])
         from .payouts import fail_lp_withdrawal
 
         self._run(

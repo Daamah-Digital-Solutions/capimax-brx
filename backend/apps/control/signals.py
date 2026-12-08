@@ -32,6 +32,13 @@ post_save.connect(linking.withdrawal_saved, sender="wallets.Withdrawal", dispatc
 post_save.connect(linking.commission_saved, sender="broker.BrokerCommission", dispatch_uid="control_commission_saved")
 pre_save.connect(linking.price_pre_save, sender="properties.PropertyPrice", dispatch_uid="control_price_effective")
 post_save.connect(linking.property_saved, sender="properties.Property", dispatch_uid="control_property_parties")
+
+# C13 — retention: archived documents are never deleted inside the retention period.
+from django.db.models.signals import pre_delete as _pre_delete  # noqa: E402
+
+from .archive import guard_retention  # noqa: E402
+
+_pre_delete.connect(guard_retention, sender="control.ArchivedDocument", dispatch_uid="control_archive_retention")
 pre_save.connect(linking.user_pre_save, sender="core.User", dispatch_uid="control_user_is_test")
 
 # A property renamed (English or Arabic) is named correctly at once, not after the name cache expires.

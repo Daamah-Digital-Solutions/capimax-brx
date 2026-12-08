@@ -48,8 +48,29 @@ def _load_handlers():
     from . import job_handlers  # noqa: F401
 
 
+FILE_KINDS = ("export", "funding_pack", "scheduled_report")
+
+
+def _modes_for(user) -> dict:
+    """How a file built now for `user` shows each data category — kept with the job so a later
+    download is refused if the person's role no longer sees that much."""
+    from .exports import ExportError, export_grant
+    from .permissions import file_modes, grant_for
+
+    g = grant_for(user)
+    if g is None:
+        return {}
+    try:
+        return file_modes(export_grant(g))
+    except ExportError:
+        return file_modes(g)
+
+
 def enqueue(kind, *, params=None, user=None, title="", start_now=True) -> ControlJob:
-    job = ControlJob.objects.create(kind=kind, params=params or {}, requested_by=user, title=title[:255])
+    params = dict(params or {})
+    if kind in FILE_KINDS and user is not None:
+        params["_modes"] = _modes_for(user)
+    job = ControlJob.objects.create(kind=kind, params=params, requested_by=user, title=title[:255])
     if start_now and getattr(settings, "CONTROL_JOBS_THREAD", True):
         transaction.on_commit(lambda: _kick(job.pk), robust=True)
     return job

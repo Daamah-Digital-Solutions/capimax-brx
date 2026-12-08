@@ -1,0 +1,157 @@
+/*
+ * Control Center theme — applied only while /control is open (class `cc-app` on <body>, so the
+ * dialogs, menus and popovers rendered in portals get it too). The main platform is untouched.
+ * Brand: the logo's deep teal-navy #0A2928 and green #2FAD6F. Type: Manrope (Latin, tabular
+ * figures) + IBM Plex Sans Arabic.
+ */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+body.cc-app {
+  /* shadcn tokens re-pointed at the brand (HSL channels) */
+  --background: 150 10% 96%;
+  --foreground: 176 34% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 176 34% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 176 34% 10%;
+  --primary: 177 61% 10%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 160 11% 95%;
+  --secondary-foreground: 176 34% 10%;
+  --muted: 160 11% 95%;
+  --muted-foreground: 170 6% 42%;
+  --accent: 150 33% 95%;
+  --accent-foreground: 176 34% 10%;
+  --destructive: 0 53% 50%;
+  --border: 156 12% 90%;
+  --input: 156 12% 87%;
+  --ring: 151 57% 43%;
+  --radius: 0.75rem;
+
+  font-family: "Manrope", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  background: #f3f5f4;
+  color: #0e1f1e;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[lang="ar"] body.cc-app {
+  font-family: "IBM Plex Sans Arabic", "Manrope", system-ui, sans-serif;
+}
+
+body.cc-app h1,
+body.cc-app h2,
+body.cc-app h3,
+body.cc-app h4 {
+  font-family: inherit;
+  letter-spacing: -0.01em;
+}
+
+html[lang="ar"] body.cc-app h1,
+html[lang="ar"] body.cc-app h2,
+html[lang="ar"] body.cc-app h3 {
+  letter-spacing: 0;
+}
+
+/* figures: always aligned, never proportional */
+body.cc-app .cc-num {
+  font-family: "Manrope", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.02em;
+}
+
+body.cc-app ::selection {
+  background: #bde9d2;
+  color: #0a2928;
+}
+
+/* quiet scrollbars */
+body.cc-app * {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd4d1 transparent;
+}
+body.cc-app .cc-dark-scroll {
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+/* the deep brand surface: ink with a faint green glow */
+.cc-ink-surface {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(47, 173, 111, 0.16), transparent 55%),
+    radial-gradient(90% 50% at 100% 100%, rgba(47, 173, 111, 0.08), transparent 60%),
+    #0a2928;
+}
+
+.cc-hero {
+  background:
+    radial-gradient(80% 120% at 100% 0%, rgba(47, 173, 111, 0.28), transparent 55%),
+    radial-gradient(60% 90% at 0% 100%, rgba(31, 90, 86, 0.55), transparent 60%),
+    linear-gradient(135deg, #0a2928 0%, #0f3533 100%);
+}
+
+/* fine grid texture for the hero */
+.cc-grid-texture {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9), transparent 85%);
+}
+
+.cc-card {
+  background: #fff;
+  border: 1px solid #e4e9e7;
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(10, 41, 40, 0.04), 0 8px 24px -18px rgba(10, 41, 40, 0.18);
+}
+
+.cc-lift {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.cc-lift:hover {
+  transform: translateY(-2px);
+  border-color: #bde9d2;
+  box-shadow: 0 1px 2px rgba(10, 41, 40, 0.05), 0 18px 36px -22px rgba(10, 41, 40, 0.35);
+}
+
+@keyframes cc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.cc-rise {
+  animation: cc-rise 0.35s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-rise,
+  .cc-lift {
+    animation: none;
+    transition: none;
+  }
+  .cc-lift:hover {
+    transform: none;
+  }
+}
+
+/* an inline figure inside a sentence keeps its own order in Arabic ("$1,250", never "1,250$") */
+body.cc-app span.cc-num {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* shadcn checkboxes inherit the large theme radius; keep them square-ish and on-brand */
+body.cc-app button[role="checkbox"] {
+  border-radius: 5px;
+  border-color: #cbd4d1;
+}
+body.cc-app button[role="checkbox"][data-state="checked"] {
+  background: #0a2928;
+  border-color: #0a2928;
+  color: #fff;
+}

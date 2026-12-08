@@ -14,9 +14,9 @@ import { cn } from "@/lib/utils";
 import { capi, errorMessage } from "../api";
 import { useControl } from "../ControlContext";
 import { CellValue, isNumericType } from "../components/Cell";
-import { useDatasetMeta } from "../components/DataTable";
+import { FiltersPopover, useDatasetMeta } from "../components/DataTable";
 import { KpiCard, useKpiDefs } from "../components/Kpi";
-import { AR_RECORDS, countLabel, fmtBucket, fmtCountry, fmtNumber, fmtUnit, humanize, rangeArrow } from "../format";
+import { AR_RECORDS, countLabel, fmtBucket, fmtCountry, fmtMoneyIn, fmtNumber, fmtUnit, humanize, rangeArrow } from "../format";
 import { useStartJob } from "../useJob";
 import type { Kpi, Period, Row } from "../types";
 
@@ -34,7 +34,7 @@ export interface LibraryReport {
   subject_en: string | null;
   subject_ar: string | null;
   subject_dataset: string | null;
-  sections: { dataset: string; en: string; ar: string; grouped: boolean }[];
+  sections: { dataset: string; en: string; ar: string; grouped: boolean; scope?: Partial<Record<"property" | "country" | "party" | "residence", boolean>>; filters?: string[] }[];
   kpis: string[];
   uses_period: boolean;
 }
@@ -85,6 +85,10 @@ export interface RunSection {
   ar: string;
   grouped: boolean;
   params: Record<string, unknown>;
+  /** The section's number in the report (sections can be left out of a run). */
+  index?: number;
+  /** Scopes this section's list cannot take — it is then shown unscoped, and says so. */
+  scope_not_applied?: string[];
   // table
   total?: number;
   page?: number;
@@ -103,6 +107,8 @@ export interface RunResult {
   report: Partial<LibraryReport> & { code: string; en: string; ar: string; kind: string };
   period: Period | null;
   subject: { id: string; label: string } | null;
+  /** D7: a statement's balances for the period, from the account's own ledger. */
+  balances?: { opening: string; money_in: string; money_out: string; closing: string; balance_now: string; ledger_matches_balance: boolean; source_en: string; source_ar: string; whole_account?: boolean };
   sections?: RunSection[];
   kpis?: Kpi[];
   template?: { id: string; name: string };
@@ -121,7 +127,16 @@ export function jobStatus(s: string, L: (en: string, ar: string) => string) {
 // --------------------------------------------------------------------------- //
 // Result view
 // --------------------------------------------------------------------------- //
-export function ReportResult({ data, page, onPage }: { data: RunResult; page?: number; onPage?: (p: number) => void }) {
+/** A report run's per-section controls: each section filters and pages on its own (E1, E16). */
+export interface SectionControls {
+  filters: Record<string, Record<string, unknown>>;
+  onFilters: (index: number, v: Record<string, unknown>) => void;
+  /** Filter keys each section offers (by section number) — the library's list. */
+  allowed: (string[] | undefined)[];
+  onPage: (index: number, p: number) => void;
+}
+
+export function ReportResult({ data, page, onPage, controls }: { data: RunResult; page?: number; onPage?: (p: number) => void; controls?: SectionControls }) {
   const { L } = useControl();
   const defs = useKpiDefs();
   const defBy = Object.fromEntries((defs.data?.kpis ?? []).map((d) => [d.code, d]));
@@ -135,28 +150,61 @@ export function ReportResult({ data, page, onPage }: { data: RunResult; page?: n
     );
   }
   if (!data.sections?.length) {
-    return <div className="rounded-xl border border-dashed p-8 text-center text-sm text-slate-400">{L("Nothing to show.", "لا يوجد ما يُعرض.")}</div>;
+    return <div className="rounded-xl border border-dashed p-8 text-center text-sm text-cc-mist-400">{L("Nothing to show.", "لا يوجد ما يُعرض.")}</div>;
   }
   return (
     <div className="space-y-5">
-      {data.sections.map((s, i) => (s.grouped ? <GroupedSection key={i} s={s} /> : <TableSection key={i} s={s} page={page} onPage={onPage} />))}
+      {data.sections.map((s, i) =>
+        s.grouped ? (
+          <GroupedSection key={s.index ?? i} s={s} controls={controls} />
+        ) : (
+          <TableSection key={s.index ?? i} s={s} page={page} onPage={controls ? (p) => controls.onPage(s.index ?? i, p) : onPage} controls={controls} />
+        ),
+      )}
     </div>
   );
 }
 
-function SectionShell({ title, sub, children }: { title: string; sub?: React.ReactNode; children: React.ReactNode }) {
+const SCOPE_NAMES: Record<string, [string, string]> = {
+  property: ["property", "العقار"],
+  country: ["property country", "دولة العقار"],
+  party: ["investor", "المستثمر"],
+  residence: ["residence country", "دولة الإقامة"],
+};
+
+function SectionShell({ s, title, sub, controls, children }: { s: RunSection; title: string; sub?: React.ReactNode; controls?: SectionControls; children: React.ReactNode }) {
+  const { L, lang } = useControl();
+  const meta = useDatasetMeta(s.dataset);
+  const idx = s.index ?? 0;
+  const allowed = controls?.allowed[idx];
+  const values = controls?.filters[String(idx)] ?? {};
+  const fmeta = meta.data && allowed ? { ...meta.data, filters: meta.data.filters.filter((f) => allowed.includes(f.key)) } : undefined;
+  const missing = (s.scope_not_applied ?? []).map((k) => SCOPE_NAMES[k]?.[lang === "ar" ? 1 : 0] ?? k);
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white px-4 py-3">
-        <h3 className="text-sm font-semibold text-[#0b1f3a]">{title}</h3>
-        {sub && <div className="text-[11px] text-slate-500">{sub}</div>}
+    <section className="overflow-hidden cc-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cc-mist-100 bg-gradient-to-r from-cc-mist-50 to-white px-4 py-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-cc-ink-900">
+          <span className="h-1.5 w-1.5 rounded-full bg-cc-green-500" />
+          {title}
+        </h3>
+        <div className="flex flex-wrap items-center gap-3">
+          {sub && <div className="text-[11px] text-cc-mist-500">{sub}</div>}
+          {controls && fmeta && fmeta.filters.length > 0 && (
+            <FiltersPopover meta={fmeta} values={values} count={Object.keys(values).length} onChange={(v) => controls.onFilters(idx, v)} />
+          )}
+        </div>
       </div>
+      {missing.length > 0 && (
+        <div className="border-b border-cc-amber-600/15 bg-cc-amber-100/60 px-4 py-2 text-[12px] text-cc-amber-600">
+          {L(`This section cannot be narrowed by ${missing.join(", ")} — it is shown in full.`, `لا يمكن تضييق هذا القسم حسب ${missing.join("، ")} — يُعرض كاملاً.`)}
+        </div>
+      )}
       {children}
     </section>
   );
 }
 
-function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPage?: (p: number) => void }) {
+function TableSection({ s, page, onPage, controls }: { s: RunSection; page?: number; onPage?: (p: number) => void; controls?: SectionControls }) {
   const { L, pick } = useControl();
   const meta = useDatasetMeta(s.dataset);
   const cols = (s.columns ?? []).map((k) => meta.data?.columns.find((c) => c.key === k)).filter(Boolean) as NonNullable<typeof meta.data>["columns"];
@@ -167,6 +215,8 @@ function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPag
   const cur = s.page ?? page ?? 1;
   return (
     <SectionShell
+      s={s}
+      controls={controls}
       title={pick(s)}
       sub={
         <span>
@@ -176,14 +226,14 @@ function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPag
       }
     >
       {!meta.data ? (
-        <div className="flex justify-center py-8 text-slate-400">
+        <div className="flex justify-center py-8 text-cc-mist-400">
           <Loader2 className="h-5 w-5 animate-spin" />
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-cc-mist-100 bg-cc-mist-50/70 text-[11px] uppercase tracking-wide text-cc-mist-500">
                 {cols.map((c) => (
                   <th key={c.key} className={cn("whitespace-nowrap px-3 py-2 text-start font-semibold", isNumericType(c.type) && "text-end")}>
                     {pick(c)}
@@ -194,15 +244,24 @@ function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPag
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={cols.length || 1} className="px-3 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={cols.length || 1} className="px-3 py-10 text-center text-sm text-cc-mist-400">
                     {L("No records match.", "لا توجد سجلات مطابقة.")}
                   </td>
                 </tr>
               )}
               {rows.map((r) => (
-                <tr key={r._id} className="border-b border-slate-50 hover:bg-[#fbf7ea]">
+                <tr key={r._id} className="border-b border-cc-mist-50 hover:bg-cc-green-50">
                   {cols.map((c) => (
-                    <td key={c.key} className={cn("px-3 py-2", isNumericType(c.type) && "text-end")}>
+                    <td
+                      key={c.key}
+                      className={cn(
+                        "px-3 py-2 align-middle text-cc-mist-700",
+                        isNumericType(c.type) && "whitespace-nowrap text-end",
+                        // the same widths as the lists: free text keeps a readable width, short values stay on one line
+                        (c.type === "text" || c.type === "") && "min-w-[9rem] max-w-[22rem]",
+                        ["email", "country", "status", "date", "datetime", "ref"].includes(c.type) && "whitespace-nowrap",
+                      )}
+                    >
                       <CellValue col={c} value={r[c.key]} row={r} />
                     </td>
                   ))}
@@ -211,12 +270,14 @@ function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPag
             </tbody>
             {rows.length > 0 && s.totals && Object.keys(s.totals).length > 0 && (
               <tfoot>
-                <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
+                <tr className="border-t-2 border-cc-mist-200 bg-cc-mist-50 text-xs font-semibold text-cc-mist-700">
                   {cols.map((c, i) => (
                     <td key={c.key} className={cn("px-3 py-2", isNumericType(c.type) && "text-end")}>
                       {c.key in (s.totals ?? {}) ? (
                         <span dir="ltr" className="tabular-nums">
-                          {fmtUnit(s.totals?.[c.key], ["money", "credit", "debit"].includes(c.type) ? "money" : c.type === "percent" ? "percent" : "count")}
+                          {["money", "credit", "debit"].includes(c.type)
+                            ? fmtMoneyIn(s.totals?.[c.key], (s.totals?._ccy as Record<string, string> | undefined)?.[c.key])
+                            : fmtUnit(s.totals?.[c.key], c.type === "percent" ? "percent" : "count")}
                         </span>
                       ) : i === 0 ? (
                         L("Total (all matching)", "الإجمالي (كل المطابق)")
@@ -230,7 +291,7 @@ function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPag
         </div>
       )}
       {onPage && pages > 1 && (
-        <div className="flex items-center justify-end gap-1 px-3 py-2 text-xs text-slate-500">
+        <div className="flex items-center justify-end gap-1 px-3 py-2 text-xs text-cc-mist-500">
           <Button variant="ghost" size="icon" className="h-8 w-8" disabled={cur <= 1} onClick={() => onPage(cur - 1)}>
             <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
           </Button>
@@ -246,7 +307,7 @@ function TableSection({ s, page, onPage }: { s: RunSection; page?: number; onPag
   );
 }
 
-function GroupedSection({ s }: { s: RunSection }) {
+function GroupedSection({ s, controls }: { s: RunSection; controls?: SectionControls }) {
   const { L, pick, lang, valueLabel } = useControl();
   const meta = useDatasetMeta(s.dataset);
   const by = s.by ?? [];
@@ -268,14 +329,14 @@ function GroupedSection({ s }: { s: RunSection }) {
   const first = series[0]?.key;
   const totalFirst = Number(s.totals?.[first ?? ""] ?? 0);
   return (
-    <SectionShell title={pick(s)} sub={`${fmtNumber(s.groups?.length ?? 0)} ${L("groups", "مجموعة")}`}>
+    <SectionShell s={s} controls={controls} title={pick(s)} sub={`${fmtNumber(s.groups?.length ?? 0)} ${L("groups", "مجموعة")}`}>
       {by.length === 0 ? (
-        <div className="p-6 text-center text-sm text-slate-400">{L("Grouping is restricted for your role.", "التجميع مقيد حسب صلاحيتك.")}</div>
+        <div className="p-6 text-center text-sm text-cc-mist-400">{L("Grouping is restricted for your role.", "التجميع مقيد حسب صلاحيتك.")}</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-cc-mist-100 bg-cc-mist-50/70 text-[11px] uppercase tracking-wide text-cc-mist-500">
                 {by.map((b) => (
                   <th key={b} className="px-3 py-2 text-start font-semibold">
                     {byName(b)}
@@ -293,7 +354,7 @@ function GroupedSection({ s }: { s: RunSection }) {
               {(s.groups ?? []).map((g, i) => {
                 const share = totalFirst ? (100 * Number(g[first ?? ""] ?? 0)) / totalFirst : 0;
                 return (
-                  <tr key={i} className="border-b border-slate-50 hover:bg-[#fbf7ea]">
+                  <tr key={i} className="border-b border-cc-mist-50 hover:bg-cc-green-50">
                     {by.map((b) => (
                       <td key={b} className="px-3 py-2">
                         {label(b, g[b])}
@@ -307,10 +368,10 @@ function GroupedSection({ s }: { s: RunSection }) {
                     {first && (
                       <td className="px-3 py-2">
                         <div className="flex items-center justify-end gap-2">
-                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
-                            <div className="h-full rounded-full bg-[#c9a227]" style={{ width: `${Math.min(100, share)}%` }} />
+                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-cc-mist-100">
+                            <div className="h-full rounded-full bg-cc-green-500" style={{ width: `${Math.min(100, share)}%` }} />
                           </div>
-                          <span className="w-10 text-end text-[11px] tabular-nums text-slate-500">{share.toFixed(1)}</span>
+                          <span className="w-10 text-end text-[11px] tabular-nums text-cc-mist-500">{share.toFixed(1)}</span>
                         </div>
                       </td>
                     )}
@@ -319,7 +380,7 @@ function GroupedSection({ s }: { s: RunSection }) {
               })}
             </tbody>
             <tfoot>
-              <tr className="border-t-2 border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
+              <tr className="border-t-2 border-cc-mist-200 bg-cc-mist-50 text-xs font-semibold text-cc-mist-700">
                 <td className="px-3 py-2" colSpan={by.length}>
                   {L("Total", "الإجمالي")}
                 </td>
@@ -352,7 +413,7 @@ export function ExportButtons({ path, body, disabled }: { path: string; body: Re
     ["pdf", "PDF", FileText],
   ];
   return (
-    <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <div className="inline-flex overflow-hidden rounded-lg border border-cc-mist-200 bg-white">
       {items.map(([f, t, Icon], i) => (
         <button
           key={f}
@@ -363,12 +424,12 @@ export function ExportButtons({ path, body, disabled }: { path: string; body: Re
             setBusy("");
           }}
           className={cn(
-            "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-[#fdf8e6] disabled:opacity-40",
-            i > 0 && "border-s border-slate-200",
+            "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-cc-mist-700 transition hover:bg-cc-green-50 disabled:opacity-40",
+            i > 0 && "border-s border-cc-mist-200",
           )}
           title={L(`Download as ${t}`, `تنزيل بصيغة ${t}`)}
         >
-          {busy === f ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5 text-[#9a7a12]" />}
+          {busy === f ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5 text-cc-green-700" />}
           {t}
         </button>
       ))}
@@ -437,11 +498,11 @@ export function SaveTemplateDialog({
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <div className="mb-1 text-xs font-medium text-slate-600">{L("Name", "الاسم")}</div>
+            <div className="mb-1 text-xs font-medium text-cc-mist-600">{L("Name", "الاسم")}</div>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div>
-            <div className="mb-1 text-xs font-medium text-slate-600">{L("Description", "الوصف")}</div>
+            <div className="mb-1 text-xs font-medium text-cc-mist-600">{L("Description", "الوصف")}</div>
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
           <label className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
@@ -453,7 +514,7 @@ export function SaveTemplateDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button className="bg-[#0f2744] hover:bg-[#163a63]" disabled={busy || !name.trim()} onClick={save}>
+          <Button className="bg-cc-ink-900 hover:bg-cc-ink-800" disabled={busy || !name.trim()} onClick={save}>
             {busy ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Save className="me-1.5 h-4 w-4" />}
             {L("Save", "حفظ")}
           </Button>
@@ -490,7 +551,7 @@ export function ApproveButton({ body, disabled }: { body: Record<string, unknown
   };
   return (
     <>
-      <Button size="sm" className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" disabled={disabled} onClick={() => setOpen(true)}>
+      <Button size="sm" className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" disabled={disabled} onClick={() => setOpen(true)}>
         <BadgeCheck className="h-4 w-4" />
         {L("Approve & archive", "اعتماد وأرشفة")}
       </Button>
@@ -510,7 +571,7 @@ export function ApproveButton({ body, disabled }: { body: Record<string, unknown
             <Button variant="outline" onClick={() => setOpen(false)}>
               {L("Cancel", "إلغاء")}
             </Button>
-            <Button className="bg-[#0f2744] hover:bg-[#163a63]" disabled={busy} onClick={go}>
+            <Button className="bg-cc-ink-900 hover:bg-cc-ink-800" disabled={busy} onClick={go}>
               {busy && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
               {L("Approve", "اعتماد")}
             </Button>

@@ -41,6 +41,13 @@ class KpiTests(TestCase):
         _buy(cls.p, cls.b, "300", cls.this_month)
         _buy(cls.p, cls.c, "700", cls.last_year)
         _buy(cls.p, cls.c, "50", cls.this_month, method="secondary_market")   # not a primary sale
+        # c's secondary-market buy as the platform records it: a completed deal with c as buyer
+        from apps.secondary_market.models import SecondaryMarketListing
+
+        SecondaryMarketListing.objects.create(
+            seller=cls.a, buyer=cls.c, property_id=cls.p.slug, property_name=cls.p.name, token_symbol="BRX1",
+            token_amount=1, unit_price=Decimal("50"), total_value=Decimal("50"), status="completed",
+            completed_at=cls.this_month)
         cls.gm = staff("gm@ex.com", superuser=True)
         cls.dd = staff("dd@ex.com", "external_dd")
         cls.cs = staff("cs@ex.com", "customer_service")
@@ -55,7 +62,8 @@ class KpiTests(TestCase):
             with self.subTest(kpi=k.code):
                 r = kpis.compute(k, self.g, self.period, "previous")
                 self.assertFalse(r["restricted"])
-                if k.num.fn != "avg":               # an average of nothing is "no data", not 0
+                # An average of nothing, or a rate with nothing to divide by (M14-C3), is "no data", not 0.
+                if k.num.fn != "avg" and not (k.den is not None and r.get("denominator") in ("0", "0.00")):
                     self.assertIsNotNone(r["value"])
                 d = kpis.definition(k)
                 self.assertTrue(d["definition_ar"] and d["method_ar"] and d["source_en"])
@@ -100,11 +108,12 @@ class KpiTests(TestCase):
                 self.assertTrue(out["kpis"])
                 for ch in out["charts"]:
                     for row in ch["rows"]:
-                        d = row.get("drill")
-                        if not d or "dataset" not in d:
-                            continue
-                        ds = ds_base.get(d["dataset"])
                         for s in ch["series"]:
+                            # a chart of two lists (collection) gives each series its own drill
+                            d = (row.get("series_drill") or {}).get(s["key"]) or row.get("drill")
+                            if not d or "dataset" not in d:
+                                continue
+                            ds = ds_base.get(d["dataset"])
                             if s["fn"] == "count":
                                 got = ds_base.query(ds, dict(d["params"], page_size=1), self.g)["total"]
                                 self.assertEqual(got, row["values"][s["key"]], (screen, ch["key"], row["key"]))

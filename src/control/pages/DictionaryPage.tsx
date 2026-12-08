@@ -139,16 +139,16 @@ export default function DictionaryPage() {
       {s.error && <ErrorBox error={s.error} />}
       {d && (
         <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <div className="rounded-2xl bg-gradient-to-br from-[#0b1f3a] to-[#163a63] p-4 text-white shadow-sm sm:col-span-2 xl:col-span-1">
+          <div className="rounded-2xl bg-gradient-to-br from-cc-ink-900 to-cc-ink-700 p-4 text-white shadow-sm sm:col-span-2 xl:col-span-1">
             <div className="flex items-center justify-between text-[12px] text-white/60">
               {L("Approved definitions", "التعريفات المعتمدة")}
-              <BadgeCheck className="h-4 w-4 text-[#c9a227]" />
+              <BadgeCheck className="h-4 w-4 text-cc-green-500" />
             </div>
             <div className="mt-2 text-3xl font-semibold tabular-nums" dir="ltr" style={{ textAlign: "start" }}>
               {pct}%
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full bg-[#c9a227]" style={{ width: `${pct}%` }} />
+              <div className="h-full rounded-full bg-cc-green-500" style={{ width: `${pct}%` }} />
             </div>
             <div className="mt-1.5 text-[11px] text-white/50">
               {L(`${fmtNumber(d.approved)} of ${fmtNumber(d.total)} entries`, `${fmtNumber(d.approved)} من ${countLabel(d.total, ["entry", "entries"], ["بند واحد", "بندين", "بنود", "بنداً", "بند"])}`)}
@@ -169,7 +169,7 @@ export default function DictionaryPage() {
         </div>
       )}
       {d?.last_update && (
-        <div className="mb-3 text-[11px] text-slate-400">
+        <div className="mb-3 text-[11px] text-cc-mist-400">
           {L("Last change", "آخر تعديل")} <span>{fmtDateTime(d.last_update)}</span>
         </div>
       )}
@@ -184,7 +184,7 @@ export default function DictionaryPage() {
           <Button
             size="sm"
             variant="ghost"
-            className="h-7 gap-1 px-2 text-xs text-[#1d4f91]"
+            className="h-7 gap-1 px-2 text-xs text-cc-green-700"
             onClick={(e) => {
               e.stopPropagation();
               setOpen({ id: String(r._id), refresh });
@@ -235,17 +235,17 @@ function Tile({
       onClick={onClick}
       className={cn(
         "rounded-2xl border bg-white p-4 text-start shadow-sm transition hover:-translate-y-0.5 hover:shadow-md",
-        active ? "border-[#c9a227] ring-2 ring-[#c9a227]/20" : "border-slate-200",
+        active ? "border-cc-green-500 ring-2 ring-cc-green-500/20" : "border-cc-mist-200",
       )}
     >
-      <div className="flex items-center justify-between text-[12px] text-slate-500">
+      <div className="flex items-center justify-between text-[12px] text-cc-mist-500">
         {label}
-        <Icon className="h-4 w-4 text-slate-300" />
+        <Icon className="h-4 w-4 text-cc-mist-300" />
       </div>
-      <div className={cn("mt-2 text-2xl font-semibold tabular-nums", warn && value ? "text-amber-700" : "text-[#0b1f3a]")} dir="ltr" style={{ textAlign: "start" }}>
+      <div className={cn("mt-2 text-2xl font-semibold tabular-nums", warn && value ? "text-cc-amber-600" : "text-cc-ink-900")} dir="ltr" style={{ textAlign: "start" }}>
         {fmtNumber(value)}
       </div>
-      {sub && <div className="mt-1 text-[11px] text-slate-400">{sub}</div>}
+      {sub && <div className="mt-1 text-[11px] text-cc-mist-400">{sub}</div>}
     </button>
   );
 }
@@ -328,7 +328,7 @@ function EntryDialog({
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {e ? (lang === "ar" ? e.name_ar || e.name_en : e.name_en || e.name_ar) : L("Dictionary entry", "بند القاموس")}
-            {e && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-500">{e.key}</span>}
+            {e && <span className="rounded-md bg-cc-mist-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-cc-mist-500">{e.key}</span>}
           </DialogTitle>
         </DialogHeader>
         {q.isLoading && <Loading />}
@@ -343,8 +343,8 @@ function EntryDialog({
                 <StatusBadge value="pending" label={L("Awaiting approval", "بانتظار الاعتماد")} />
               )}
               {e.definition_edited && <StatusBadge value="neutral" label={L("Definition edited by staff", "تعريف معدّل من الفريق")} />}
-              {e.module && <span className="font-mono text-[11px] text-slate-400">{e.module}</span>}
-              {cat && <span className="text-[11px] text-slate-400">· {L(cat[0], cat[1])}</span>}
+              {e.module && <span className="font-mono text-[11px] text-cc-mist-400">{e.module}</span>}
+              {cat && <span className="text-[11px] text-cc-mist-400">· {L(cat[0], cat[1])}</span>}
             </div>
 
             {editing ? (
@@ -359,11 +359,11 @@ function EntryDialog({
                   <Input value={form.owner_team} maxLength={80} onChange={(ev) => setForm({ ...form, owner_team: ev.target.value })} />
                 </Field>
                 {e.approved && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  <div className="rounded-lg border border-cc-amber-600/25 bg-cc-amber-100 px-3 py-2 text-xs text-cc-amber-600">
                     {L("Changing a definition withdraws its approval until it is approved again.", "تغيير التعريف يسحب اعتماده إلى أن يُعتمد من جديد.")}
                   </div>
                 )}
-                {tooShort && <div className="text-xs text-rose-600">{L("Each definition needs at least a few words.", "كل تعريف يحتاج بضع كلمات على الأقل.")}</div>}
+                {tooShort && <div className="text-xs text-cc-red-600">{L("Each definition needs at least a few words.", "كل تعريف يحتاج بضع كلمات على الأقل.")}</div>}
               </div>
             ) : (
               <dl className="grid gap-3 sm:grid-cols-2">
@@ -374,11 +374,11 @@ function EntryDialog({
                 <Item label={L("Calculation", "طريقة الحساب")}>{(lang === "ar" ? e.method_ar || e.method : e.method) || "—"}</Item>
                 <Item label={L("Update", "التحديث")}>{(lang === "ar" ? e.refresh_ar || e.refresh : e.refresh) || "—"}</Item>
                 <Item label={L("Owning team", "الفريق المسؤول")}>
-                  {e.owner_team || <span className="text-amber-700">{L("Not assigned yet", "لم يُحدد بعد")}</span>}
+                  {e.owner_team || <span className="text-cc-amber-600">{L("Not assigned yet", "لم يُحدد بعد")}</span>}
                 </Item>
                 {e.dataset && (
                   <Item label={L("Data source", "مصدر البيانات")}>
-                    <Link className="font-mono text-[#1d4f91] hover:underline" to={dataPath(e.dataset)} onClick={onClose}>
+                    <Link className="font-mono text-cc-green-700 hover:underline" to={dataPath(e.dataset)} onClick={onClose}>
                       {e.dataset}
                     </Link>
                   </Item>
@@ -414,7 +414,7 @@ function EntryDialog({
                 <Button variant="outline" onClick={() => setEditing(false)} disabled={busy}>
                   {L("Cancel", "إلغاء")}
                 </Button>
-                <Button className="bg-[#0f2744] hover:bg-[#163a63]" onClick={save} disabled={busy || tooShort}>
+                <Button className="bg-cc-ink-900 hover:bg-cc-ink-800" onClick={save} disabled={busy || tooShort}>
                   {L("Save", "حفظ")}
                 </Button>
               </>
@@ -426,7 +426,7 @@ function EntryDialog({
                       {L("Withdraw approval", "سحب الاعتماد")}
                     </Button>
                   ) : (
-                    <Button className="gap-1.5 bg-emerald-700 hover:bg-emerald-800" onClick={() => approve(true)} disabled={busy}>
+                    <Button className="gap-1.5 bg-cc-green-700 hover:bg-cc-green-700" onClick={() => approve(true)} disabled={busy}>
                       <BadgeCheck className="h-4 w-4" />
                       {L("Approve definition", "اعتماد التعريف")}
                     </Button>
@@ -447,8 +447,8 @@ function EntryDialog({
 function Item({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className={cn("min-w-0", wide && "sm:col-span-2")}>
-      <dt className="text-[11px] text-slate-400">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-line text-slate-800">{children}</dd>
+      <dt className="text-[11px] text-cc-mist-400">{label}</dt>
+      <dd className="mt-0.5 whitespace-pre-line text-cc-ink-900">{children}</dd>
     </div>
   );
 }

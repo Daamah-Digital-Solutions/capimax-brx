@@ -88,7 +88,19 @@ class StaffRoleAssignment(models.Model):
 # --------------------------------------------------------------------------- #
 # DF-14 — comprehensive audit log
 # --------------------------------------------------------------------------- #
+class AuditLogQuerySet(models.QuerySet):
+    """B16: no bulk change or removal of audit entries (see AuditLog.save / delete)."""
+
+    def update(self, **kwargs):
+        raise PermissionError("Audit entries cannot be changed.")
+
+    def delete(self):
+        raise PermissionError("Audit entries cannot be deleted.")
+
+
 class AuditLog(models.Model):
+    objects = AuditLogQuerySet.as_manager()
+
     class Action(models.TextChoices):
         CREATE = "create", _("Created")
         UPDATE = "update", _("Updated")
@@ -128,6 +140,18 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.at:%Y-%m-%d %H:%M} {self.actor_label} {self.action} {self.target_type}:{self.target_id}"
+
+    # B16: append-only. A written entry is never changed or removed — here, in the queryset
+    # (AuditLogQuerySet) and in the database (trigger in migration 0009). The one exception the
+    # database allows is the actor link set to NULL when that user account is deleted
+    # (actor_label keeps who it was).
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PermissionError("Audit entries cannot be changed.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Audit entries cannot be deleted.")
 
 
 # --------------------------------------------------------------------------- #
@@ -534,6 +558,10 @@ class Snapshot(models.Model):
     as_of = models.DateTimeField(db_index=True)
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.DAILY)
     totals = models.JSONField(default=dict, blank=True)
+    # B5: rebuilt afterwards from the dated records (for months before snapshots were taken) —
+    # never presented as a snapshot taken at the time; subjects it could not rebuild are listed
+    # in totals["unavailable"].
+    reconstructed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -546,6 +574,7 @@ class SnapshotRow(models.Model):
         HOLDING = "holding", _("Holding")
         ARREARS = "arrears", _("Arrears")
         LP_BALANCE = "lp_balance", _("Liquidity provider balance")
+        OUTSTANDING = "outstanding", _("Installments not yet due")
 
     id = models.BigAutoField(primary_key=True)
     snapshot = models.ForeignKey(Snapshot, on_delete=models.CASCADE, related_name="rows")
@@ -602,6 +631,9 @@ class ReconException(models.Model):
         PENDING_CERTIFICATE = "pending_certificate", _("Completed investment without certificate")
         BANK_UNMATCHED = "bank_unmatched", _("Bank line not matched")
         BANK_MISSING = "bank_missing", _("Bank transfer not on the bank statement")
+        BANK_NO_ACCOUNT = "bank_no_account", _("Bank transfer without a platform bank account")
+        UNHANDLED_EVENT = "unhandled_event", _("Gateway notification not processed")
+        DOUBLE_CHARGE = "double_charge", _("Charged more than once for the same purchase / top-up")
 
     class Status(models.TextChoices):
         OPEN = "open", _("Open")
@@ -779,6 +811,8 @@ class FundingPack(models.Model):
     internal_file = models.FileField(upload_to=PrivateUpload("control_exports"), blank=True, max_length=255)
     external_file = models.FileField(upload_to=PrivateUpload("control_exports"), blank=True, max_length=255)
     tables_file = models.FileField(upload_to=PrivateUpload("control_exports"), blank=True, max_length=255)
+    # M16-D: the aggregated supporting tables for the external party (no identity tables)
+    external_tables_file = models.FileField(upload_to=PrivateUpload("control_exports"), blank=True, max_length=255)
     prepared_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     prepared_at = models.DateTimeField(auto_now_add=True)
     approved_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -786,3 +820,28 @@ class FundingPack(models.Model):
 
     class Meta:
         ordering = ("-prepared_at",)
+
+
+# --------------------------------------------------------------------------- #
+# M11 — smart-contract register: what the chain itself last said about each contract (C14)
+# --------------------------------------------------------------------------- #
+class ContractCheck(models.Model):
+    """One per deployed property contract. The chain fields are written ONLY from a successful
+    read of the contract (reconciliation, nightly); a failed read keeps the last real values and
+    records the error, so nothing shown here is ever assumed. The audit-report reference is
+    entered by staff (Django admin) from the auditor's report."""
+
+    token = models.OneToOneField("properties.TokenMetadata", on_delete=models.CASCADE, related_name="control_check")
+    paused = models.BooleanField(null=True, blank=True)          # None: the token has no pause switch
+    has_pause_switch = models.BooleanField(null=True, blank=True)
+    onchain_supply = models.BigIntegerField(null=True, blank=True)
+    max_supply = models.BigIntegerField(null=True, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    check_error = models.CharField(max_length=160, blank=True, default="")
+    audit_report_ref = models.CharField(max_length=160, blank=True, default="",
+                                        help_text="Auditor, report number / date — exactly as on the report.")
+    audit_report_url = models.URLField(max_length=500, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Contract check {self.token_id}"

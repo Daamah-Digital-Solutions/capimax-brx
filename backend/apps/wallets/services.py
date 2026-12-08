@@ -106,6 +106,17 @@ def load_custodial_signer(wallet: UserWallet):
     return signer
 
 
+def units_held(user_id, property_slug) -> int:
+    """The units of a property a user holds right now (every active position, locked included).
+    Written onto a sale when it settles (Control Center D14)."""
+    from django.db.models import Sum
+
+    from .models import OwnershipToken
+
+    return int(OwnershipToken.objects.filter(wallet__user_id=user_id, property_id=property_slug, status="active")
+               .aggregate(n=Sum("token_amount"))["n"] or 0)
+
+
 def credit_user_balance(user, amount, *, source: str, reference: str = "", memo: str = "", link=None):
     """
     Credit `amount` USD to a user's internal balance and append a ledger entry, under

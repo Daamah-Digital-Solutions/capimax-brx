@@ -521,14 +521,28 @@ EVENT_EMAIL_COPY: dict[str, dict] = {
 }
 
 
-def send_event_email(user, notif_type, params: dict | None = None) -> bool:
+# Arabic copies, used when the caller asks for Arabic (e.g. a scheduled report in Arabic).
+EVENT_EMAIL_COPY_AR: dict[str, dict] = {
+    "control_report_ready": {
+        "subject": "التقرير جاهز: {report}",
+        "heading": "تقريرك المجدول جاهز",
+        "intro": "تقرير {report} للفترة {period} جاهز في تنزيلات مركز التحكم.",
+        "cta_label": "فتح التنزيلات",
+        "cta_path": "/control/downloads",
+        "outro": "وصلتك هذه الرسالة لأنك من مستلمي هذا التقرير المجدول.",
+    },
+}
+
+
+def send_event_email(user, notif_type, params: dict | None = None, lang: str = "en") -> bool:
     """
     Send the branded email for a notification event. Returns True if an email was sent,
     False when the type has no email copy / the user has no email. Never raises — an
     email failure is informational and must not affect the caller.
     """
     email = getattr(user, "email", "") or ""
-    copy = EVENT_EMAIL_COPY.get(str(notif_type))
+    copy = (lang == "ar" and EVENT_EMAIL_COPY_AR.get(str(notif_type))) or EVENT_EMAIL_COPY.get(str(notif_type))
+    lang = "ar" if lang == "ar" and str(notif_type) in EVENT_EMAIL_COPY_AR else "en"
     if not email or not copy:
         return False
     params = params or {}
@@ -541,6 +555,7 @@ def send_event_email(user, notif_type, params: dict | None = None) -> bool:
             cta_label=copy.get("cta_label", "") if has_cta else "",
             cta_url=_abs_url(_fmt(copy.get("cta_path", "/dashboard"), params)) if has_cta else "",
             outro=_fmt(copy.get("outro", ""), params),
+            lang=lang,
         )
         send_mail(
             subject=_fmt(copy.get("subject", "CapiMax BRX"), params),

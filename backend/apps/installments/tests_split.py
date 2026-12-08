@@ -135,11 +135,17 @@ class SplitArithmeticTests(TestCase):
         listing, _f, first = self._sell(1, listed=5)
         listing.refresh_from_db()
         self.assertEqual((listing.status, listing.token_amount), (SecondaryMarketListing.Status.LISTED, 4))
-        self.assertTrue(
-            SecondaryMarketListing.objects.filter(
-                plan=self.plan, status="completed", token_amount=1, buyer=self.buyer,
-            ).exists()
-        )
+        part = SecondaryMarketListing.objects.get(plan=self.plan, status="completed", token_amount=1, buyer=self.buyer)
+        # D5: both wallet entries and the chain record point at the completed part, not the listing.
+        from apps.wallets.models import BalanceTransaction, WalletTransaction
+
+        entries = BalanceTransaction.objects.filter(source__in=("secondary_market_purchase", "secondary_market_sale"))
+        self.assertEqual({(e.source_type, e.source_id, e.reference) for e in entries},
+                         {("secondary_market.secondarymarketlisting", str(part.pk), str(part.pk))})
+        self.assertEqual(entries.count(), 2)
+        chain = WalletTransaction.objects.filter(source_id=str(part.pk))
+        self.assertEqual(chain.count(), 2)                                  # the seller's out + the buyer's in
+        self.assertFalse(WalletTransaction.objects.filter(source_id=str(listing.pk)).exists())
         # A second buyer takes 2 more of the same listing.
         other = _investor("other@ex.com")
         credit_user_balance(other, D("5000"), source="test")
@@ -152,6 +158,13 @@ class SplitArithmeticTests(TestCase):
         self.assertEqual(listing.token_amount, 2)
         self.plan.refresh_from_db()
         self.assertEqual(_inv(self.plan).token_amount, 4)
+        # D14: frozen at each sale — the units the listing offered just before it and the units
+        # the seller still held right after it; the listing keeps what it first offered.
+        second = SecondaryMarketListing.objects.get(plan=self.plan, status="completed", buyer=other)
+        part.refresh_from_db()
+        self.assertEqual((part.offered_units, part.seller_units_after), (5, 6))
+        self.assertEqual((second.offered_units, second.seller_units_after), (4, 4))
+        self.assertEqual(listing.offered_units, 5)
         self.assertEqual(sold_tokens(self.prop), 7)
         # Buying more than is offered is refused.
         with self.assertRaises(ValidationError):

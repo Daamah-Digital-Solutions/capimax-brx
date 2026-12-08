@@ -107,7 +107,7 @@ export default function ProjectsPage() {
         )}
         actions={
           <>
-            <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <div className="flex rounded-lg border border-cc-mist-200 bg-white p-0.5">
               {(
                 [
                   ["cards", LayoutGrid, L("Cards", "بطاقات")],
@@ -118,14 +118,14 @@ export default function ProjectsPage() {
                   key={k}
                   title={t}
                   onClick={() => setView(k)}
-                  className={cn("rounded-md px-2 py-1", view === k ? "bg-[#0f2744] text-white" : "text-slate-500 hover:bg-slate-50")}
+                  className={cn("rounded-md px-2 py-1", view === k ? "bg-cc-ink-900 text-white" : "text-cc-mist-500 hover:bg-cc-mist-50")}
                 >
                   <Icon className="h-4 w-4" />
                 </button>
               ))}
             </div>
             {editable && (
-              <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => setEditing("new")}>
+              <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => setEditing("new")}>
                 <Plus className="h-4 w-4" />
                 {L("New project", "مشروع جديد")}
               </Button>
@@ -145,7 +145,7 @@ export default function ProjectsPage() {
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <button
               onClick={() => setStatus("")}
-              className={cn("rounded-full border px-3 py-1 text-xs", !status ? "border-[#0f2744] bg-[#0f2744] text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50")}
+              className={cn("rounded-full border px-3 py-1 text-xs", !status ? "border-cc-ink-900 bg-cc-ink-900 text-white" : "border-cc-mist-200 bg-white text-cc-mist-600 hover:bg-cc-mist-50")}
             >
               {L("All", "الكل")} <span className="tabular-nums opacity-70">{fmtNumber(list.length)}</span>
             </button>
@@ -153,14 +153,14 @@ export default function ProjectsPage() {
               <button
                 key={k}
                 onClick={() => setStatus(k)}
-                className={cn("rounded-full border px-3 py-1 text-xs", status === k ? "border-[#0f2744] bg-[#0f2744] text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50")}
+                className={cn("rounded-full border px-3 py-1 text-xs", status === k ? "border-cc-ink-900 bg-cc-ink-900 text-white" : "border-cc-mist-200 bg-white text-cc-mist-600 hover:bg-cc-mist-50")}
               >
                 {L(en, ar)} <span className="tabular-nums opacity-70">{fmtNumber(totals.by[k] ?? 0)}</span>
               </button>
             ))}
-            <span className="ms-auto text-xs text-slate-500">
+            <span className="ms-auto text-xs text-cc-mist-500">
               {L("Total project value", "إجمالي قيمة المشاريع")}{" "}
-              <b className="tabular-nums text-slate-800" dir="ltr">{fmtMoney(totals.value, true)}</b> · {fmtNumber(totals.props)} {L("properties", "عقار")}
+              <b className="tabular-nums text-cc-ink-900" dir="ltr">{fmtMoney(totals.value, true)}</b> · {fmtNumber(totals.props)} {L("properties", "عقار")}
             </span>
           </div>
 
@@ -182,12 +182,12 @@ export default function ProjectsPage() {
                     tabIndex={0}
                     onClick={() => navigate(recordPath("project", p.id))}
                     onKeyDown={(e) => e.key === "Enter" && navigate(recordPath("project", p.id))}
-                    className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-[#c9a227] hover:shadow-md"
+                    className="group flex cursor-pointer flex-col cc-card p-4 shadow-sm transition hover:border-cc-green-500 hover:shadow-md"
                   >
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="truncate font-semibold text-[#0b1f3a] group-hover:text-[#163a63]">{name}</h3>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                        <h3 className="truncate font-semibold text-cc-ink-900 group-hover:text-cc-ink-800">{name}</h3>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-cc-mist-500">
                           {(p.city || p.country) && (
                             <span className="inline-flex items-center gap-1">
                               <MapPin className="h-3 w-3" />
@@ -201,44 +201,44 @@ export default function ProjectsPage() {
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
-                        {p.is_test && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">{L("Test", "تجريبي")}</span>}
+                        {p.is_test && <span className="rounded bg-cc-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-cc-amber-600">{L("Test", "تجريبي")}</span>}
                         <StatusBadge value={p.status} label={statusLabel(p)} />
                       </div>
                     </div>
 
                     <div className="mb-3 grid grid-cols-2 gap-2">
-                      <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-                        <div className="text-[10px] text-slate-500">{L("Project value", "قيمة المشروع")}</div>
-                        <div className="font-semibold tabular-nums text-slate-900" dir="ltr">{p.total_value_usd !== null ? fmtMoney(p.total_value_usd) : "—"}</div>
+                      <div className="rounded-lg bg-cc-mist-50 px-2.5 py-1.5">
+                        <div className="text-[10px] text-cc-mist-500">{L("Project value", "قيمة المشروع")}</div>
+                        <div className="font-semibold tabular-nums text-cc-ink-900" dir="ltr">{p.total_value_usd !== null ? fmtMoney(p.total_value_usd) : "—"}</div>
                       </div>
-                      <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-                        <div className="text-[10px] text-slate-500">{L("Expected completion", "الإنجاز المتوقع")}</div>
-                        <div className="flex items-center gap-1 font-semibold text-slate-900">
-                          <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
+                      <div className="rounded-lg bg-cc-mist-50 px-2.5 py-1.5">
+                        <div className="text-[10px] text-cc-mist-500">{L("Expected completion", "الإنجاز المتوقع")}</div>
+                        <div className="flex items-center gap-1 font-semibold text-cc-ink-900">
+                          <CalendarClock className="h-3.5 w-3.5 text-cc-mist-400" />
                           {p.expected_completion ? fmtDate(p.expected_completion) : "—"}
                         </div>
                       </div>
                     </div>
 
                     <div className="mb-3">
-                      <div className="mb-1 flex justify-between text-[11px] text-slate-500">
+                      <div className="mb-1 flex justify-between text-[11px] text-cc-mist-500">
                         <span>{L("Progress", "نسبة الإنجاز")}</span>
-                        <span className="tabular-nums font-medium text-slate-700" dir="ltr">{p.completion_percent}%</span>
+                        <span className="tabular-nums font-medium text-cc-mist-700" dir="ltr">{p.completion_percent}%</span>
                       </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-2 overflow-hidden rounded-full bg-cc-mist-100">
                         <div
-                          className={cn("h-full rounded-full", p.completion_percent >= 100 ? "bg-emerald-500" : "bg-[#c9a227]")}
+                          className={cn("h-full rounded-full", p.completion_percent >= 100 ? "bg-cc-green-500" : "bg-cc-green-500")}
                           style={{ width: `${Math.min(100, Math.max(0, p.completion_percent))}%` }}
                         />
                       </div>
                     </div>
 
                     <div className="mt-auto">
-                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-cc-mist-400">
                         {L("Properties", "العقارات")} · {fmtNumber(p.properties.length)}
                       </div>
                       {p.properties.length === 0 ? (
-                        <p className="text-[11px] text-slate-400">{L("None attached yet.", "لم يُربط أي عقار بعد.")}</p>
+                        <p className="text-[11px] text-cc-mist-400">{L("None attached yet.", "لم يُربط أي عقار بعد.")}</p>
                       ) : (
                         <div className="flex flex-wrap gap-1">
                           {p.properties.slice(0, 6).map((x) => (
@@ -246,22 +246,22 @@ export default function ProjectsPage() {
                               key={x.id}
                               to={recordPath("property", x.slug || x.id)}
                               onClick={(e) => e.stopPropagation()}
-                              className="max-w-[12rem] truncate rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-[#1d4f91] hover:border-[#c9a227]"
+                              className="max-w-[12rem] truncate rounded-md border border-cc-mist-200 bg-white px-1.5 py-0.5 text-[11px] text-cc-green-700 hover:border-cc-green-500"
                             >
                               {x.name}
                             </Link>
                           ))}
-                          {p.properties.length > 6 && <span className="px-1 text-[11px] text-slate-400">+{p.properties.length - 6}</span>}
+                          {p.properties.length > 6 && <span className="px-1 text-[11px] text-cc-mist-400">+{p.properties.length - 6}</span>}
                         </div>
                       )}
                     </div>
 
                     {editable && (
-                      <div className="mt-3 flex justify-end border-t border-slate-100 pt-2">
+                      <div className="mt-3 flex justify-end border-t border-cc-mist-100 pt-2">
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 gap-1 px-2 text-xs text-slate-600"
+                          className="h-7 gap-1 px-2 text-xs text-cc-mist-600"
                           onClick={(e) => {
                             e.stopPropagation();
                             setEditing(p);
@@ -411,7 +411,7 @@ function ProjectDialog({ project, developers, onClose }: { project: ControlProje
               <Textarea value={f.notes} onChange={(e) => set("notes", e.target.value)} maxLength={4000} rows={3} />
             </Field>
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2">
+          <label className="flex items-center gap-2 text-sm text-cc-mist-600 sm:col-span-2">
             <Switch checked={f.is_test} onCheckedChange={(v) => set("is_test", v)} />
             {L("Test project (kept out of reports by default)", "مشروع تجريبي (مستبعد من التقارير افتراضياً)")}
           </label>
@@ -420,7 +420,7 @@ function ProjectDialog({ project, developers, onClose }: { project: ControlProje
           {project ? (
             <Button
               variant="ghost"
-              className="gap-1.5 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              className="gap-1.5 text-cc-red-600 hover:bg-cc-red-100 hover:text-cc-red-600"
               disabled={!!busy || project.properties.length > 0}
               title={project.properties.length > 0 ? L("Move its properties to another project first.", "انقل عقاراته إلى مشروع آخر أولاً.") : undefined}
               onClick={remove}
@@ -435,7 +435,7 @@ function ProjectDialog({ project, developers, onClose }: { project: ControlProje
             <Button variant="outline" onClick={onClose}>
               {L("Cancel", "إلغاء")}
             </Button>
-            <Button disabled={!valid || !!busy} onClick={save} className="bg-[#0f2744] hover:bg-[#163a63]">
+            <Button disabled={!valid || !!busy} onClick={save} className="bg-cc-ink-900 hover:bg-cc-ink-800">
               {busy === "save" && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {project ? L("Save changes", "حفظ التغييرات") : L("Create project", "إنشاء المشروع")}
             </Button>

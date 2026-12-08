@@ -63,7 +63,7 @@ export default function FxPage() {
         )}
         actions={
           editable ? (
-            <Button className="gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => setOpen({})}>
+            <Button className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => setOpen({})}>
               <Plus className="h-4 w-4" />
               {L("Record a rate", "تسجيل سعر")}
             </Button>
@@ -74,15 +74,15 @@ export default function FxPage() {
       <Card
         title={L("Latest rate per currency", "آخر سعر لكل عملة")}
         className="mb-5"
-        actions={<span className="text-[11px] text-slate-400">{L("USD value of one unit", "قيمة الوحدة الواحدة بالدولار")}</span>}
+        actions={<span className="text-[11px] text-cc-mist-400">{L("USD value of one unit", "قيمة الوحدة الواحدة بالدولار")}</span>}
       >
         {recent.isLoading ? (
           <div className="flex justify-center py-6">
-            <Loader2 className="h-5 w-5 animate-spin text-[#c9a227]" />
+            <Loader2 className="h-5 w-5 animate-spin text-cc-green-500" />
           </div>
         ) : latest.length === 0 ? (
-          <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-500">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#c9a227]" />
+          <div className="flex items-start gap-2 rounded-xl bg-cc-mist-50 p-3 text-sm text-cc-mist-500">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-cc-green-500" />
             {L(
               "No rates recorded yet. Every transaction so far is in US dollars; record a rate when a payment arrives in another currency.",
               "لم تُسجل أسعار بعد. كل العمليات حتى الآن بالدولار الأمريكي؛ سجّل سعراً عند وصول دفعة بعملة أخرى.",
@@ -95,30 +95,30 @@ export default function FxPage() {
               const before = toNum(prev?.rate);
               const ch = now !== null && before ? ((now - before) / before) * 100 : null;
               return (
-                <div key={cur} className="rounded-xl border border-slate-200 bg-white p-3">
+                <div key={cur} className="rounded-xl border border-cc-mist-200 bg-white p-3">
                   <div className="flex items-center justify-between">
                     <Link
-                      to={dataPath("fx_rates", { filters: { currency: cur } }, `${L("Exchange rates", "أسعار الصرف")} · ${cur}`)}
-                      className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-[#0b1f3a] hover:text-[#b8860b]"
+                      to={dataPath("fx_rates", { filters: { currency: cur } }, { en: `Exchange rates · ${cur}`, ar: `أسعار الصرف · ${cur}` })}
+                      className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-cc-ink-900 hover:text-cc-green-700"
                     >
-                      <ArrowRightLeft className="h-3.5 w-3.5 text-[#c9a227]" />
+                      <ArrowRightLeft className="h-3.5 w-3.5 text-cc-green-500" />
                       {cur} → USD
                     </Link>
                     {editable && (
-                      <button className="text-[11px] text-sky-700 hover:underline" onClick={() => setOpen({ currency: cur })}>
+                      <button className="text-[11px] text-cc-ink-700 hover:underline" onClick={() => setOpen({ currency: cur })}>
                         {L("New rate", "سعر جديد")}
                       </button>
                     )}
                   </div>
-                  <div className="mt-1 text-xl font-semibold tabular-nums text-slate-900" dir="ltr">
+                  <div className="mt-1 text-xl font-semibold tabular-nums text-cc-ink-900" dir="ltr">
                     {fmtRate(row.rate)}
                   </div>
-                  <div className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+                  <div className="mt-0.5 flex items-center justify-between text-[11px] text-cc-mist-500">
                     <span>
                       {fmtDate(row.date)} · {String(row.source || "—")}
                     </span>
                     {ch !== null && (
-                      <span className={ch >= 0 ? "text-emerald-700" : "text-rose-600"} dir="ltr">
+                      <span className={ch >= 0 ? "text-cc-green-700" : "text-cc-red-600"} dir="ltr">
                         {ch >= 0 ? "+" : ""}
                         {ch.toFixed(2)}%
                       </span>
@@ -200,12 +200,12 @@ function FxDialog({ initialCurrency, onClose, onSaved }: { initialCurrency?: str
             <Input value={source} onChange={(e) => setSource(e.target.value)} maxLength={60} placeholder={L("Central bank, ECB…", "البنك المركزي…")} />
           </Field>
         </div>
-        {cur === "USD" && <p className="text-xs text-rose-600">{L("USD is the reporting currency — it has no rate.", "الدولار هو عملة التقارير — ليس له سعر صرف.")}</p>}
+        {cur === "USD" && <p className="text-xs text-cc-red-600">{L("USD is the reporting currency — it has no rate.", "الدولار هو عملة التقارير — ليس له سعر صرف.")}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button disabled={!valid || busy} onClick={save} className="bg-[#0f2744] hover:bg-[#163a63]">
+          <Button disabled={!valid || busy} onClick={save} className="bg-cc-ink-900 hover:bg-cc-ink-800">
             {busy && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {L("Save rate", "حفظ السعر")}
           </Button>

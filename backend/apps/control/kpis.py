@@ -16,6 +16,7 @@ Period modes:
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import datetime as dt
 from dataclasses import dataclass, field
@@ -26,7 +27,11 @@ from django.utils import timezone
 from .datasets import base as ds_base
 
 FINANCIAL_EXCEPTIONS = ["unlinked_payment", "unmatched_withdrawal", "amount_mismatch", "ledger_diff",
-                        "duplicate_event", "reversed_payment", "bank_unmatched", "settlement_failed"]
+                        "duplicate_event", "reversed_payment", "bank_unmatched", "settlement_failed",
+                        "bank_missing", "bank_no_account", "unhandled_event", "double_charge"]
+# D19: an open exception the last check no longer finds is not counted as a live problem.
+STILL_OPEN = {"open_only": True, "still_present": True}
+STILL_OPEN_FIN = {**STILL_OPEN, "kind": FINANCIAL_EXCEPTIONS}
 
 
 @dataclass(frozen=True)
@@ -53,6 +58,9 @@ class Kpi:
     breakdown: str | None = None   # group the numerator by this column (e.g. fees by source)
     extra: Spec | None = None      # a second figure shown under the KPI (e.g. the value of the count)
     extra_unit: str = "money"
+    extra_label: tuple = ("", "")  # (en, ar) what the second figure is, shown beside it
+    plus: tuple = ()               # ((en, ar, Spec), …) further parts added to the numerator (shown as parts)
+    num_part: tuple = ("", "")     # (en, ar) name of the numerator itself when it is shown as a part
 
     @property
     def source(self):
@@ -82,16 +90,18 @@ KPIS: list[Kpi] = [
         "المستثمرون المعتمد تحققهم من الهوية حتى نهاية الفترة.", "count",
         Spec("investors", params={"filters": {"kyc": ["approved"]}}, mode="stock_to", period_filter="verified_on")),
     Kpi("K-03", "growth", "Completed first purchase", "أتموا أول شراء",
-        "Investors with at least one completed purchase (primary or market), up to the end of the period.",
+        "Investors with at least one completed purchase (primary or secondary market), up to the end of the period.",
         "المستثمرون الذين أتموا عملية شراء واحدة على الأقل (أولية أو من السوق) حتى نهاية الفترة.", "count",
         Spec("investors", params={"filters": {"buyer": True}}, mode="stock_to")),
     Kpi("K-04", "growth", "Current unit holders", "حملة الوحدات حالياً",
         "Investors holding at least one unit right now.", "المستثمرون الذين يملكون وحدة واحدة على الأقل الآن.",
         "count", Spec("investors", params={"filters": {"holder": True}}, mode="stock")),
     Kpi("K-05", "growth", "Active investors in period", "المستثمرون النشطون في الفترة",
-        "Distinct investors with a completed purchase in the period (their purchases are listed when opened).",
-        "عدد المستثمرين المختلفين الذين أتموا عملية شراء خلال الفترة (تظهر عملياتهم عند الفتح).", "count",
-        Spec("purchases", "distinct", "investor", {"filters": DONE})),
+        "Verified investors holding at least one unit at the end of the period, or who bought or sold "
+        "(primary, secondary or liquidity market) during it.",
+        "المستثمرون الذين أكملوا التحقق ويملكون حصة واحدة على الأقل في نهاية الفترة، أو نفذوا عملية شراء أو "
+        "بيع (أولية أو في السوق الثانوي أو سوق السيولة) خلالها.", "count",
+        Spec("investors", mode="flow", period_filter="active")),
     Kpi("K-06", "growth", "Repeat purchase rate", "معدل تكرار الشراء",
         "Investors who bought more than once ÷ investors who bought at least once.",
         "المستثمرون الذين اشتروا أكثر من مرة ÷ المستثمرون الذين اشتروا مرة على الأقل.", "percent",
@@ -101,15 +111,15 @@ KPIS: list[Kpi] = [
     Kpi("K-07", "sales", "Primary sales", "المبيعات الأولية",
         "Value of units sold by the platform in completed primary purchases in the period (fees excluded).",
         "قيمة الوحدات المباعة من المنصة في عمليات الشراء الأولية المكتملة خلال الفترة (بدون الرسوم).", "money",
-        Spec("purchases", "sum", "value", PRIMARY_DONE)),
+        Spec("purchases", "sum", "value", PRIMARY_DONE, period_filter="sold_on")),
     Kpi("K-08", "sales", "Units sold", "الوحدات المباعة",
         "Units sold in completed primary purchases in the period.",
         "الوحدات المباعة في عمليات الشراء الأولية المكتملة خلال الفترة.", "count",
-        Spec("purchases", "sum", "units", PRIMARY_DONE)),
+        Spec("purchases", "sum", "units", PRIMARY_DONE, period_filter="sold_on")),
     Kpi("K-09", "sales", "Average investment value", "متوسط قيمة الاستثمار",
         "Average value of a completed primary purchase in the period.",
         "متوسط قيمة عملية الشراء الأولية المكتملة خلال الفترة.", "money",
-        Spec("purchases", "avg", "value", PRIMARY_DONE)),
+        Spec("purchases", "avg", "value", PRIMARY_DONE, period_filter="sold_on")),
     Kpi("K-10", "sales", "Offering completion rate", "نسبة اكتمال الطرح",
         "Units sold ÷ units offered, across published properties.",
         "الوحدات المباعة ÷ الوحدات المطروحة في العقارات المنشورة.", "percent",
@@ -122,29 +132,44 @@ KPIS: list[Kpi] = [
         "Units offered × unit price, for published properties.", "الوحدات المطروحة × سعر الوحدة للعقارات المنشورة.",
         "money", Spec("properties", "sum", "offering_value", {"filters": {"published": True}}, mode="stock")),
     # ---------------------------------------------------------------- collection
+    # A14 (client definition): total collection = every amount received from investors for their
+    # units — full purchases and down payments when the purchase completes, installments when paid —
+    # with installments alone shown beside it. Unit value, fees excluded (they are K-25 revenue).
     Kpi("K-13", "collection", "Collection in period", "التحصيل خلال الفترة",
-        "Installments paid in the period.", "الأقساط المسددة خلال الفترة.", "money",
-        Spec("installments", "sum", "amount", {"filters": {"status": ["paid"]}}, period_filter="paid_on")),
+        "Everything investors paid for units in the period: full purchases and down payments, plus installments "
+        "paid (fees excluded). Installments alone are shown beside it.",
+        "كل ما دفعه المستثمرون مقابل الوحدات خلال الفترة: المشتريات الكاملة والدفعات المقدمة، مع الأقساط المسددة "
+        "(دون الرسوم). وتظهر الأقساط وحدها بجانبه.", "money",
+        Spec("purchases", "sum", "upfront", {"filters": {**DONE, "issued_here": True}}, period_filter="sold_on"),
+        num_part=("Paid at purchase", "المدفوع عند الشراء"),
+        plus=(("Installments paid", "الأقساط المسددة",
+               Spec("installments", "sum", "amount", {"filters": {"status": ["paid"]}}, period_filter="paid_on")),),
+        extra=Spec("installments", "sum", "amount", {"filters": {"status": ["paid"]}}, period_filter="paid_on"),
+        extra_label=("installments only", "الأقساط وحدها")),
     Kpi("K-14", "collection", "Outstanding installments", "الأقساط القائمة",
         "Installments not paid yet (due later or overdue), now.", "الأقساط غير المسددة (المستحقة لاحقاً أو المتأخرة) الآن.",
         "money", Spec("installments", "sum", "amount", {"filters": {"outstanding": True}}, mode="stock")),
     Kpi("K-15", "collection", "Overdue installments", "الأقساط المتأخرة",
         "Installments past their due date and not paid, now.", "الأقساط التي تجاوزت تاريخ استحقاقها ولم تسدد، الآن.",
         "money", Spec("installments", "sum", "amount", {"filters": {"overdue": True}}, mode="stock"),
-        extra=Spec("installments", params={"filters": {"overdue": True}}, mode="stock"), extra_unit="count"),
+        extra=Spec("installments", params={"filters": {"overdue": True}}, mode="stock"), extra_unit="count",
+        extra_label=("overdue installments", "قسط متأخر")),
     Kpi("K-16", "collection", "Default rate", "معدل التعثر",
         "Overdue installments ÷ outstanding installments (value).", "الأقساط المتأخرة ÷ الأقساط القائمة (بالقيمة).",
         "percent", Spec("installments", "sum", "amount", {"filters": {"overdue": True}}, mode="stock"),
         den=Spec("installments", "sum", "amount", {"filters": {"outstanding": True}}, mode="stock")),
     Kpi("K-17", "collection", "Expected collection", "التحصيل المتوقع",
-        "Installments falling due in the period (paid or not).", "الأقساط المستحقة خلال الفترة (مسددة أو لا).", "money",
-        Spec("installments", "sum", "amount")),
+        "Installments falling due in the period (paid or not; cancelled ones excluded).",
+        "الأقساط المستحقة خلال الفترة (مسددة أو لا، دون الملغاة).", "money",
+        Spec("installments", "sum", "amount", {"filters": {"status": ["pending", "paid", "missed"]}})),
     Kpi("K-18", "collection", "Average days overdue", "متوسط أيام التأخير",
         "Average days past due of the overdue installments, now.", "متوسط أيام التأخير للأقساط المتأخرة الآن.", "days",
         Spec("installments", "avg", "days_overdue", {"filters": {"overdue": True}}, mode="stock")),
     # ---------------------------------------------------------------- trading & liquidity
     Kpi("K-19", "trading", "Secondary trade value", "قيمة التداول الثانوي",
-        "Value of secondary-market deals completed in the period.", "قيمة صفقات السوق الثانوي المكتملة خلال الفترة.",
+        "Full value of the units (units × price) in secondary-market deals completed in the period — installment "
+        "positions included at their full value.",
+        "القيمة الكاملة للوحدات (الوحدات × السعر) في صفقات السوق الثانوي المكتملة خلال الفترة — مراكز التقسيط بقيمتها الكاملة.",
         "money", Spec("secondary_deals", "sum", "value", {"filters": DONE}, period_filter="completed")),
     Kpi("K-20", "trading", "Units traded", "الوحدات المتداولة",
         "Units changing hands in secondary deals completed in the period.",
@@ -157,15 +182,18 @@ KPIS: list[Kpi] = [
     Kpi("K-22", "trading", "Executed liquidity requests", "طلبات السيولة المنفذة",
         "Sales to liquidity providers completed in the period.", "عمليات البيع لمزودي السيولة المكتملة خلال الفترة.",
         "count", Spec("lp_deals", params={"filters": DONE}, period_filter="completed"),
-        extra=Spec("lp_deals", "sum", "value", {"filters": DONE}, period_filter="completed")),
+        extra=Spec("lp_deals", "sum", "value", {"filters": DONE}, period_filter="completed"),
+        extra_label=("total value", "القيمة الإجمالية")),
     Kpi("K-23", "trading", "Available liquidity", "السيولة المتاحة",
-        "Balances liquidity providers hold available to buy units, now.",
-        "الأرصدة المتاحة لدى مزودي السيولة لشراء الوحدات الآن.", "money",
-        Spec("lps", "sum", "balance", mode="stock")),
+        "Balances approved liquidity providers hold available to buy units, now.",
+        "الأرصدة المتاحة لدى مزودي السيولة المعتمدين لشراء الوحدات الآن.", "money",
+        Spec("lps", "sum", "balance", {"filters": {"status": ["approved"]}}, mode="stock")),
     Kpi("K-24", "trading", "Settlement time", "زمن التسوية",
-        "Average hours from a completed purchase to its units being issued on-chain, in the period.",
-        "متوسط الساعات من عملية الشراء المكتملة حتى إصدار وحداتها على البلوكشين خلال الفترة.", "hours",
-        Spec("purchases", "avg", "settlement_hours", {"filters": DONE})),
+        "Average hours from a completed primary purchase to its units being issued, in the period. Resales and "
+        "partial plan sales keep the original issue time and are left out; purchases not issued yet are not averaged.",
+        "متوسط الساعات من عملية الشراء الأولية المكتملة حتى إصدار وحداتها خلال الفترة. إعادة البيع والبيع الجزئي "
+        "للخطط تحتفظ بوقت الإصدار الأصلي فلا تُحتسب؛ والعمليات التي لم تصدر وحداتها بعد لا تدخل في المتوسط.", "hours",
+        Spec("purchases", "avg", "settlement_hours", {"filters": {**DONE, "issued_here": True, "minted": True}})),
     # ---------------------------------------------------------------- revenue & finance
     Kpi("K-25", "finance", "Platform revenue", "إيرادات المنصة",
         "Fees and income earned by the platform in the period (its own ledger, separate from client money).",
@@ -176,26 +204,34 @@ KPIS: list[Kpi] = [
         "إيرادات المنصة خلال الفترة موزعة حسب العملية التي حققتها.", "money",
         Spec("platform_ledger", "sum", "amount", {"filters": {"book": ["revenue"]}}), breakdown="category"),
     Kpi("K-27", "finance", "Client money balances", "أرصدة أموال العملاء",
-        "Everything clients hold in their wallets now (available + reserved for withdrawals).",
-        "كل ما يملكه العملاء في محافظهم الآن (المتاح + المحجوز لطلبات السحب).", "money",
-        Spec("wallets", "sum", "available", mode="stock")),
+        "Everything clients hold now: investor wallets (available + reserved for withdrawals) and liquidity "
+        "providers' balances with their withdrawals not paid yet.",
+        "كل ما يملكه العملاء الآن: محافظ المستثمرين (المتاح + المحجوز لطلبات السحب) وأرصدة مزودي السيولة مع "
+        "طلبات سحبهم التي لم تُدفع بعد.", "money",
+        Spec("wallets", "sum", "available", mode="stock"),
+        num_part=("Investor wallets", "محافظ المستثمرين"),
+        plus=(("Liquidity providers' balances", "أرصدة مزودي السيولة", Spec("lps", "sum", "balance", mode="stock")),
+              ("Liquidity providers' withdrawals not paid yet", "سحوبات مزودي السيولة غير المدفوعة",
+               Spec("lp_transactions", "sum", "amount", {"filters": {"held": True}}, mode="stock")))),
     Kpi("K-28", "finance", "Pending withdrawals", "طلبات السحب المعلقة",
         "Withdrawals requested and not paid yet, now.", "طلبات السحب المقدمة ولم تُدفع بعد، الآن.", "money",
         Spec("withdrawals", "sum", "amount", {"filters": {"status": ["pending", "processing"]}}, mode="stock"),
         extra=Spec("withdrawals", params={"filters": {"status": ["pending", "processing"]}}, mode="stock"),
-        extra_unit="count"),
+        extra_unit="count", extra_label=("requests", "طلب")),
     Kpi("K-29", "finance", "Unreconciled differences", "فروقات غير مطابقة",
-        "Open financial reconciliation exceptions, now.", "استثناءات المطابقة المالية المفتوحة الآن.", "count",
-        Spec("exceptions", params={"filters": {"open_only": True, "kind": FINANCIAL_EXCEPTIONS}}, mode="stock"),
-        extra=Spec("exceptions", "sum", "amount", {"filters": {"open_only": True, "kind": FINANCIAL_EXCEPTIONS}},
-                   mode="stock")),
+        "Open financial reconciliation exceptions still found by the last check, now.",
+        "استثناءات المطابقة المالية المفتوحة التي ما زال آخر فحص يجدها، الآن.", "count",
+        Spec("exceptions", params={"filters": STILL_OPEN_FIN}, mode="stock"),
+        extra=Spec("exceptions", "sum", "amount", {"filters": STILL_OPEN_FIN}, mode="stock"),
+        extra_label=("amount involved", "المبلغ المعني")),
     Kpi("K-30", "finance", "Distributed returns", "العوائد الموزعة",
         "Returns credited to investors' wallets in the period.", "العوائد المضافة إلى محافظ المستثمرين خلال الفترة.",
         "money", Spec("distribution_payouts", "sum", "amount", {"filters": {"credited": True}})),
     # ---------------------------------------------------------------- quality & operations
     Kpi("K-31", "quality", "Open exceptions", "الاستثناءات المفتوحة",
-        "Reconciliation exceptions not resolved yet, now.", "استثناءات المطابقة التي لم تُعالج بعد، الآن.", "count",
-        Spec("exceptions", params={"filters": {"open_only": True}}, mode="stock")),
+        "Reconciliation exceptions not resolved yet and still found by the last check, now.",
+        "استثناءات المطابقة التي لم تُعالج بعد وما زال آخر فحص يجدها، الآن.", "count",
+        Spec("exceptions", params={"filters": STILL_OPEN}, mode="stock")),
     Kpi("K-32", "quality", "Average handling time", "متوسط زمن المعالجة",
         "Average hours from a support request to its close, for requests opened in the period.",
         "متوسط الساعات من طلب الدعم حتى إغلاقه للطلبات المقدمة خلال الفترة.", "hours",
@@ -204,9 +240,10 @@ KPIS: list[Kpi] = [
         "Support requests not closed yet, now.", "طلبات الدعم غير المغلقة الآن.", "count",
         Spec("tickets", params={"filters": {"open": True}}, mode="stock")),
     Kpi("K-34", "quality", "Expired documents", "المستندات المنتهية",
-        "Archived identity / company documents past their expiry date, now.",
-        "المستندات التعريفية المؤرشفة التي تجاوزت تاريخ انتهائها الآن.", "count",
-        Spec("documents", params={"filters": {"expired": True}}, mode="stock")),
+        "Current archived identity / company documents past their expiry date, now (a document already "
+        "replaced by a newer one is not counted).",
+        "المستندات التعريفية المؤرشفة الحالية التي تجاوزت تاريخ انتهائها الآن (لا يُحسب مستند استُبدل بأحدث منه).",
+        "count", Spec("documents", params={"filters": {"expired": True, "current": True}}, mode="stock")),
     Kpi("K-35", "quality", "Pending certificates", "الشهادات المعلقة",
         "Completed purchases still without an ownership certificate, now.",
         "عمليات شراء مكتملة لم تصدر لها شهادة ملكية بعد، الآن.", "count",
@@ -253,9 +290,32 @@ def resolve_period(period: dict | None) -> dict:
     return {"from": start.isoformat(), "to": end.isoformat()}
 
 
+def _month_end(d: dt.date) -> dt.date:
+    return (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1)
+
+
+def _shift_months(d: dt.date, n: int) -> dt.date:
+    y, m = divmod(d.month - 1 + n, 12)
+    first = dt.date(d.year + y, m + 1, 1)
+    return first.replace(day=min(d.day, _month_end(first).day))
+
+
 def previous_period(period: dict) -> dict:
-    """The period of the same length just before (for 'compare with previous')."""
+    """The period just before, for 'compare with previous' (A6):
+    * whole calendar months (1 Nov – 30 Nov, Q3, a year) → the same number of whole months before
+      (1 Oct – 31 Oct), never "the same number of days";
+    * part of a month from the 1st (month to date, 1–15 Nov) → the same days of the month before
+      (1–15 Oct; a day the month does not have is its last day);
+    * any other range → the same number of days just before it."""
     start, end = _d(period["from"]), _d(period["to"])
+    if start.day == 1:
+        months = (end.year - start.year) * 12 + end.month - start.month + 1
+        if end == _month_end(end):
+            p_start = _shift_months(start, -months)
+            return {"from": p_start.isoformat(), "to": (start - dt.timedelta(days=1)).isoformat()}
+        if months == 1:
+            p_start = _shift_months(start, -1)
+            return {"from": p_start.isoformat(), "to": _shift_months(end, -1).isoformat()}
     length = (end - start).days + 1
     return {"from": (start - dt.timedelta(days=length)).isoformat(),
             "to": (start - dt.timedelta(days=1)).isoformat()}
@@ -264,11 +324,55 @@ def previous_period(period: dict) -> dict:
 # --------------------------------------------------------------------------- #
 # Evaluation
 # --------------------------------------------------------------------------- #
+# A10: the scope (one property, a property country, one party, a residence country) the KPIs and
+# dashboard figures are computed in — set by `scoped()` for one request.
+SCOPE: contextvars.ContextVar = contextvars.ContextVar("control_kpi_scope", default=None)
+
+
+def clean_scope(scope) -> dict:
+    if not isinstance(scope, dict):
+        return {}
+    return {k: str(v) for k, v in scope.items() if k in ds_base.SCOPE_KEYS and v not in (None, "", [])}
+
+
+class scoped:
+    """`with kpis.scoped(scope): …` — every KPI / chart inside is computed within that scope."""
+
+    def __init__(self, scope):
+        self.scope = clean_scope(scope)
+
+    def __enter__(self):
+        self.token = SCOPE.set(self.scope or None)
+        return self.scope
+
+    def __exit__(self, *exc):
+        SCOPE.reset(self.token)
+
+
+def scope_missing(datasets) -> list:
+    """Scope keys at least one of these datasets cannot be filtered by."""
+    sc = SCOPE.get() or {}
+    out = set()
+    for d in datasets:
+        sup = ds_base.scope_supported(ds_base.get(d))
+        out |= {k for k in sc if not sup.get(k)}
+    return sorted(out)
+
+
 def spec_params(spec: Spec, period: dict | None, extra_filters: dict | None = None) -> dict:
     """The dataset query (filters + period) that the KPI counts — also its drill-down."""
     params = copy.deepcopy(spec.params)
+    if SCOPE.get():
+        params["scope"] = dict(SCOPE.get())
     if extra_filters:
         params.setdefault("filters", {}).update(extra_filters)
+    if period and spec.mode == "stock_to":
+        # "bought" / "bought more than once" at the END of the period: purchases made after it
+        # must not count (A5) — the filter takes the cut-off date instead of a plain yes.
+        flt = params.get("filters") or {}
+        for k in ("buyer", "repeat"):
+            if flt.get(k) is True:
+                flt[k] = {"to": period["to"]}
     if period and spec.mode != "stock":
         window = dict(period) if spec.mode == "flow" else {"to": period["to"]}
         if spec.period_filter:
@@ -314,8 +418,24 @@ def _rate(num, den):
     if num is None or den is None:
         return None
     if den == 0:
-        return Decimal("0")
-    return (num / den * 100).quantize(Decimal("0.01"))
+        return None   # M14-C3: nothing to divide by is "unavailable", never a real 0 %
+    return _pct(num / den * 100)
+
+
+def _pct(v: Decimal) -> Decimal:
+    """Two decimals — but a real, tiny share (24 of 6.5 million units) keeps its digits instead of
+    rounding to a flat 0 % that reads as "nothing happened"."""
+    if v != 0 and abs(v) < Decimal("0.01"):
+        return v.quantize(Decimal("0.000001"))
+    return v.quantize(Decimal("0.01"))
+
+
+def _spec_unit(spec: Spec) -> str:
+    """What a numerator / denominator counts: money only when the summed column is money."""
+    if spec.fn in ("count", "distinct"):
+        return "count"
+    c = ds_base.get(spec.dataset).col(spec.column) if spec.column else None
+    return "money" if c is not None and c.type in ("money", "credit", "debit") else "count"
 
 
 def _fmt(v: Decimal | None, unit: str):
@@ -323,7 +443,9 @@ def _fmt(v: Decimal | None, unit: str):
         return None
     if unit in ("count",):
         return str(v.quantize(Decimal("1")))
-    if unit in ("money", "percent"):
+    if unit == "percent":
+        return str(_pct(v))
+    if unit == "money":
         return str(v.quantize(Decimal("0.01")))
     return str(v.quantize(Decimal("0.1")))
 
@@ -331,6 +453,15 @@ def _fmt(v: Decimal | None, unit: str):
 def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
     period = resolve_period(period)
     value, params, restricted, raw = eval_spec(kpi.num, grant, period, extra_filters)
+    parts = []
+    if kpi.plus:
+        parts.append({"en": kpi.num_part[0], "ar": kpi.num_part[1], "value": value,
+                      "drill": {"dataset": kpi.num.dataset, "params": params}})
+        for en, ar, sp in kpi.plus:
+            pv, pp, pr, _r = eval_spec(sp, grant, period, extra_filters)
+            restricted = restricted or pr
+            parts.append({"en": en, "ar": ar, "value": pv, "drill": {"dataset": sp.dataset, "params": pp}})
+            value = None if (value is None or pv is None) else value + pv
     den_value = None
     if kpi.den is not None:
         den_value, _p, r2, _raw = eval_spec(kpi.den, grant, period, extra_filters)
@@ -344,11 +475,17 @@ def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
         "computed_at": timezone.now().isoformat(),
     }
     if kpi.den is not None and not restricted:
+        nu, du = _spec_unit(kpi.num), _spec_unit(kpi.den)
+        # Sums keep two decimals (units can be fractional); counts are whole.
         out["numerator"] = _fmt(_num(raw["totals"].get("v")), "count" if kpi.num.fn in ("count", "distinct") else "money")
         out["denominator"] = _fmt(den_value, "count" if kpi.den.fn in ("count", "distinct") else "money")
+        out["numerator_unit"], out["denominator_unit"] = nu, du
+    if parts and not restricted:
+        out["parts"] = [dict(p_, value=_fmt(p_["value"], kpi.unit)) for p_ in parts]
     if kpi.extra is not None:
         ev, ep, er, _ = eval_spec(kpi.extra, grant, period, extra_filters)
-        out["extra"] = {"value": None if er else _fmt(ev, kpi.extra_unit), "unit": kpi.extra_unit}
+        out["extra"] = {"value": None if er else _fmt(ev, kpi.extra_unit), "unit": kpi.extra_unit,
+                        "en": kpi.extra_label[0], "ar": kpi.extra_label[1]}
     if kpi.breakdown and not restricted:
         _v, _p, _r, res = eval_spec(kpi.num, grant, period, extra_filters, group_by=kpi.breakdown)
         out["breakdown"] = [{"key": g.get(kpi.breakdown), "value": _fmt(_num(g.get("v")), kpi.unit)}
@@ -360,6 +497,20 @@ def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
         pv, cv = _num(prev["value"]), _num(out["value"])
         if pv not in (None, Decimal("0")) and cv is not None:
             out["compare"]["change_pct"] = str(((cv - pv) / abs(pv) * 100).quantize(Decimal("0.1")))
+    sc = SCOPE.get()
+    if sc:
+        out["scope"] = dict(sc)
+        used = [kpi.num.dataset] + [sp.dataset for *_x, sp in kpi.plus]
+        used += [s.dataset for s in (kpi.den, kpi.extra) if s is not None]
+        missing = scope_missing(used)
+        if missing:
+            # Never an unscoped figure presented as a scoped one: unavailable in this scope.
+            out["scope_not_applied"] = missing
+            out["value"] = None
+            for k in ("parts", "breakdown", "compare", "numerator", "denominator"):
+                out.pop(k, None)
+            if "extra" in out:
+                out["extra"]["value"] = None
     return out
 
 

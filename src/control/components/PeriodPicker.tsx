@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { CalendarRange } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useControl } from "../ControlContext";
 import { isoDate, rangeArrow } from "../format";
@@ -9,28 +8,30 @@ import type { Period } from "../types";
 export type Preset = "mtd" | "last_month" | "qtd" | "last_quarter" | "ytd" | "last_year" | "12m" | "all" | "custom";
 
 export function presetPeriod(p: Preset, today = new Date()): Period {
-  const y = today.getFullYear();
-  const m = today.getMonth();
+  // Periods are UTC calendar days, as the server counts them.
+  const y = today.getUTCFullYear();
+  const m = today.getUTCMonth();
+  const D = (yy: number, mm: number, dd: number) => new Date(Date.UTC(yy, mm, dd));
   const q0 = Math.floor(m / 3) * 3;
   switch (p) {
     case "mtd":
-      return { from: isoDate(new Date(y, m, 1)), to: isoDate(today) };
+      return { from: isoDate(D(y, m, 1)), to: isoDate(today) };
     case "last_month":
-      return { from: isoDate(new Date(y, m - 1, 1)), to: isoDate(new Date(y, m, 0)) };
+      return { from: isoDate(D(y, m - 1, 1)), to: isoDate(D(y, m, 0)) };
     case "qtd":
-      return { from: isoDate(new Date(y, q0, 1)), to: isoDate(today) };
+      return { from: isoDate(D(y, q0, 1)), to: isoDate(today) };
     case "last_quarter":
-      return { from: isoDate(new Date(y, q0 - 3, 1)), to: isoDate(new Date(y, q0, 0)) };
+      return { from: isoDate(D(y, q0 - 3, 1)), to: isoDate(D(y, q0, 0)) };
     case "ytd":
-      return { from: isoDate(new Date(y, 0, 1)), to: isoDate(today) };
+      return { from: isoDate(D(y, 0, 1)), to: isoDate(today) };
     case "last_year":
-      return { from: isoDate(new Date(y - 1, 0, 1)), to: isoDate(new Date(y - 1, 11, 31)) };
+      return { from: isoDate(D(y - 1, 0, 1)), to: isoDate(D(y - 1, 11, 31)) };
     case "12m":
-      return { from: isoDate(new Date(y, m - 11, 1)), to: isoDate(today) };
+      return { from: isoDate(D(y, m - 11, 1)), to: isoDate(today) };
     case "all":
       return { from: "2020-01-01", to: isoDate(today) };
     default:
-      return { from: isoDate(new Date(y, m, 1)), to: isoDate(today) };
+      return { from: isoDate(D(y, m, 1)), to: isoDate(today) };
   }
 }
 
@@ -66,11 +67,11 @@ export function PeriodPicker({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={preset} onValueChange={(v) => onChange(v as Preset, v === "custom" ? period : presetPeriod(v as Preset))}>
-        <SelectTrigger className="h-9 w-44 gap-1.5 bg-white text-sm">
-          <CalendarRange className="h-4 w-4 text-[#c9a227]" />
+        <SelectTrigger className="h-10 w-48 gap-2 rounded-xl border-cc-mist-200 bg-white text-[13px] font-semibold text-cc-ink-900 shadow-[0_1px_2px_rgba(10,41,40,0.04)] focus:ring-cc-green-500/30">
+          <CalendarRange className="h-4 w-4 text-cc-green-600" />
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="rounded-xl">
           {opts.map(([k, t]) => (
             <SelectItem key={k} value={k}>
               {t}
@@ -78,10 +79,22 @@ export function PeriodPicker({
           ))}
         </SelectContent>
       </Select>
-      <div className="flex items-center gap-1 text-xs text-slate-500">
-        <Input type="date" className="h-9 w-[8.5rem] bg-white text-xs" value={period.from ?? ""} onChange={(e) => onChange("custom", { ...period, from: e.target.value })} />
-        <span>{rangeArrow()}</span>
-        <Input type="date" className="h-9 w-[8.5rem] bg-white text-xs" value={period.to ?? ""} onChange={(e) => onChange("custom", { ...period, to: e.target.value })} />
+      <div className="flex h-10 items-center gap-1 rounded-xl border border-cc-mist-200 bg-white px-1.5 text-xs text-cc-mist-400 shadow-[0_1px_2px_rgba(10,41,40,0.04)]">
+        <input
+          type="date"
+          aria-label={L("From", "من")}
+          className="cc-num h-8 w-[8.4rem] rounded-lg bg-transparent px-2 text-[12.5px] font-semibold text-cc-ink-900 outline-none focus:bg-cc-mist-50"
+          value={period.from ?? ""}
+          onChange={(e) => onChange("custom", { ...period, from: e.target.value })}
+        />
+        <span className="text-cc-mist-300">{rangeArrow()}</span>
+        <input
+          type="date"
+          aria-label={L("To", "إلى")}
+          className="cc-num h-8 w-[8.4rem] rounded-lg bg-transparent px-2 text-[12.5px] font-semibold text-cc-ink-900 outline-none focus:bg-cc-mist-50"
+          value={period.to ?? ""}
+          onChange={(e) => onChange("custom", { ...period, to: e.target.value })}
+        />
       </div>
     </div>
   );

@@ -45,16 +45,16 @@ export default function TemplatesPage() {
           "تقارير محفوظة بإعداداتها — تقارير المكتبة (بالمستثمر أو العقار أو المزود أو الوسيط) والتقارير المخصصة من المنشئ. شغّل أياً منها لأي فترة، أو صدّره، أو اعتمده، أو جدوله.",
         )}
         actions={
-          <Link to="/control/reports/builder" className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f2744] px-3 py-2 text-sm font-medium text-white hover:bg-[#163a63]">
+          <Link to="/control/reports/builder" className="inline-flex items-center gap-1.5 rounded-lg bg-cc-ink-900 px-3 py-2 text-sm font-medium text-white hover:bg-cc-ink-800">
             <Layers className="h-4 w-4" />
             {L("New custom report", "تقرير مخصص جديد")}
           </Link>
         }
       />
 
-      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white/70 p-3 sm:flex-row sm:items-center">
+      <div className="mb-4 flex flex-col gap-3 cc-card/70 p-3 sm:flex-row sm:items-center">
         <div className="relative sm:w-72">
-          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-cc-mist-400" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Search templates…", "ابحث في القوالب…")} className="ps-9" />
         </div>
         <div className="flex gap-1">
@@ -65,7 +65,7 @@ export default function TemplatesPage() {
               ["shared", L("Shared with me", "مشتركة معي")],
             ] as [typeof scope, string][]
           ).map(([k, t]) => (
-            <button key={k} onClick={() => setScope(k)} className={cn("rounded-lg px-3 py-1.5 text-sm", scope === k ? "bg-[#0f2744] font-medium text-white" : "text-slate-600 hover:bg-slate-100")}>
+            <button key={k} onClick={() => setScope(k)} className={cn("rounded-lg px-3 py-1.5 text-sm", scope === k ? "bg-cc-ink-900 font-medium text-white" : "text-cc-mist-600 hover:bg-cc-mist-100")}>
               {t}
             </button>
           ))}
@@ -82,10 +82,10 @@ export default function TemplatesPage() {
         </Empty>
       )}
       {rows.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-hidden cc-card">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-cc-mist-100 bg-cc-mist-50/70 text-[11px] uppercase tracking-wide text-cc-mist-500">
                 <th className="px-4 py-2 text-start font-semibold">{L("Template", "القالب")}</th>
                 <th className="px-3 py-2 text-start font-semibold">{L("Based on", "مبني على")}</th>
                 <th className="hidden px-3 py-2 text-start font-semibold lg:table-cell">{L("Owner", "المالك")}</th>
@@ -115,43 +115,43 @@ function TemplateLine({ t, active, canEdit, onOpen, onDelete }: { t: TemplateRow
     ? `/control/reports/run/${t.library_code}${t.config.subject_id ? `?subject=${t.config.subject_id}` : ""}`
     : `/control/reports/builder?template=${t.id}`;
   return (
-    <tr className={cn("border-b border-slate-50 transition", active ? "bg-[#fbf7ea]" : "hover:bg-slate-50/60")}>
+    <tr className={cn("border-b border-cc-mist-50 transition", active ? "bg-cc-green-50" : "hover:bg-cc-mist-50/60")}>
       <td className="px-4 py-3">
         <button onClick={onOpen} className="text-start">
-          <div className="flex items-center gap-2 font-medium text-[#0b1f3a] hover:text-[#1d4f91]">
+          <div className="flex items-center gap-2 font-medium text-cc-ink-900 hover:text-cc-green-700">
             {t.name}
-            {t.is_shared && <Share2 className="h-3 w-3 text-slate-400" aria-label={L("Shared", "مشترك")} />}
+            {t.is_shared && <Share2 className="h-3 w-3 text-cc-mist-400" aria-label={L("Shared", "مشترك")} />}
             {t.schedules > 0 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 text-[10px] text-emerald-700">
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-cc-green-50 px-1.5 text-[10px] text-cc-green-700">
                 <CalendarClock className="h-3 w-3" />
                 {t.schedules}
               </span>
             )}
           </div>
-          {t.description && <div className="mt-0.5 line-clamp-1 text-xs text-slate-500">{t.description}</div>}
+          {t.description && <div className="mt-0.5 line-clamp-1 text-xs text-cc-mist-500">{t.description}</div>}
         </button>
       </td>
       <td className="px-3 py-3 text-xs">
         {t.library ? (
           <span className="inline-flex items-center gap-1.5">
-            <BookOpen className="h-3.5 w-3.5 text-[#9a7a12]" />
-            <span className="font-mono text-[11px] text-[#9a7a12]">{t.library_code}</span>
-            <span className="text-slate-600">{lang === "ar" ? t.library.ar : t.library.en}</span>
+            <BookOpen className="h-3.5 w-3.5 text-cc-green-700" />
+            <span className="font-mono text-[11px] text-cc-green-700">{t.library_code}</span>
+            <span className="text-cc-mist-600">{lang === "ar" ? t.library.ar : t.library.en}</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 text-slate-600">
-            <Layers className="h-3.5 w-3.5 text-sky-600" />
+          <span className="inline-flex items-center gap-1.5 text-cc-mist-600">
+            <Layers className="h-3.5 w-3.5 text-cc-ink-700" />
             {L("Custom", "مخصص")} · {lang === "ar" ? t.dataset_ar : t.dataset_en}
           </span>
         )}
       </td>
-      <td className="hidden px-3 py-3 text-xs text-slate-500 lg:table-cell" dir="ltr">
-        {t.mine ? <span className="text-[#9a7a12]">{L("You", "أنت")}</span> : t.owner}
+      <td className="hidden px-3 py-3 text-xs text-cc-mist-500 lg:table-cell" dir="ltr">
+        {t.mine ? <span className="text-cc-green-700">{L("You", "أنت")}</span> : t.owner}
       </td>
-      <td className="hidden whitespace-nowrap px-3 py-3 text-xs tabular-nums text-slate-500 md:table-cell">{fmtDateTime(t.updated_at)}</td>
+      <td className="hidden whitespace-nowrap px-3 py-3 text-xs tabular-nums text-cc-mist-500 md:table-cell">{fmtDateTime(t.updated_at)}</td>
       <td className="px-3 py-3">
         <div className="flex items-center justify-end gap-1">
-          <Button size="sm" variant={active ? "default" : "outline"} className={cn("h-8 gap-1", active && "bg-[#0f2744] hover:bg-[#163a63]")} onClick={onOpen}>
+          <Button size="sm" variant={active ? "default" : "outline"} className={cn("h-8 gap-1", active && "bg-cc-ink-900 hover:bg-cc-ink-800")} onClick={onOpen}>
             <Play className="h-3.5 w-3.5" />
             {L("Run", "تشغيل")}
           </Button>
@@ -164,7 +164,7 @@ function TemplateLine({ t, active, canEdit, onOpen, onDelete }: { t: TemplateRow
             </Button>
           )}
           {canEdit && (
-            <Button size="icon" variant="ghost" className="h-8 w-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700" title={L("Delete", "حذف")} onClick={onDelete}>
+            <Button size="icon" variant="ghost" className="h-8 w-8 text-cc-red-600 hover:bg-cc-red-100 hover:text-cc-red-600" title={L("Delete", "حذف")} onClick={onDelete}>
               <Trash2 className="h-4 w-4" />
             </Button>
           )}
@@ -188,13 +188,13 @@ function TemplateRunPanel({ t, onClose }: { t: TemplateRow; onClose: () => void 
     placeholderData: keepPreviousData,
   });
   return (
-    <section className="mt-5 rounded-2xl border-2 border-[#c9a227]/40 bg-gradient-to-b from-[#fffdf5] to-white p-4 shadow-sm">
+    <section className="mt-5 rounded-2xl border-2 border-cc-green-500/40 bg-gradient-to-b from-[#fffdf5] to-white p-4 shadow-sm">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#9a7a12]">{L("Running template", "تشغيل القالب")}</div>
-          <h2 className="text-lg font-semibold text-[#0b1f3a]">{t.name}</h2>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-cc-green-700">{L("Running template", "تشغيل القالب")}</div>
+          <h2 className="text-lg font-semibold text-cc-ink-900">{t.name}</h2>
           {run.data?.subject && (
-            <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500">
+            <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-cc-mist-500">
               <UserRound className="h-3.5 w-3.5" />
               {run.data.subject.label}
             </div>
@@ -209,7 +209,7 @@ function TemplateRunPanel({ t, onClose }: { t: TemplateRow; onClose: () => void 
         </div>
       </div>
       {usesPeriod && (
-        <div className="mb-3 rounded-xl border border-slate-200 bg-white p-3">
+        <div className="mb-3 rounded-xl border border-cc-mist-200 bg-white p-3">
           <PeriodPicker
             preset={preset}
             period={period}
@@ -226,8 +226,8 @@ function TemplateRunPanel({ t, onClose }: { t: TemplateRow; onClose: () => void 
       {run.data && (
         <div className={cn("transition-opacity", run.isFetching && "opacity-60")}>
           {run.data.report.code && (
-            <div className="mb-2 text-xs text-slate-500">
-              <span className="font-mono text-[#9a7a12]">{run.data.report.code}</span> · {lang === "ar" ? run.data.report.ar : run.data.report.en}
+            <div className="mb-2 text-xs text-cc-mist-500">
+              <span className="font-mono text-cc-green-700">{run.data.report.code}</span> · {lang === "ar" ? run.data.report.ar : run.data.report.en}
             </div>
           )}
           <ReportResult data={run.data} page={page} onPage={setPage} />
@@ -247,7 +247,7 @@ function DeleteDialog({ t, onClose, onDone }: { t: TemplateRow; onClose: () => v
         <DialogHeader>
           <DialogTitle>{L("Delete this template?", "حذف هذا القالب؟")}</DialogTitle>
           <DialogDescription>
-            <span className="font-medium text-slate-800">{t.name}</span>
+            <span className="font-medium text-cc-ink-900">{t.name}</span>
             {" — "}
             {t.schedules > 0
               ? L(`its ${t.schedules} schedule(s) will stop and be deleted too. This cannot be undone.`, `ستتوقف جداولها (${t.schedules}) وتُحذف أيضاً. لا يمكن التراجع عن ذلك.`)

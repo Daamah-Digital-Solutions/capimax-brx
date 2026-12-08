@@ -63,7 +63,7 @@ class ReconStatusView(_Finance):
 
 class ReconRunView(_Finance):
     def post(self, request):
-        if not (self.grant.at_least("edit", Access.FULL) or self.grant.at_least("approve", Access.FULL)):
+        if not self.grant.at_least("edit", Access.FULL):   # §08: acting is an edit; approve-only roles check
             raise PermissionDenied("Your role cannot start a reconciliation.")
         self.need("numbers", Access.FULL)
         kinds = body(request).get("kinds") or [k for k, _l in ReconciliationRun.Kind.choices]
@@ -261,3 +261,50 @@ class FxRateView(_Finance):
         restamped = fx.backfill()
         return Response({"id": obj.pk, "currency": cur, "rate_date": day, "rate_to_usd": str(rate),
                          "created": created, "payments_restamped": restamped}, status=201 if created else 200)
+
+
+# --------------------------------------------------------------------------- #
+# B7 — full bank details, on request, for roles with full access to bank data (§08: finance)
+# --------------------------------------------------------------------------- #
+class BankRevealView(ControlView):
+    """The full account number / IBAN of a platform or client bank account. Only a role with FULL
+    bank access gets it (others keep the masked form everywhere), one account at a time, never
+    cached, and every reveal is in the audit trail."""
+
+    KINDS = {"platform_account": ("control", "PlatformBankAccount"),
+             "investor_bank_account": ("wallets", "InvestorBankAccount"),
+             # A liquidity provider keeps its payout account on its own record (D16).
+             "lp": ("lp", "LiquidityProvider")}
+    PLAIN = {"lp": {"account_number": "bank_account_number", "iban": "bank_iban"}}
+
+    def post(self, request):
+        from django.apps import apps
+
+        from apps.wallets.keys import get_key_manager
+
+        self.need("bank", Access.FULL, "Your role sees bank details masked.")
+        p = body(request)
+        spec = self.KINDS.get(str(p.get("kind") or ""))
+        if spec is None:
+            bad("Unknown kind of bank account.", "kind")
+        model = apps.get_model(*spec)
+        try:
+            acc = model.objects.filter(pk=p.get("id")).first()
+        except (ValueError, TypeError, Exception):  # noqa: BLE001 — a malformed id is simply not found
+            acc = None
+        if acc is None:
+            raise NotFound()
+        out = {}
+        plain = self.PLAIN.get(str(p.get("kind")))
+        if plain:
+            out = {k: (getattr(acc, f) or None) for k, f in plain.items()}
+        else:
+            km = get_key_manager()
+            for f in ("account_number", "iban"):
+                enc = getattr(acc, f"{f}_encrypted", "") or ""
+                out[f] = km.decrypt(enc) if enc else None   # None: only the masked form was ever kept
+        audit.log_event(AuditLog.Action.VIEW_SENSITIVE, target=acc, actor=request.user,
+                        meta={"what": "full bank details", "fields": [k for k, v in out.items() if v]})
+        resp = Response(out)
+        resp["Cache-Control"] = "no-store"
+        return resp

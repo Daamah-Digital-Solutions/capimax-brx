@@ -77,14 +77,14 @@ export default function DownloadsPage() {
         }
       />
       {!can("export", "masked") && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+        <div className="mb-4 rounded-xl border border-cc-amber-600/25 bg-cc-amber-100 px-4 py-2 text-xs text-cc-amber-600">
           {L("Your role does not allow downloading files.", "صلاحيتك لا تسمح بتنزيل الملفات.")}
         </div>
       )}
 
-      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white/70 p-3 lg:flex-row lg:items-center">
+      <div className="mb-4 flex flex-col gap-3 cc-card/70 p-3 lg:flex-row lg:items-center">
         <div className="relative lg:w-72">
-          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-cc-mist-400" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Reference, title or file…", "المرجع أو العنوان أو الملف…")} className="ps-9" />
         </div>
         <div className="flex flex-wrap gap-1">
@@ -100,18 +100,18 @@ export default function DownloadsPage() {
             <button
               key={k}
               onClick={() => setStatus(k)}
-              className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm", status === k ? "bg-[#0f2744] font-medium text-white" : "text-slate-600 hover:bg-slate-100")}
+              className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm", status === k ? "bg-cc-ink-900 font-medium text-white" : "text-cc-mist-600 hover:bg-cc-mist-100")}
             >
               {Icon && <Icon className="h-3.5 w-3.5" />}
               {t}
-              <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", status === k ? "bg-white/20" : "bg-slate-100 text-slate-500")}>
+              <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", status === k ? "bg-white/20" : "bg-cc-mist-100 text-cc-mist-500")}>
                 {k ? counts[k] ?? 0 : jobs.data?.length ?? 0}
               </span>
             </button>
           ))}
         </div>
         {isGm && (
-          <label className="flex items-center gap-2 text-xs text-slate-600 lg:ms-auto">
+          <label className="flex items-center gap-2 text-xs text-cc-mist-600 lg:ms-auto">
             <Switch checked={all} onCheckedChange={setAll} />
             {L("All staff", "كل الموظفين")}
           </label>
@@ -124,10 +124,10 @@ export default function DownloadsPage() {
         <Empty>{jobs.data.length === 0 ? L("Nothing prepared yet. Exports and reports you request appear here.", "لم يُجهَّز شيء بعد. تظهر هنا التصديرات والتقارير التي تطلبها.") : L("No file matches.", "لا يوجد ملف مطابق.")}</Empty>
       )}
       {rows.length > 0 && (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto cc-card">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-cc-mist-100 bg-cc-mist-50/70 text-[11px] uppercase tracking-wide text-cc-mist-500">
                 <th className="px-4 py-2 text-start font-semibold">{L("File", "الملف")}</th>
                 <th className="px-3 py-2 text-start font-semibold">{L("Type", "النوع")}</th>
                 <th className="px-3 py-2 text-start font-semibold">{L("Status", "الحالة")}</th>
@@ -144,55 +144,55 @@ export default function DownloadsPage() {
                 const mine = j.requested_by === me?.user.email;
                 const kind = KIND[j.kind];
                 return (
-                  <tr key={j.id} className="border-b border-slate-50 hover:bg-[#fbf7ea]">
+                  <tr key={j.id} className="border-b border-cc-mist-50 hover:bg-cc-green-50">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[#9a7a12]">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cc-mist-100 text-cc-green-700">
                           <Icon className="h-4 w-4" />
                         </div>
                         <div className="min-w-0">
-                          <div className="truncate font-medium text-[#0b1f3a]">{j.title || j.file_name || j.ref}</div>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                          <div className="truncate font-medium text-cc-ink-900">{j.title || j.file_name || j.ref}</div>
+                          <div className="flex items-center gap-2 text-[11px] text-cc-mist-400">
                             <span className="font-mono">{j.ref}</span>
                             {j.file_name && <span className="truncate" dir="ltr">{j.file_name}</span>}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-slate-600">{kind ? (lang === "ar" ? kind[1] : kind[0]) : j.kind}</td>
+                    <td className="px-3 py-2.5 text-xs text-cc-mist-600">{kind ? (lang === "ar" ? kind[1] : kind[0]) : j.kind}</td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-col gap-1">
                         <StatusBadge value={j.status} label={jobStatus(j.status, L)} />
                         {j.status === "running" && (
-                          <div className="h-1 w-24 overflow-hidden rounded-full bg-slate-100">
-                            <div className="h-full rounded-full bg-[#c9a227] transition-all" style={{ width: `${Math.max(5, j.progress)}%` }} />
+                          <div className="h-1 w-24 overflow-hidden rounded-full bg-cc-mist-100">
+                            <div className="h-full rounded-full bg-cc-green-500 transition-all" style={{ width: `${Math.max(5, j.progress)}%` }} />
                           </div>
                         )}
-                        {j.status === "failed" && j.error && <span className="max-w-xs text-[11px] text-rose-600">{j.error}</span>}
+                        {j.status === "failed" && j.error && <span className="max-w-xs text-[11px] text-cc-red-600">{j.error}</span>}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-end tabular-nums text-slate-600" dir="ltr">
+                    <td className="px-3 py-2.5 text-end tabular-nums text-cc-mist-600" dir="ltr">
                       {j.row_count === null ? "—" : fmtNumber(j.row_count)}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-slate-500">
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-cc-mist-500">
                       {fmtDateTime(j.created_at)}
-                      {j.finished_at && j.status === "done" && <div className="text-[10px] text-slate-400">{L("ready", "جاهز")} {fmtDateTime(j.finished_at)}</div>}
+                      {j.finished_at && j.status === "done" && <div className="text-[10px] text-cc-mist-400">{L("ready", "جاهز")} {fmtDateTime(j.finished_at)}</div>}
                     </td>
                     {all && (
-                      <td className="px-3 py-2.5 text-xs text-slate-500" dir="ltr">
+                      <td className="px-3 py-2.5 text-xs text-cc-mist-500" dir="ltr">
                         {j.requested_by || L("System", "النظام")}
                       </td>
                     )}
                     <td className="px-3 py-2.5 text-end">
                       {j.status === "done" && j.has_file && mine ? (
-                        <Button size="sm" className="h-8 gap-1.5 bg-[#0f2744] hover:bg-[#163a63]" onClick={() => download(j)}>
+                        <Button size="sm" className="h-8 gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" onClick={() => download(j)}>
                           <Download className="h-3.5 w-3.5" />
                           {L("Download", "تنزيل")}
                         </Button>
                       ) : j.status === "done" && j.has_file ? (
-                        <span className="text-[11px] text-slate-400">{L("Requester only", "لمقدم الطلب فقط")}</span>
+                        <span className="text-[11px] text-cc-mist-400">{L("Requester only", "لمقدم الطلب فقط")}</span>
                       ) : j.status === "queued" || j.status === "running" ? (
-                        <Loader2 className="ms-auto h-4 w-4 animate-spin text-[#c9a227]" />
+                        <Loader2 className="ms-auto h-4 w-4 animate-spin text-cc-green-500" />
                       ) : null}
                     </td>
                   </tr>
@@ -202,7 +202,7 @@ export default function DownloadsPage() {
           </table>
         </div>
       )}
-      {jobs.data && jobs.data.length >= 200 && <p className="mt-2 text-[11px] text-slate-400">{L("Showing the latest 200 files.", "تُعرض أحدث 200 ملف.")}</p>}
+      {jobs.data && jobs.data.length >= 200 && <p className="mt-2 text-[11px] text-cc-mist-400">{L("Showing the latest 200 files.", "تُعرض أحدث 200 ملف.")}</p>}
     </div>
   );
 }

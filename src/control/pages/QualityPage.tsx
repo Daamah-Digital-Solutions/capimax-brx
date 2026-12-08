@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
-import { drillPath } from "../drill";
+import { bi, drillPath } from "../drill";
 import { AR_RECORDS, countLabel, fmtDateTime, fmtNumber, fmtPct } from "../format";
 import { Empty, ErrorBox, Loading, PageHeader } from "../components/Page";
 import type { Drill } from "../types";
@@ -41,9 +41,9 @@ interface QualityRes {
 }
 
 const SEVERITY: Record<string, { en: string; ar: string; cls: string; rank: number }> = {
-  high: { en: "High", ar: "عالية", cls: "border-rose-200 bg-rose-50 text-rose-700", rank: 0 },
-  medium: { en: "Medium", ar: "متوسطة", cls: "border-amber-200 bg-amber-50 text-amber-700", rank: 1 },
-  low: { en: "Low", ar: "منخفضة", cls: "border-slate-200 bg-slate-50 text-slate-600", rank: 2 },
+  high: { en: "High", ar: "عالية", cls: "border-cc-red-600/25 bg-cc-red-100 text-cc-red-600", rank: 0 },
+  medium: { en: "Medium", ar: "متوسطة", cls: "border-cc-amber-600/25 bg-cc-amber-100 text-cc-amber-600", rank: 1 },
+  low: { en: "Low", ar: "منخفضة", cls: "border-cc-mist-200 bg-cc-mist-50 text-cc-mist-600", rank: 2 },
 };
 
 type Show = "all" | "failing" | "passing" | "unavailable";
@@ -86,7 +86,7 @@ export default function QualityPage() {
         )}
         actions={
           <>
-            <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600">
+            <label className="inline-flex items-center gap-2 rounded-lg border border-cc-mist-200 bg-white px-3 py-1.5 text-xs text-cc-mist-600">
               <Switch checked={includeTest} onCheckedChange={setIncludeTest} />
               {L("Include test records", "تضمين سجلات الاختبار")}
             </label>
@@ -109,7 +109,7 @@ export default function QualityPage() {
       {d && (
         <>
           <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0b1f3a] to-[#163a63] p-4 text-white shadow-sm xl:col-span-1">
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-cc-ink-900 to-cc-ink-700 p-4 text-white shadow-sm xl:col-span-1">
               <div className="text-[12px] text-white/60">{L("Quality score", "مؤشر الجودة")}</div>
               <div className="mt-2 flex items-end gap-1 text-3xl font-semibold tabular-nums" dir="ltr">
                 {score === null ? "—" : `${score}%`}
@@ -117,7 +117,7 @@ export default function QualityPage() {
               <div className="mt-1 text-[11px] text-white/50">
                 {L("Share of available checks that pass", "نسبة الفحوص المتاحة الناجحة")}
               </div>
-              <ShieldCheck className="absolute -bottom-3 -end-3 h-20 w-20 text-[#c9a227]/20" />
+              <ShieldCheck className="absolute -bottom-3 -end-3 h-20 w-20 text-cc-green-500/20" />
             </div>
             <Stat label={L("Checks", "الفحوص")} value={d.summary.checks} active={show === "all"} onClick={() => setShow("all")} />
             <Stat
@@ -139,7 +139,7 @@ export default function QualityPage() {
             />
           </div>
 
-          <div className="mb-3 text-[11px] text-slate-400">
+          <div className="mb-3 text-[11px] text-cc-mist-400">
             {L("Computed", "حُسب في")} <span>{fmtDateTime(d.computed_at)}</span>
             {" · "}
             {includeTest ? L("test records included", "مع سجلات الاختبار") : L("live records only", "السجلات الفعلية فقط")}
@@ -154,9 +154,9 @@ export default function QualityPage() {
               const bad = all.filter((c) => c.available && c.failing > 0).length;
               return (
                 <section key={g.key}>
-                  <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-[#9a7a12]">
+                  <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-cc-green-700">
                     {pick(g)}
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-slate-500">
+                    <span className="rounded-full bg-cc-mist-100 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-cc-mist-500">
                       {bad ? L(`${bad} of ${all.length} need attention`, `${bad} من ${all.length} تحتاج معالجة`) : L(`${all.length} checks`, `${all.length} فحص`)}
                     </span>
                   </h2>
@@ -200,21 +200,21 @@ function Stat({
       onClick={onClick}
       className={cn(
         "rounded-2xl border bg-white p-4 text-start shadow-sm transition hover:-translate-y-0.5 hover:shadow-md",
-        active ? "border-[#c9a227] ring-2 ring-[#c9a227]/20" : "border-slate-200",
+        active ? "border-cc-green-500 ring-2 ring-cc-green-500/20" : "border-cc-mist-200",
       )}
     >
-      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="text-[12px] text-cc-mist-500">{label}</div>
       <div
         className={cn(
           "mt-2 text-2xl font-semibold tabular-nums",
-          tone === "good" ? "text-emerald-700" : tone === "bad" ? (value ? "text-rose-700" : "text-emerald-700") : tone === "muted" ? "text-slate-500" : "text-[#0b1f3a]",
+          tone === "good" ? "text-cc-green-700" : tone === "bad" ? (value ? "text-cc-red-600" : "text-cc-green-700") : tone === "muted" ? "text-cc-mist-500" : "text-cc-ink-900",
         )}
         dir="ltr"
         style={{ textAlign: "start" }}
       >
         {fmtNumber(value)}
       </div>
-      {sub && <div className="mt-1 text-[11px] text-slate-400">{sub}</div>}
+      {sub && <div className="mt-1 text-[11px] text-cc-mist-400">{sub}</div>}
     </button>
   );
 }
@@ -222,35 +222,35 @@ function Stat({
 function CheckCard({ c }: { c: QualityCheck }) {
   const { L, pick, lang } = useControl();
   const sev = SEVERITY[c.severity] ?? SEVERITY.medium;
-  const to = c.available && c.failing > 0 ? drillPath(c.drill, pick(c)) : null;
+  const to = c.available && c.failing > 0 ? drillPath(c.drill, bi(c)) : null;
   const state = !c.available ? "unavailable" : c.failing > 0 ? "failing" : "passing";
   const pct = c.records ? Math.min(100, (c.failing / c.records) * 100) : 0;
   return (
     <div
       className={cn(
         "flex flex-col rounded-2xl border bg-white p-4 shadow-sm",
-        state === "failing" ? "border-rose-200" : state === "passing" ? "border-emerald-100" : "border-slate-200",
+        state === "failing" ? "border-cc-red-600/25" : state === "passing" ? "border-cc-green-100" : "border-cc-mist-200",
       )}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
           {state === "failing" ? (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-cc-red-600" />
           ) : state === "passing" ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-cc-green-500" />
           ) : (
-            <CircleSlash className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
+            <CircleSlash className="mt-0.5 h-4 w-4 shrink-0 text-cc-mist-300" />
           )}
           <div className="min-w-0">
-            <div className="text-sm font-medium leading-snug text-slate-800">{pick(c)}</div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-              <span className="font-mono">{c.code}</span>
+            <div className="text-sm font-medium leading-snug text-cc-ink-900">{pick(c)}</div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-cc-mist-400">
+              <span className="rounded-md bg-cc-mist-100 px-1.5 py-px font-mono text-[11px] text-cc-mist-600" dir="ltr">{c.code}</span>
               <span>·</span>
               <span>{L(c.dataset_en, c.dataset_ar)}</span>
               {c.module && (
                 <>
                   <span>·</span>
-                  <span className="font-mono">{c.module}</span>
+                  <span className="rounded-md bg-cc-mist-100 px-1.5 py-px font-mono text-[11px] text-cc-mist-600" dir="ltr">{c.module}</span>
                 </>
               )}
             </div>
@@ -263,14 +263,14 @@ function CheckCard({ c }: { c: QualityCheck }) {
 
       <div className="mt-3 flex items-end justify-between gap-3">
         {state === "unavailable" ? (
-          <div className="text-sm text-slate-400">{L("No records to check yet — this is not a pass.", "لا توجد سجلات للفحص بعد — وهذا ليس نجاحاً.")}</div>
+          <div className="text-sm text-cc-mist-400">{L("No records to check yet — this is not a pass.", "لا توجد سجلات للفحص بعد — وهذا ليس نجاحاً.")}</div>
         ) : (
           <div>
-            <div className={cn("text-2xl font-semibold tabular-nums", state === "failing" ? "text-rose-700" : "text-emerald-700")} dir="ltr" style={{ textAlign: lang === "ar" ? "right" : "left" }}>
+            <div className={cn("text-2xl font-semibold tabular-nums", state === "failing" ? "text-cc-red-600" : "text-cc-green-700")} dir="ltr" style={{ textAlign: lang === "ar" ? "right" : "left" }}>
               {fmtNumber(c.failing)}
-              <span className="ms-1 text-xs font-normal text-slate-400">/ {fmtNumber(c.records)}</span>
+              <span className="ms-1 text-xs font-normal text-cc-mist-400">/ {fmtNumber(c.records)}</span>
             </div>
-            <div className="text-[11px] text-slate-400">
+            <div className="text-[11px] text-cc-mist-400">
               {state === "failing"
                 ? L(`${fmtPct(c.pct ?? pct)} of records affected`, `${fmtPct(c.pct ?? pct)} من السجلات متأثرة`)
                 : L("All records pass", "كل السجلات سليمة")}
@@ -278,7 +278,7 @@ function CheckCard({ c }: { c: QualityCheck }) {
           </div>
         )}
         {to && (
-          <Button size="sm" className="gap-1 bg-[#0f2744] hover:bg-[#163a63]" asChild>
+          <Button size="sm" className="gap-1 bg-cc-ink-900 hover:bg-cc-ink-800" asChild>
             <Link to={to}>
               {L("Open records to fix", "فتح السجلات للتصحيح")}
               <ArrowUpRight className="h-3.5 w-3.5 rtl:-scale-x-100" />
@@ -288,13 +288,13 @@ function CheckCard({ c }: { c: QualityCheck }) {
       </div>
 
       {state !== "unavailable" && (
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-emerald-100">
-          <div className="h-full rounded-full bg-rose-400" style={{ width: `${pct}%` }} />
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cc-green-100">
+          <div className="h-full rounded-full bg-cc-red-600" style={{ width: `${pct}%` }} />
         </div>
       )}
 
       {state === "failing" && (c.fix_en || c.fix_ar) && (
-        <div className="mt-3 rounded-lg bg-[#fbf7ea] px-3 py-2 text-xs text-[#6b5410]">
+        <div className="mt-3 rounded-lg bg-cc-green-50 px-3 py-2 text-xs text-[#6b5410]">
           <span className="font-semibold">{L("How to fix: ", "طريقة التصحيح: ")}</span>
           {L(c.fix_en, c.fix_ar)}
         </div>

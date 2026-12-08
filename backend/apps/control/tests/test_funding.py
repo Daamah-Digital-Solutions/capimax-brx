@@ -128,3 +128,55 @@ class FundingPackTests(TestCase):
         self.assertTrue(b"".join(tab.streaming_content).startswith(b"PK"))   # xlsx
         self.assertEqual(client(self.fin).get(f"/api/control/packs/{pack.pk}/file/other/").status_code, 404)
         self.assertEqual(AuditLog.objects.filter(action="export", target_id=str(pack.pk)).count(), 3)
+
+    def test_e18_external_tables_now_labels_and_schedule_email_language(self):
+        import io
+
+        from django.core import mail
+        from openpyxl import load_workbook
+
+        from apps.control import reports
+        from apps.core.event_emails import send_event_email
+
+        pack = self._prepare()
+        # (b) the external party gets its own aggregated workbook — no identity tables, no e-mails
+        self.assertEqual(client(self.dd).get(f"/api/control/packs/{pack.pk}/file/tables/").status_code, 403)
+        r = client(self.dd).get(f"/api/control/packs/{pack.pk}/file/external_tables/")
+        self.assertEqual(r.status_code, 200)
+        wb = load_workbook(io.BytesIO(b"".join(r.streaming_content)))
+        text = " ".join(str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None)
+        for needle in ("Secretname", "alice.secret", "@ex.com", "Top 20 investors", "Referral channel"):
+            self.assertNotIn(needle, text)
+        self.assertIn("Primary sales by property", text)
+        self.assertTrue(client(self.dd).get(f"/api/control/packs/{pack.pk}/").json()["files"]["external_tables"])
+        # (a) current-position KPIs say so: stored mode, the Basis column and the PDF note
+        self.assertEqual(pack.figures["internal"]["kpis"]["K-04"]["mode"], "stock")
+        kpi_sheet = wb["KPIs"]
+        head = [c.value for c in kpi_sheet[1]]
+        basis = {row[0]: row[head.index("Basis")] for row in kpi_sheet.iter_rows(min_row=2, values_only=True)}
+        self.assertEqual(basis["K-04"], "Current position at preparation")
+        self.assertEqual(basis["K-07"], "Within the period")
+        self.assertEqual(basis["K-01"], "At the period end")
+        pdf = _pdf_text(pack.internal_file.read())
+        pack.internal_file.close()
+        self.assertIn("Current position on", pdf)
+        self.assertIn("as of", pdf)
+        # (e) a report made only of current positions says "As of", not the requested period
+        now_rep = next(r_ for r_ in reports.LIBRARY if r_.kind not in ("kpis", "pack") and not r_.subject
+                       and reports.now_only(r_.sections))
+        data, _n, _c = reports.build_report_file(now_rep, self.gm, "csv", "en", period=self.period)
+        head_txt = data.decode("utf-8-sig")[:600]
+        self.assertIn("As of", head_txt)
+        flow_rep = next(r_ for r_ in reports.LIBRARY if r_.kind not in ("kpis", "pack") and not r_.subject
+                        and not reports.now_only(r_.sections))
+        d2, _n, _c = reports.build_report_file(flow_rep, self.gm, "csv", "en", period=self.period)
+        self.assertNotIn("As of", d2.decode("utf-8-sig")[:600])
+        # (d) the scheduled-report e-mail follows the schedule's language
+        mail.outbox.clear()
+        self.assertTrue(send_event_email(self.gm, "control_report_ready", {"report": "R", "period": "P"}, lang="ar"))
+        self.assertTrue(send_event_email(self.gm, "control_report_ready", {"report": "R", "period": "P"}))
+        ar_mail, en_mail = mail.outbox
+        self.assertIn("التقرير جاهز", ar_mail.subject)
+        self.assertIn('dir="rtl"', ar_mail.alternatives[0][0])
+        self.assertTrue(en_mail.subject.startswith("Report ready"))
+        self.assertNotIn('dir="rtl"', en_mail.alternatives[0][0])

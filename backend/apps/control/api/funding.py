@@ -40,9 +40,10 @@ def pack_json(p: FundingPack, grant, detail=False):
     job = _last_job(p)
     out = {"id": str(p.pk), "title": p.title, "period": {"from": p.period_start.isoformat(), "to": p.period_end.isoformat()},
            "status": p.status, "prepared_by": p.prepared_by.email if p.prepared_by_id else None,
-           "prepared_at": p.prepared_at, "approved_by": p.approved_by.email if p.approved_by_id else None,
+           "prepared_at": p.prepared_at, "built_at": (p.figures or {}).get("built_at"), "approved_by": p.approved_by.email if p.approved_by_id else None,
            "approved_at": p.approved_at, "data_completion_notes": p.data_completion_notes,
-           "files": {"internal": bool(p.internal_file), "external": bool(p.external_file), "tables": bool(p.tables_file)},
+           "files": {"internal": bool(p.internal_file), "external": bool(p.external_file), "tables": bool(p.tables_file),
+                     "external_tables": bool(p.external_tables_file)},
            "job": job_json(job) if job else None, "internal_allowed": raw}
     if detail:
         # Internal figures only for staff who see figures and identities raw; others get the
@@ -144,7 +145,9 @@ class PackApproveView(_Packs):
         return Response(pack_json(pack, self.grant, detail=True))
 
 
-FILES = {"internal": "internal_file", "external": "external_file", "tables": "tables_file"}
+FILES = {"internal": "internal_file", "external": "external_file", "tables": "tables_file",
+         "external_tables": "external_tables_file"}
+PUBLIC = {"external", "external_tables"}   # aggregated, identity-hidden versions
 
 
 class PackFileView(_Packs):
@@ -159,7 +162,7 @@ class PackFileView(_Packs):
             mine = export_grant(self.grant)
         except ExportError as e:
             raise PermissionDenied(str(e))
-        if which != "external":
+        if which not in PUBLIC:
             needed = (pack.figures or {}).get("modes") or {c: "raw" for c in FILE_CATEGORIES}
             if not sees_at_least(mine, needed):
                 raise PermissionDenied("The internal version contains data your role does not see — use the external version.")

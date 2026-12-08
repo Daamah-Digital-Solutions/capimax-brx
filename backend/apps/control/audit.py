@@ -259,6 +259,7 @@ def _should_audit(sender, instance=None) -> bool:
 
 
 def _target(instance):
+    from .record_types import default_label
     from .refs import ref
 
     try:
@@ -269,6 +270,8 @@ def _target(instance):
         reference = ref(instance)[:40]
     except Exception:
         reference = ""
+    if default_label(instance):  # Django's "X object (pk)" says nothing — the record type column names
+        label = reference                # the kind of record, in the reader's language; this is its ref
     return instance._meta.label_lower, str(instance.pk), reference, label
 
 
@@ -427,3 +430,17 @@ def log_update(model, pk, changes: dict, note: str = ""):
         meta["note"] = note
     _write(AuditLog.Action.UPDATE, obj, diff, meta)
     return True
+
+
+def audited_update(qs, note: str = "", **values) -> int:
+    """QuerySet.update() that leaves one audit entry per changed row (B13) — for bulk status
+    changes that send no model signals. Rows are read and changed under the same conditions."""
+    fields = list(values)
+    rows = list(qs.values("pk", *fields))
+    if not rows:
+        return 0
+    n = qs.filter(pk__in=[r["pk"] for r in rows]).update(**values)
+    after = {f: (v.pk if hasattr(v, "_meta") else v) for f, v in values.items()}   # a related object → its id
+    for r in rows:
+        log_update(qs.model, r["pk"], {f: (r[f], after[f]) for f in fields}, note=note)
+    return n

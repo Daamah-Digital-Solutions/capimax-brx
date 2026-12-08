@@ -148,15 +148,15 @@ def _filter_text(f, v, ar: bool) -> str:
     return "، ".join(map(one, v)) if ar and isinstance(v, list) else ", ".join(map(one, v)) if isinstance(v, list) else one(v)
 
 
-def describe(ds, params: dict, lang: str) -> list[tuple[str, str]]:
-    """The metadata block every file starts with."""
+def describe(ds, params: dict, lang: str, grant=None) -> list[tuple[str, str]]:
+    """The metadata block every file starts with (only the filters this role's list applied)."""
     ar = lang == "ar"
     period = params.get("period") or {}
     p = period_text(period.get("from"), period.get("to"), ar)
     parts = []
     for f in ds.filters:
         v = (params.get("filters") or {}).get(f.key)
-        if v in (None, "", [], {}):
+        if v in (None, "", [], {}) or not ds_base.filter_usable(f, grant):
             continue
         parts.append(f"{f.ar if ar else f.en}: {_filter_text(f, v, ar)}")
     if params.get("q"):
@@ -182,7 +182,47 @@ def describe(ds, params: dict, lang: str) -> list[tuple[str, str]]:
 
 
 def _header(c, lang):
-    return c.ar if lang == "ar" else c.en
+    h = c.ar if lang == "ar" else c.en
+    return f"{h} (UTC)" if c.type == "datetime" else h   # every time the platform keeps is UTC
+
+
+def when(v, c):
+    """E15: a date / date-time value as a real date (date) or a naive UTC datetime (datetime) —
+    what Excel needs to sort and filter it — or None when it is not one."""
+    import datetime as _dt
+
+    if v in (None, "") or c.type not in ("date", "datetime"):
+        return None
+    if isinstance(v, _dt.datetime):
+        d = v
+    elif isinstance(v, _dt.date):
+        return v
+    else:
+        try:
+            d = _dt.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                return _dt.date.fromisoformat(str(v)[:10])
+            except ValueError:
+                return None
+    if c.type == "date":
+        return d.date()
+    if timezone.is_aware(d):
+        d = d.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+    return d.replace(second=0, microsecond=0)
+
+
+def xl_value(v, c, lang):
+    """A cell for Excel: real dates / date-times, otherwise the same words as CSV."""
+    w = when(v, c)
+    return w if w is not None else _label(v, c, lang)
+
+
+def xl_format(ws, col_index, c, first_row):
+    fmt = {"money": "#,##0.00", "date": "yyyy-mm-dd", "datetime": "yyyy-mm-dd hh:mm"}.get(c.type)
+    if fmt:
+        for row in ws.iter_rows(min_row=first_row, min_col=col_index, max_col=col_index):
+            row[0].number_format = fmt
 
 
 def _cell(v, c):
@@ -209,6 +249,9 @@ def _cell(v, c):
 
 
 def _label(v, c, lang):
+    w = when(v, c)
+    if w is not None:  # E15: "2026-11-04 09:30" (UTC, said in the header) — never raw ISO text
+        return w.isoformat() if c.type == "date" else w.strftime("%Y-%m-%d %H:%M")
     if c.choices and str(v) in c.choices:
         en, ar = c.choices[str(v)]
         return ar if lang == "ar" else en
@@ -249,7 +292,8 @@ def pdf_label(c, extra=()) -> bool:
             or getattr(c, "localize", None) is not None)
 
 
-_PDF_WEIGHT = {"ref": 1.15, "date": 0.95, "datetime": 0.95, "email": 1.8, "money": 1.0, "number": 0.9,
+_PDF_WEIGHT = {"ref": 1.75,  # a 16-character reference (ENT-CAAADF0E3BC4) fits whole
+               "date": 1.2, "datetime": 1.2, "email": 1.8, "money": 1.0, "number": 0.9,
                "int": 0.65, "percent": 0.75, "status": 1.0, "bool": 0.6, "country": 0.9, "hash": 1.2,
                "address": 1.4, "text": 1.4}
 
@@ -287,11 +331,9 @@ def to_xlsx(ds, meta, cols, rows, totals, lang, extracted_by) -> bytes:
         cell.fill, cell.font = head_fill, head_font
         cell.alignment = Alignment(vertical="center", wrap_text=True)
     for r in rows:
-        ws.append([_label(r.get(c.key), c, lang) for c, _m in cols])
+        ws.append([xl_value(r.get(c.key), c, lang) for c, _m in cols])
     for i, (c, _m) in enumerate(cols, start=1):
-        if c.type == "money":
-            for row in ws.iter_rows(min_row=hdr + 1, min_col=i, max_col=i):
-                row[0].number_format = "#,##0.00"
+        xl_format(ws, i, c, hdr + 1)
         ws.column_dimensions[get_column_letter(i)].width = max(12, min(40, len(_header(c, lang)) + 6))
     if totals:
         ws.append([("الإجمالي" if lang == "ar" else "Total") if i == 0 and cols[0][0].key not in totals else
@@ -406,7 +448,7 @@ def build_file(ds, params: dict, user, fmt: str, lang: str = "en", job=None, tit
         raise ExportError("Unknown file format.")
     grant = export_grant(grant_for(user))
     cols, rows, totals, _n = collect(ds, params, grant, job, lang)
-    meta = describe(ds, params, lang)
+    meta = describe(ds, params, lang, grant)
     who = f"{user.email} ({grant.role_name_ar if lang == 'ar' else grant.role_name_en})"
     writer, ext = WRITERS[fmt]
     data = writer(ds, meta, cols, rows, totals, lang, who, title) if fmt == "pdf" else \
@@ -421,6 +463,8 @@ def _export_job(job):
     p = job.params or {}
     if p.get("report") or p.get("template"):
         return _report_job(job, p)
+    if p.get("dashboard"):
+        return _dashboard_job(job, p)
     ds = ds_base.get(p["dataset"])
     progress(job, 3)
     data, name, n = build_file(ds, p.get("query") or {}, job.requested_by, p.get("format", "xlsx"),
@@ -435,6 +479,23 @@ def _export_job(job):
                           "job": str(job.pk)})
 
 
+def _dashboard_job(job, p):
+    """M01-D: one dashboard screen as a file (indicators + every chart), for the requester."""
+    from . import dashboard_file
+
+    progress(job, 3)
+    data, name, n = dashboard_file.build_file(p["dashboard"], job.requested_by, p.get("format", "pdf"),
+                                              p.get("lang", "en"), period=p.get("period"), scope=p.get("scope"))
+    job.file.save(name, ContentFile(data), save=False)
+    job.file_name = name
+    job.row_count = n
+    job.result = {"dashboard": p["dashboard"], "format": p.get("format", "pdf"), "rows": n}
+    audit.log_event(AuditLog.Action.EXPORT, target_type="control.dashboard", target_id=p["dashboard"],
+                    target_label=p.get("title") or p["dashboard"], actor=job.requested_by,
+                    meta={"format": p.get("format", "pdf"), "rows": n, "period": p.get("period"),
+                          "scope": p.get("scope") or {}, "job": str(job.pk)})
+
+
 def _report_job(job, p):
     """A library report (R-xx) or a saved template, every section, for the requester."""
     from . import reports
@@ -443,7 +504,8 @@ def _report_job(job, p):
     report = reports.BY_CODE.get(p["report"]) if p.get("report") else None
     data, name, n = reports.build_report_file(
         report, job.requested_by, p.get("format", "xlsx"), p.get("lang", "en"), period=p.get("period"),
-        subject_id=p.get("subject_id"), template_config=p.get("template_config"), title=p.get("title"), job=job)
+        subject_id=p.get("subject_id"), template_config=p.get("template_config"), title=p.get("title"), job=job,
+        options=p.get("options"))
     job.file.save(name, ContentFile(data), save=False)
     job.file_name = name
     job.row_count = n
