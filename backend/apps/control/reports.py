@@ -76,10 +76,17 @@ PDF_COLUMNS = {
                                   "reference"),
     ("R-25", "lp_positions"): ("property", "units", "cost", "value", "gain", "status", "bought", "deal"),
     ("R-53", "lp_deals"): ("ref", "listed", "lp", "property", "units", "value", "fee", "lp_share", "status"),
-    ("R-29", "deposits"): ("ref", "date", "party", "method", "amount", "reference", "account", "status",
-                           "credited_at"),
-    ("R-30", "withdrawals"): ("ref", "date", "party", "amount", "currency", "method", "destination", "status",
-                              "processed"),
+    ("R-29", "deposits"): ("ref", "party", "method", "amount", "currency", "reference", "account", "credited_at",
+                           "recon"),
+    # a failed withdrawal reads "Nothing moved (failed)" in the reconciliation column
+    ("R-30", "withdrawals"): ("ref", "party", "amount", "method", "destination", "platform_account", "processed",
+                              "payout_ref", "recon"),
+    ("R-27", "lp_transactions"): ("date", "lp", "amount", "currency", "method", "destination", "status"),
+    ("R-30", "lp_transactions"): ("date", "lp", "amount", "currency", "method", "destination", "status", "processed",
+                                  "reference"),
+    ("R-31", "exceptions"): ("ref", "detected", "kind", "subject", "party", "amount", "expected", "actual", "status"),
+    ("R-32", "payments"): ("ref", "date", "payer", "provider", "amount", "received", "currency", "status", "recon"),
+    ("R-32", "exceptions"): ("ref", "detected", "kind", "subject", "party", "amount", "expected", "actual", "status"),
     ("R-32", "gateway_events"): ("received", "provider", "type", "payment", "amount", "currency", "status",
                                  "duplicate", "handled"),
     ("R-33", "exceptions"): ("ref", "detected", "kind", "party", "property", "amount", "status", "assignee",
@@ -151,6 +158,8 @@ DONE = {"status": ["completed"]}
 def _from_today(today):
     return {"filters": {"outstanding": True, "due": {"from": today.isoformat()}}}
 
+
+FINANCIAL_KINDS = list(kpis.FINANCIAL_EXCEPTIONS)
 
 LIBRARY: list[Report] = [
     # ------------------------------------------------------------ investors (8)
@@ -383,8 +392,14 @@ LIBRARY: list[Report] = [
     # ------------------------------------------------------------ finance (9)
     Report("R-27", "finance", "Client money balances", "أرصدة أموال العملاء",
            "Every client wallet with available and reserved balance now.", "كل محفظة عميل مع الرصيد المتاح والمحجوز الآن.",
-           (Section("wallets", columns=C("party", "role", "balance", "reserved", "available"),
-                    params={"filters": {"nonzero": True}, "sort": "-available"}, use_period=False),)),
+           (Section("wallets", "Investor wallets", "محافظ المستثمرين",
+                    columns=C("party", "role", "balance", "reserved", "available"),
+                    params={"filters": {"nonzero": True}, "sort": "-available"}, use_period=False),
+            # as K-27 counts them: liquidity providers' money is client money too
+            Section("lps", "Liquidity providers' balances", "أرصدة مزودي السيولة",
+                    columns=C("ref", "company", "email", "balance"), params={"sort": "-balance"}, use_period=False),
+            Section("lp_transactions", "Liquidity providers' withdrawals not paid yet",
+                    "سحوبات مزودي السيولة غير المدفوعة", params={"filters": {"held": True}}, use_period=False))),
     Report("R-28", "finance", "Platform revenue by source", "إيرادات المنصة حسب المصدر",
            "Platform revenue in the period by the operation that earned it.", "إيرادات المنصة خلال الفترة حسب العملية.",
            (Section("platform_ledger", group_by=("category",), params={"filters": {"book": ["revenue"]}},
@@ -392,29 +407,61 @@ LIBRARY: list[Report] = [
                               ("n", "count", None, COUNT, "Entries", "القيود"))),)),
     Report("R-29", "finance", "Deposits", "الإيداعات", "Every wallet deposit in the period.", "كل إيداعات المحافظ خلال الفترة.",
            (Section("deposits"),)),
-    Report("R-30", "finance", "Withdrawals", "السحوبات", "Every withdrawal in the period with the account used.",
-           "كل السحوبات خلال الفترة مع الحساب المستخدم.", (Section("withdrawals"),)),
+    Report("R-30", "finance", "Withdrawals", "السحوبات",
+           "Every withdrawal in the period with the account it was sent to, the platform account it left from, the "
+           "bank reference and the reconciliation result — clients' and liquidity providers'.",
+           "كل السحوبات خلال الفترة مع الحساب المرسل إليه وحساب المنصة الذي خرج منه والمرجع البنكي ونتيجة المطابقة — "
+           "للعملاء ولمزودي السيولة.",
+           (Section("withdrawals", "Clients' withdrawals", "سحوبات العملاء"),
+            Section("lp_transactions", "Liquidity providers' withdrawals", "سحوبات مزودي السيولة",
+                    params={"filters": {"type": ["withdrawal"]}}))),
     Report("R-31", "finance", "Bank reconciliation", "المطابقة البنكية",
            "Bank statement lines and what they were matched to.", "حركات كشف الحساب البنكي وما طوبقت معه.",
            (Section("statement_lines"),
+            Section("exceptions", "Platform transfers missing from the statement", "تحويلات المنصة غير الموجودة في الكشف",
+                    params={"filters": {"kind": ["bank_missing", "bank_no_account"], "open_only": True,
+                                        "still_present": True}}, use_period=False),
             Section("recon_runs", "Bank reconciliation runs", "عمليات المطابقة البنكية",
                     params={"filters": {"kind": ["bank"]}}))),
     Report("R-32", "finance", "Gateway reconciliation", "مطابقة بوابات الدفع",
-           "Every Stripe and NOWPayments notification, duplicates and reversals.",
-           "كل إشعارات Stripe وNOWPayments والمكرر والمعكوس منها.", (Section("gateway_events"),)),
+           "Every gateway payment with what arrived and its reconciliation result, the open gateway differences, "
+           "and every Stripe and NOWPayments notification (repeats and reversals included).",
+           "كل دفعة عبر البوابات مع ما وصل منها ونتيجة مطابقتها، والفروقات المفتوحة للبوابات، وكل إشعارات Stripe "
+           "وNOWPayments (بما فيها المكرر والمعكوس).",
+           (Section("payments", "Payments and their reconciliation", "المدفوعات ونتيجة مطابقتها"),
+            Section("exceptions", "Open gateway differences", "فروقات البوابات المفتوحة",
+                    params={"filters": {"kind": ["unlinked_payment", "duplicate_event", "reversed_payment",
+                                                 "amount_mismatch", "unhandled_event", "double_charge"],
+                                        "open_only": True, "still_present": True}}, use_period=False),
+            Section("gateway_events", "Gateway notifications", "إشعارات البوابات"))),
     Report("R-33", "finance", "Pending differences", "الفروقات المعلقة",
-           "Reconciliation exceptions still open, with owner and age.", "استثناءات المطابقة المفتوحة مع المسؤول والعمر.",
-           (Section("exceptions", params={"filters": {"open_only": True}}, use_period=False),)),
+           "Financial reconciliation exceptions still open and still found by the last check (as the "
+           "'Unreconciled differences' figure counts them), with owner and age.",
+           "استثناءات المطابقة المالية المفتوحة التي ما زال آخر فحص يجدها (كما يحسبها رقم «فروقات غير مطابقة»)، "
+           "مع المسؤول والعمر.",
+           (Section("exceptions", params={"filters": {"open_only": True, "still_present": True,
+                                                      "kind": FINANCIAL_KINDS}}, use_period=False),)),
     Report("R-34", "finance", "Fees collected", "الرسوم المحصلة",
            "Platform fees by month and source.", "رسوم المنصة شهرياً وحسب المصدر.",
            (Section("platform_ledger", group_by=("period:month", "category"), params={"filters": {"book": ["revenue"]}},
                     measures=(("v", "sum", "amount", MONEY, "Fees (USD)", "الرسوم (دولار)"),)),)),
     Report("R-35", "finance", "Statements by legal entity", "القوائم حسب الكيان القانوني",
-           "Money in each book (revenue, client money, payables) per legal entity in the period.",
-           "الأموال في كل دفتر (الإيرادات وأموال العملاء والمستحقات) لكل كيان قانوني خلال الفترة.",
-           (Section("platform_ledger", group_by=("entity", "book"), no_totals=True,
+           "Money in each book (revenue, client money, payables) in the period by legal entity, country, original "
+           "currency and operation type.",
+           "الأموال في كل دفتر (الإيرادات وأموال العملاء والمستحقات) خلال الفترة حسب الكيان القانوني والدولة والعملة "
+           "الأصلية ونوع العملية.",
+           (Section("platform_ledger", "By legal entity", "حسب الكيان القانوني", group_by=("entity", "book"),
+                    no_totals=True, measures=(("v", "sum", "amount", MONEY, "Net (USD)", "الصافي (دولار)"),
+                                              ("n", "count", None, COUNT, "Entries", "القيود"))),
+            Section("platform_ledger", "By country", "حسب الدولة", group_by=("country", "book"), no_totals=True,
                     measures=(("v", "sum", "amount", MONEY, "Net (USD)", "الصافي (دولار)"),
-                              ("n", "count", None, COUNT, "Entries", "القيود"))),)),
+                              ("n", "count", None, COUNT, "Entries", "القيود"))),
+            Section("platform_ledger", "By original currency", "حسب العملة الأصلية", group_by=("currency", "book"),
+                    no_totals=True, measures=(("v", "sum", "amount", MONEY, "Net (USD)", "الصافي (دولار)"),
+                                              ("n", "count", None, COUNT, "Entries", "القيود"))),
+            Section("platform_ledger", "By operation type", "حسب نوع العملية", group_by=("category", "book"),
+                    no_totals=True, measures=(("v", "sum", "amount", MONEY, "Net (USD)", "الصافي (دولار)"),
+                                              ("n", "count", None, COUNT, "Entries", "القيود"))))),
     # ------------------------------------------------------------ brokers (4)
     Report("R-36", "brokers", "Referrals", "الإحالات",
            "Investors referred by brokers and what they invested; properties brought by brokers and what they sold.",

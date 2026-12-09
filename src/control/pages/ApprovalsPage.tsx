@@ -341,6 +341,13 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
   const [target, setTarget] = useState<Row | null>(null);
   const [payoutRef, setPayoutRef] = useState("");
   const [failure, setFailure] = useState("");
+  // C1: the platform bank account the money actually went through ("" = as recorded / the default)
+  const [account, setAccount] = useState("");
+  const accounts = useQuery({
+    queryKey: ["control", "platform-accounts"],
+    queryFn: () => capi<{ id: string; label: string; bank_name: string; currency: string; is_active: boolean }[]>("/finance/accounts/"),
+    enabled: kind === "manual_settlement",
+  });
   // distribution
   const [property, setProperty] = useState<Row | null>(null);
   const [pool, setPool] = useState("");
@@ -360,12 +367,14 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
   });
 
   const isDeposit = action.startsWith("deposit");
+  const isLp = action.startsWith("lp_withdrawal");
+  const takesAccount = ["deposit_approve", "withdrawal_paid", "lp_withdrawal_paid"].includes(action) && target?.method === "bank";
   const payload = (): Record<string, unknown> => {
     switch (kind) {
       case "balance_adjustment":
         return { user_id: investor?._id, direction, amount, memo };
       case "manual_settlement":
-        return { action, target_id: target?._id, payout_reference: payoutRef, failure_reason: failure };
+        return { action, target_id: target?._id, payout_reference: payoutRef, failure_reason: failure, ...(takesAccount && account ? { platform_account: account } : {}) };
       case "distribution":
         return { property_slug: property?.slug, pool_amount_usd: pool, pay_date: payDate || undefined, period_label: periodLabel };
       default:
@@ -445,7 +454,7 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
           {kind === "manual_settlement" && (
             <>
               <Field label={L("Settlement", "التسوية")}>
-                <Select value={action} onValueChange={(v) => { setAction(v); setTarget(null); }}>
+                <Select value={action} onValueChange={(v) => { setAction(v); setTarget(null); setAccount(""); }}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -455,26 +464,43 @@ function NewRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
                     <SelectItem value="withdrawal_paid">{L("Mark a withdrawal as paid", "تسجيل سحب كمدفوع")}</SelectItem>
                     <SelectItem value="withdrawal_failed">{L("Mark a withdrawal as failed (refund)", "تسجيل سحب كفاشل (استرداد)")}</SelectItem>
                     <SelectItem value="withdrawal_pay_stripe">{L("Pay a withdrawal through Stripe", "دفع سحب عبر Stripe")}</SelectItem>
+                    <SelectItem value="lp_withdrawal_paid">{L("Mark a liquidity provider's withdrawal as paid", "تسجيل سحب مزود سيولة كمدفوع")}</SelectItem>
+                    <SelectItem value="lp_withdrawal_failed">{L("Mark a liquidity provider's withdrawal as failed (refund)", "تسجيل سحب مزود سيولة كفاشل (استرداد)")}</SelectItem>
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label={isDeposit ? L("Pending bank deposit", "إيداع بنكي معلق") : L("Pending withdrawal", "سحب معلق")}>
+              <Field label={isDeposit ? L("Pending bank deposit", "إيداع بنكي معلق") : isLp ? L("Pending liquidity provider withdrawal", "سحب مزود سيولة معلق") : L("Pending withdrawal", "سحب معلق")}>
                 <RecordPicker
                   key={action}
-                  dataset={isDeposit ? "deposits" : "withdrawals"}
-                  columns={isDeposit ? ["ref", "party", "amount", "reference", "status"] : ["ref", "party", "amount", "currency", "status"]}
-                  filters={isDeposit ? { status: ["pending"], method: ["bank"] } : { status: ["pending", "processing"] }}
+                  dataset={isDeposit ? "deposits" : isLp ? "lp_transactions" : "withdrawals"}
+                  columns={isDeposit ? ["ref", "party", "amount", "reference", "method", "status"] : isLp ? ["ref", "lp", "amount", "method", "status"] : ["ref", "party", "amount", "currency", "method", "status"]}
+                  filters={isDeposit ? { status: ["pending"], method: ["bank"] } : isLp ? { type: ["withdrawal"], status: ["pending", "processing"] } : { status: ["pending", "processing"] }}
                   value={target}
-                  onChange={setTarget}
-                  label={(r) => `${r.ref} · ${r.party ?? ""} · ${fmtMoney(r.amount)}${r.reference ? ` · ${r.reference}` : ""}`}
+                  onChange={(r) => { setTarget(r); setAccount(""); }}
+                  label={(r) => `${r.ref} · ${r.party ?? r.lp ?? ""} · ${fmtMoney(r.amount)}${r.reference ? ` · ${r.reference}` : ""}`}
                 />
               </Field>
-              {action === "withdrawal_paid" && (
+              {takesAccount && (
+                <Field label={isDeposit ? L("Platform account that received it", "حساب المنصة الذي استلمه") : L("Platform account it was paid from", "حساب المنصة الذي صُرف منه")}>
+                  <Select value={account || "_recorded"} onValueChange={(v) => setAccount(v === "_recorded" ? "" : v)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="_recorded">{L("As recorded (or the default account)", "كما هو مسجل (أو الحساب الافتراضي)")}</SelectItem>
+                      {(accounts.data ?? []).filter((a) => a.is_active).map((a) => (
+                        <SelectItem key={a.id} value={a.id}>{`${a.label} · ${a.bank_name} · ${a.currency}`}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {(action === "withdrawal_paid" || action === "lp_withdrawal_paid") && (
                 <Field label={L("Bank transfer reference", "مرجع التحويل البنكي")}>
                   <Input value={payoutRef} onChange={(e) => setPayoutRef(e.target.value)} />
                 </Field>
               )}
-              {(action === "withdrawal_failed" || action === "deposit_reject") && (
+              {(action === "withdrawal_failed" || action === "deposit_reject" || action === "lp_withdrawal_failed") && (
                 <Field label={L("Reason", "السبب")}>
                   <Input value={failure} onChange={(e) => setFailure(e.target.value)} />
                 </Field>

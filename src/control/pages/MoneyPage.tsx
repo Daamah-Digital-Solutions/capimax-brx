@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowUpRight, Banknote, HandCoins, Landmark, Layers } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Banknote, FileDown, HandCoins, Landmark, Layers } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { capi } from "../api";
@@ -178,7 +178,19 @@ export default function MoneyPage() {
           "Three separate books built from the source records: the platform's revenue, client money, and what was allocated to parties. Every figure opens the entries behind it, each linked to its original record.",
           "ثلاثة دفاتر منفصلة مبنية من السجلات المصدر: إيرادات المنصة، وأموال العملاء، وما خُصص للأطراف. كل رقم يفتح القيود المكوّنة له، وكل قيد مرتبط بسجله الأصلي.",
         )}
-        actions={<PeriodPicker preset={preset} period={period} onChange={(a, b) => { setPreset(a); setPeriod(b); }} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {/* M09-D: the financial statements by legal entity, country, currency and operation type, as files */}
+            <Link
+              to="/control/reports/run/R-35"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-cc-mist-200 bg-white px-3 text-sm text-cc-ink-900 hover:border-cc-green-500"
+            >
+              <FileDown className="h-4 w-4" />
+              {L("Download statements", "تنزيل القوائم")}
+            </Link>
+            <PeriodPicker preset={preset} period={period} onChange={(a, b) => { setPreset(a); setPeriod(b); }} />
+          </div>
+        }
       />
 
       {kpis.data && (

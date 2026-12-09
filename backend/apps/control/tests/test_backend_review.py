@@ -483,7 +483,8 @@ class SmallFixTests(TestCase):
         r35 = reports.BY_CODE["R-35"].sections[0]
         self.assertTrue(r35.no_totals)
         self.assertEqual(reports.section_rows(r35, gm, period, None, lang="en")[4], {})
-        self.assertEqual(reports.BY_CODE["R-31"].sections[1].params["filters"]["kind"], ["bank"])
+        runs = [s for s in reports.BY_CODE["R-31"].sections if s.dataset == "recon_runs"]
+        self.assertEqual(runs[0].params["filters"]["kind"], ["bank"])
 
     def test_e11_a_wallet_whose_whole_balance_is_reserved_is_listed(self):
         from decimal import Decimal
@@ -1884,7 +1885,7 @@ class BlindSpotTests(TestCase):
         PaymentEvent.objects.create(provider="stripe", event_id="evt_fake", event_type="charge.succeeded",
                                     signature_valid=False, handled=False, handling_error="invalid signature")
         r = reconciliation.run(ReconciliationRun.Kind.GATEWAY)
-        dc = ReconException.objects.get(key=f"double_charge:investment:{inv.pk}")
+        dc = ReconException.objects.get(key=f"double_charge:investment:{inv.pk}:{b.pk}")   # one per extra charge
         self.assertEqual((dc.subject_id, str(dc.amount_usd), dc.party_id), (str(b.pk), "500.00", u.pk))
         self.assertEqual(dc.details["payments"], [str(a.pk), str(b.pk)])
         self.assertTrue(ReconException.objects.filter(key=f"unhandled_event:{ev.pk}").exists())

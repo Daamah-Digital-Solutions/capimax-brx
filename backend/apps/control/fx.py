@@ -47,14 +47,47 @@ def coin_amount_paid(pay):
     return (Decimal(pay.amount_usd) / Decimal(pay.fx_rate)).quantize(Decimal("0.00000001"))
 
 
+def coin_from_events(pay):
+    """(coin, coin amount quoted) a NOWPayments notification reported for this payment, or None.
+
+    Since crypto moved to NOW's hosted invoice the coin is chosen on NOW's page, so the platform
+    learns it only from the notification (`pay_currency`, `pay_amount`)."""
+    from .models import PaymentEvent
+
+    for e in (PaymentEvent.objects.filter(payment=pay, provider="nowpayments", signature_valid=True)
+              .order_by("-received_at").only("payload")[:20]):
+        p = e.payload or {}
+        coin, amount = str(p.get("pay_currency") or "").strip(), p.get("pay_amount")
+        try:
+            amount = Decimal(str(amount)) if amount not in (None, "") else None
+        except Exception:  # noqa: BLE001
+            amount = None
+        if coin and amount and amount > 0:
+            return coin.lower(), amount
+    return None
+
+
+def fill_coin(pay) -> dict:
+    """Keep the coin a crypto payment was made in (from the gateway's notification) on the payment."""
+    if pay.provider != "nowpayments" or (pay.pay_currency and pay.pay_amount):
+        return {}
+    got = coin_from_events(pay)
+    if not got:
+        return {}
+    pay.pay_currency, pay.pay_amount = got
+    return {"pay_currency": got[0], "pay_amount": got[1]}
+
+
 def fill_payment(pay, now=None) -> bool:
     """Stamp `succeeded_at` once (first time the payment is seen succeeded) and keep the USD
     value / rate / rate date in step with what arrived. Never moves `succeeded_at`."""
     from django.utils import timezone
 
+    updates = fill_coin(pay)
     if pay.status != "succeeded":
-        return False
-    updates = {}
+        if updates:
+            type(pay).objects.filter(pk=pay.pk).update(**updates)
+        return bool(updates)
     if pay.succeeded_at is None:
         pay.succeeded_at = now or timezone.now()
         updates["succeeded_at"] = pay.succeeded_at
@@ -81,7 +114,7 @@ def refresh(pk) -> None:
 
 
 def on_payment_saved(sender, instance, **kwargs):
-    if instance.status == "succeeded":
+    if instance.status in ("succeeded", "failed"):
         from .hooks import after_commit
 
         pk = instance.pk
@@ -96,4 +129,7 @@ def backfill() -> int:
     n = 0
     for p in Payment.objects.filter(status="succeeded").iterator():
         n += fill_payment(p, now=p.updated_at)
+    # a crypto payment that did not complete still names the coin it was (partly) paid in
+    for p in Payment.objects.filter(provider="nowpayments", pay_currency="").exclude(status="succeeded").iterator():
+        n += fill_payment(p)
     return n

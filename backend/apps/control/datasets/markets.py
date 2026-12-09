@@ -346,6 +346,9 @@ class LPTransactions(Dataset):
                "ضمن الرصيد (مكتملة، أو سحب يحجز المبلغ)", "bool",
                apply=lambda qs, v: qs.filter(LP_COUNTED) if v in (True, "true", "1") else qs.exclude(LP_COUNTED)),
         # D8: a withdrawal that took the money from the balance at request and is not paid yet.
+        Filter("method", "Withdrawal method", "طريقة السحب", "multi", field="withdrawal_method",
+               choices={"bank": ("Bank transfer", "تحويل بنكي"), "crypto": ("Crypto", "عملات رقمية")}),
+        Filter("processed", "Executed between", "تاريخ التنفيذ بين", "daterange", field="processed_at"),
         Filter("held", "Withdrawal holding money (not paid yet)", "سحب يحجز المبلغ (لم يُدفع بعد)", "bool",
                apply=lambda qs, v: qs.filter(tx_type="withdrawal", balance_debited=True,
                                              status__in=["pending", "processing"]) if v in (True, "true", "1") else qs),

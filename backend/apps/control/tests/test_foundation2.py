@@ -35,8 +35,10 @@ class PlatformLedgerTests(TestCase):
             wd.save()
         rows = {(e.book, e.category): e.amount_usd for e in PLE.objects.filter(source_id=str(wd.pk))}
         # 38 actually left (40 debited − 2 instant fee kept as revenue).
+        # the 2 kept leaves client money as it enters revenue: the client's 40 are gone from client money
         self.assertEqual(rows, {("client_money", "withdrawal"): Decimal("-38.00"),
-                                ("revenue", "withdrawal_fee"): Decimal("2.00")})
+                                ("revenue", "withdrawal_fee"): Decimal("2.00"),
+                                ("client_money", "fee_to_revenue"): Decimal("-2.00")})
         # The instant payout failed after the transfer: the fee comes back to the wallet and
         # fee_amount is reset (as auto_payouts does) → no revenue, cash out still 38.
         credit_user_balance(u, 2, source="instant_fee_refund", reference=str(wd.pk))
@@ -88,12 +90,12 @@ class PlatformLedgerTests(TestCase):
             wd.save()
         ds, grant = ds_base.get("platform_ledger"), grant_for(staff("tot-admin@ex.com", superuser=True))
         both = ds_base.query(ds, {}, grant)
-        self.assertEqual(both["total"], 2)
+        self.assertEqual(both["total"], 3)
         self.assertNotIn("amount", both["totals"])
         rev = ds_base.query(ds, {"filters": {"book": ["revenue"]}}, grant)
         self.assertEqual(Decimal(rev["totals"]["amount"]), Decimal("2.00"))
         cash = ds_base.query(ds, {"filters": {"book": ["client_money"]}}, grant)
-        self.assertEqual(Decimal(cash["totals"]["amount"]), Decimal("-38.00"))
+        self.assertEqual(Decimal(cash["totals"]["amount"]), Decimal("-40.00"))   # 38 paid out + 2 kept as a fee
 
 
 class FxTests(TestCase):

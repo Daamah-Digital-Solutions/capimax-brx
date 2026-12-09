@@ -140,7 +140,10 @@ def _gateway(c: _Collector):
         if not settled:
             c.add(K.UNLINKED_PAYMENT, p.pk, subject=p, party=party, amount=p.amount,
                   expected="purchase/top-up settled", actual="payment confirmed, not settled")
-        if p.received_amount is not None and p.received_amount < p.amount:
+        if (p.received_amount is not None and dep is None
+                and p.received_amount < p.amount - _crypto_tolerance(p.amount)):
+            # a top-up is credited exactly what arrived, and a shortfall within the accepted tolerance
+            # completes the purchase by design — only a settled payment short beyond it is a difference
             c.add(K.AMOUNT_MISMATCH, p.pk, subject=p, party=party, amount=p.amount - p.received_amount,
                   expected=str(p.amount), actual=str(p.received_amount))
     # Reversals always need a look. Duplicates only when Stripe re-delivered the SAME event id
@@ -149,7 +152,8 @@ def _gateway(c: _Collector):
             Q(is_reversal=True) | Q(is_duplicate=True, provider="stripe")).select_related("payment"):
         c.checked += 1
         kind = K.REVERSED_PAYMENT if e.is_reversal else K.DUPLICATE_EVENT
-        c.add(kind, e.pk, subject=e, amount=e.amount, expected="single settlement",
+        payer, prop = _payer_of(e.payment)
+        c.add(kind, e.pk, subject=e, party=payer, prop=prop, amount=_event_usd(e), expected="single settlement",
               actual=f"{e.provider} {e.event_type}", details={"payment": str(e.payment_id or ""),
                                                               "external_ref": e.external_ref})
     # D12: a genuine (signed) notification the platform could not process. Forged / unsigned ones
@@ -157,25 +161,59 @@ def _gateway(c: _Collector):
     for e in (PaymentEvent.objects.filter(handled=False, signature_valid=True, is_reversal=False, is_duplicate=False)
               .select_related("payment")):
         c.checked += 1
-        c.add(K.UNHANDLED_EVENT, e.pk, subject=e, amount=e.amount, expected="processed",
+        payer, prop = _payer_of(e.payment)
+        c.add(K.UNHANDLED_EVENT, e.pk, subject=e, party=payer, prop=prop, amount=_event_usd(e), expected="processed",
               actual=f"{e.provider} {e.event_type}: {e.handling_error or 'not processed'}",
               details={"payment": str(e.payment_id or ""), "external_ref": e.external_ref, "error": e.handling_error})
     c.run.summary["unsigned_events"] = PaymentEvent.objects.filter(signature_valid=False).count()
     # D12: more than one confirmed payment for the same purchase, top-up or installment.
     for field, label in (("investment", "purchase"), ("deposit", "top-up"), ("installment_payment", "installment")):
-        groups = (Payment.objects.filter(status="succeeded", **{f"{field}__isnull": False}).values(f"{field}_id")
-                  .annotate(n=Count("pk"), total=Sum("amount")).filter(n__gt=1))
+        # an installment (or payoff) charge also names the plan's purchase: it is not a second charge for it
+        only = {"installment_payment__isnull": True} if field == "investment" else {}
+        groups = (Payment.objects.filter(status="succeeded", **{f"{field}__isnull": False}, **only)
+                  .values(f"{field}_id").annotate(n=Count("pk"), total=Sum("amount")).filter(n__gt=1))
         for g in groups:
-            pays = list(Payment.objects.filter(status="succeeded", **{f"{field}_id": g[f"{field}_id"]})
+            pays = list(Payment.objects.filter(status="succeeded", **{f"{field}_id": g[f"{field}_id"]}, **only)
                         .order_by("created_at"))
             c.checked += 1
             first, extra = pays[0], pays[1:]
-            owner = getattr(first, field)
-            party = getattr(owner, "user", None) or getattr(getattr(owner, "plan", None), "investor", None)
-            c.add(K.DOUBLE_CHARGE, f"{field}:{g[field + '_id']}", subject=extra[-1], party=party,
-                  amount=sum((p.amount or ZERO) for p in extra), expected=f"one payment for the {label}",
-                  actual=f"{len(pays)} payments confirmed",
-                  details={"payments": [str(p.pk) for p in pays], "record": str(g[field + "_id"])})
+            party, prop = _payer_of(first)
+            for x in extra:   # each charge beyond the first is a difference of its own (its own refund)
+                c.add(K.DOUBLE_CHARGE, f"{field}:{g[field + '_id']}:{x.pk}", subject=x, party=party, prop=prop,
+                      amount=x.amount_usd or x.received_amount or x.amount, expected=f"one payment for the {label}",
+                      actual=f"{len(pays)} payments confirmed",
+                      details={"payment": str(x.pk), "payments": [str(p.pk) for p in pays],
+                               "first": str(first.pk), "record": str(g[field + "_id"])})
+
+
+def _crypto_tolerance(due):
+    from apps.payments.crypto_amounts import tolerance
+
+    return tolerance(due or ZERO)
+
+
+def _payer_of(pay):
+    """(payer, property) of a payment — None, None when it is not known."""
+    if pay is None:
+        return None, None
+    ip = pay.installment_payment if pay.installment_payment_id else None
+    if ip is not None:
+        return ip.plan.investor, ip.plan.property
+    if pay.deposit_id:
+        return pay.deposit.user, None
+    inv = pay.investment if pay.investment_id else None
+    return (inv.user, inv.property) if inv is not None else (None, None)
+
+
+def _event_usd(e):
+    """A notification's amount in USD: Stripe reports dollars (already divided by 100); NOWPayments reports
+    the coin — valued at its payment's rate when known, else the payment's USD amount."""
+    if e.provider == "stripe" or e.amount is None:
+        return e.amount
+    pay = e.payment
+    if pay is not None and pay.fx_rate:
+        return (e.amount * pay.fx_rate).quantize(Decimal("0.01"))
+    return pay.amount if pay is not None else None
 
 
 def _ledger(c: _Collector):
@@ -393,7 +431,7 @@ def _bank(c: _Collector):
                   expected="credit on the bank statement", actual="not found on the statement")
     for w in Withdrawal.objects.filter(method="bank", status="completed", platform_account__isnull=False).select_related("user"):
         span = covered.get(w.platform_account_id)
-        when = (w.processed_at or w.updated_at).date()
+        when = (w.processed_at or w.created_at).date()
         if not span or not (span[0] <= when <= span[1]):
             continue
         c.checked += 1

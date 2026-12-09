@@ -416,6 +416,11 @@ class PlatformLedgerEntry(models.Model):
         DEPOSIT = "deposit", _("Client deposit")
         WITHDRAWAL = "withdrawal", _("Client withdrawal")
         PURCHASE = "purchase", _("Purchase consideration")
+        # a fee the platform took out of money clients held (their wallet / balance) — it leaves
+        # client money as it enters revenue, so the two books never hold the same dollar
+        FEE_TO_REVENUE = "fee_to_revenue", _("Fee taken from client money")
+        # cash a gateway sent back to the payer after the payment had succeeded (refund)
+        GATEWAY_REFUND = "gateway_refund", _("Refunded by the gateway")
         OWNER_PAYABLE = "owner_payable", _("Owner / developer payable")
         BROKER_PAYABLE = "broker_payable", _("Broker commission payable")
         DISTRIBUTION = "distribution", _("Distribution to investors")

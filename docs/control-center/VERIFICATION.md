@@ -1054,6 +1054,174 @@ this round: 863 tests OK. Final full run on the final code (12 apps): **864 test
 the last restart (AR): the provider profile lists its registered bank accounts; the Closed tab carries
 the new definition. **M08 signed off.**
 
+### M09 — Banks, payments & financial reconciliation (proposal p. 11; 2026-12-09)
+Gap review against the proposal: an independent read-only survey, each point checked against the code
+before fixing. Result: 4 of 16 items met, 11 partly, 1 not met. What was done:
+
+1. **Client money vs revenue (C5).**
+   - The client-money book reads what clients hold. A fee paid out of a wallet or a balance used to stay
+     in client money while also being booked as revenue, so it was counted twice. This covered:
+     - a purchase or installment paid from the wallet;
+     - secondary and liquidity-market fees;
+     - the instant-withdrawal fee;
+     - transfer fees.
+
+     It now leaves client money in a new line, "Fee taken from client money" (control 0014). A fee
+     inside a direct card or crypto charge never entered client money, as before. Whether a fee came out
+     of client money is re-decided when its payment arrives.
+   - A purchase refunded to the wallet: the whole charge stays client money (no fee was earned).
+   - R-27 now carries the liquidity providers' balances and their held withdrawals, as K-27 counts them.
+2. **Money a gateway moved that the books missed (C3).**
+   - Crypto paid short of a purchase: the purchase was cancelled and what arrived went back to the
+     wallet, but it was never booked. It is now client money, dated by the wallet entry.
+   - Cash a gateway refunded after the payment succeeded (a top-up's included) is now cash out
+     ("Refunded by the gateway"), one entry per refund notification, dated by it, so a later refund
+     never moves an earlier period:
+     - Stripe: each `charge.refunded` adds what it reports above the largest amount reported before it
+       (Stripe reports the cumulative refund), never above the charge;
+     - NOWPayments: `refunded` returns the whole payment, booked once.
+
+     Not booked, left as exceptions for finance: a dispute (the money is contested, not returned) and
+     NOWPayments' `partially_refunded` (its notification does not state the amount refunded).
+   - The shortfall returned to the wallet is booked from each wallet entry, in USD, on its own date.
+3. **Crypto currency (C6).** Since the hosted invoice, the coin is chosen on NOWPayments' page. The
+   payment never named it, so the coin read as USD at a rate of 1. The coin and the amount quoted are now
+   taken from NOWPayments' signed notification, and with them:
+   - the rate (price ÷ coin amount quoted) and its date;
+   - the ledger's original currency and amount.
+
+   This also applies to a payment that did not complete, and to history (nightly heal).
+4. **Reconciliation results (C2, C3; S2, S3, S5).** Each operation shows one of five results:
+   - **Difference:** an open exception on the record, or on a gateway notification for it.
+   - **Matched to the bank statement.**
+   - **Difference resolved.**
+   - **Not reconciled yet:** a bank transfer not on any imported statement, or a request not executed.
+   - **No difference.**
+
+   Before, a payment refunded or disputed at the gateway read "No difference", and a bank payout never
+   checked read the same. The result shows by default on payments, deposits and withdrawals, with a
+   filter.
+5. **False and missing differences (C3).**
+   - A crypto shortfall within the accepted tolerance (it completes the purchase by design), and a top-up
+     credited exactly what arrived, are no longer "amount differences".
+   - A second (or third) charge for the same purchase is now its own difference, on that charge.
+   - Differences raised on a gateway notification now name the payer and property, so a test account's
+     reversal is test data. Their amount reads in USD (a NOWPayments notification reports the coin).
+   - A completed bank payout with no execution time no longer stops the bank check (it read a field
+     that does not exist).
+6. **Discrepancies page (S8).** It now heads with the financial differences still found by the last
+   check, as K-29 and R-33 count them, so the three agree. Operations, certificates and ownership checks
+   are listed apart as "not financial".
+7. **Account actually used (C1, T).**
+   - When staff confirm a bank deposit or mark a withdrawal paid (a client's or a liquidity provider's),
+     they can name the platform account the money went through. It is recorded with an audit row.
+     Otherwise it keeps the one recorded, or takes the default for that direction; before, a withdrawal
+     made before any default existed stayed blank forever.
+   - A non-bank payout refuses an account.
+   - Liquidity providers' withdrawals can now be marked paid or failed from the approvals screen (the
+     backend supported it; the screen did not offer it).
+   - In the withdrawal's row and profile, "Account used" opens the client's registered account and
+     "Paid from" opens the platform account. The profile also lists the matched bank lines, each with its
+     reference.
+   - The deposit profile lists its bank lines.
+   - The payment profile lists the exceptions on its notifications too.
+8. **Bank reconciliation screen (S6).**
+   - Manual matching covers all four kinds the engine supports:
+     - a bank top-up;
+     - a gateway payout, by the gateway's payout reference;
+     - a client's withdrawal;
+     - a liquidity provider's withdrawal.
+
+     Candidates are searched by the date the money moved (credited or executed), not the request date.
+   - A new tab, "Platform transfers missing from the statement", lists bank missing / no account. These
+     were raised by the check but never shown.
+9. **Deposits (S3, C2, C4).**
+   - Columns: the currency paid in (the coin for crypto) and the payment reference (bank reference, or
+     the gateway's for card and crypto), with method names in words.
+   - The gateway payment link and the reconciliation result.
+   - A second tab, "Allocated to buying units (from the wallet)", keeps top-ups apart from what was
+     spent on units.
+10. **Payments (S2).** The amount due and what actually arrived (USD, with a total) sit side by side.
+    The currency reads in capitals. An installment for a test property is test data.
+11. **Withdrawals (S4, S5).** A liquidity providers' tab on the pending and the executed screens. K-28
+    now counts the providers' pending withdrawals too, shown as two parts.
+12. **Gateway reconciliation (S7).**
+    - The exceptions tab covers every gateway kind: unhandled notification and double charge added,
+      only those still found.
+    - "Repeated notifications" is explained: NOWPayments re-sending is normal; only the listed cases are
+      differences.
+13. **Downloads (D, C7).**
+    - R-30: clients' and providers' withdrawals with the account sent to, the account paid from, the bank
+      reference and the result.
+    - R-31: a "missing from the statement" section.
+    - R-32: payments with what arrived and their result, plus the open gateway differences, before the
+      notifications.
+    - R-33: as K-29.
+    - R-35: by legal entity, country, original currency and operation type.
+    - The client money screen links to them ("Download statements").
+
+**Independent review, round 1** (a read-only reviewer, given the code and not this write-up). It found:
+- **Installment charges counted as double charges (high).** A card installment also names the plan's
+  purchase, so each one read as a second charge for it. Now only charges for the purchase itself are
+  compared.
+- **A Nova Sukuk purchase's fee was taken out of client money that never held it.** A part of a plan
+  follows the purchase it was split from.
+- **A later refund re-dated the earlier one.** Now one entry per refund, as above. NOWPayments' partial
+  refund is no longer valued from a figure that is not the refund.
+- **A card top-up refunded by Stripe stayed in client money.**
+- **A lower fee did not reach the charge.** When a purchase's or installment's fee changes (a part of a
+  plan sold on), its charge is now re-read at once, not only at night.
+- **Smaller points:**
+  - The reconciliation filter was declared twice.
+  - A failed withdrawal or deposit read "Not reconciled yet"; it now reads "Nothing moved (failed)".
+  - "Difference" now counts only what the last check still finds, as K-29 does.
+  - The shortfall was filed under the coin with a USD amount; it is now USD.
+  - The account is checked as active again when the checker approves; a closed one stops the
+    settlement.
+  - The audit's earlier value is read before settling.
+
+All fixed and tested. A repeated refund notification is also guarded against, although it can never
+add anything: Stripe repeats the same cumulative figure.
+
+**Independent review, round 2** (a fresh reviewer, on the fixes). It confirmed all eight fixes and found:
+- **An installment charge's entries and refund were booked to the first buyer** after the plan was
+  taken over whole. The charge also names the plan's first purchase. The plan's current holder now
+  comes first, in the books and in the Payments list.
+- **A refunded purchase made its plan's installment charges fee-free** in client money.
+- **A card or crypto purchase with no confirmed charge had its fee taken from client money.** That
+  money never came in. A fee now leaves client money only for:
+  - a wallet purchase;
+  - a part of a plan whose original purchase was not a Sukuk.
+- **Nits:**
+  - A removed refund notification takes its entry with it.
+  - A failed payment reads "Nothing moved (failed)". Crypto paid short and returned to the wallet does
+    not: that money did move.
+
+All fixed and tested.
+
+Tests: `test_m09_review.py` (31).
+- Full run, final: **895 OK** (12 apps).
+- Type check clean.
+- Browser:
+  - Arabic: S3 (both tabs), S5, S6 (the new "missing from the statement" tab, and the match dialog's
+    gateway-payout mode), S8 (financial vs other).
+  - English: S9 (revenue $3.56 equals "Fee taken from client money" −$3.56; "Download statements")
+    and S1.
+- The local ledger was re-projected by the nightly heal (local DB only); its totals were unchanged by
+  the review fixes.
+
+Mutation checks:
+- 23/23.
+- 9/10: the one left is equivalent, as explained above.
+- 8/8. `test_foundation2` and `test_review_fixes` were updated to the
+corrected client-money definition: a withdrawal of 40 with a fee of 2 takes 40 out of client money.
+
+Kept honest, open with the client:
+- **Legal entity.** The platform's legal entity is a setting (`CONTROL_PLATFORM_ENTITY`), blank until
+  the client gives it. Card and crypto money with no property reads under a blank entity until then.
+- **Crypto payouts.** These are sent by hand. The platform records the reference, not the coin or the
+  rate used.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

@@ -35,7 +35,7 @@ export default function BankReconPage() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<"" | "import" | "rematch">("");
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [view, setView] = useState<"unmatched" | "all">("unmatched");
+  const [view, setView] = useState<"unmatched" | "all" | "missing">("unmatched");
   const [tableKey, setTableKey] = useState(0);
 
   const refresh = () => {
@@ -195,6 +195,7 @@ export default function BankReconPage() {
           [
             ["unmatched", L("Unmatched lines", "قيود غير مطابقة")],
             ["all", L("All statement lines", "كل قيود الكشف")],
+            ["missing", L("Platform transfers missing from the statement", "تحويلات المنصة غير الموجودة في الكشف")],
           ] as const
         ).map(([k, t]) => (
           <button
@@ -206,13 +207,30 @@ export default function BankReconPage() {
           </button>
         ))}
       </div>
-      <DataTable
-        key={`${view}:${tableKey}`}
-        dataset="statement_lines"
-        title=""
-        initial={view === "unmatched" ? { filters: { unmatched: true } } : undefined}
-        rowActions={editable ? (r, refreshRow) => <MatchAction row={r} refresh={refreshRow} /> : undefined}
-      />
+      {view === "missing" ? (
+        <>
+          <p className="mb-2 text-xs text-cc-mist-500">
+            {L(
+              "Bank deposits and withdrawals the platform recorded that no imported statement shows (for dates the statements cover), and bank transfers with no platform account recorded — each an open exception.",
+              "إيداعات وسحوبات بنكية سجلتها المنصة ولا يظهرها أي كشف مستورد (في التواريخ التي تغطيها الكشوف)، وتحويلات بنكية لم يُسجل لها حساب منصة — كل منها استثناء مفتوح.",
+            )}
+          </p>
+          <DataTable
+            key={`missing:${tableKey}`}
+            dataset="exceptions"
+            title=""
+            initial={{ filters: { kind: ["bank_missing", "bank_no_account"], open_only: true, still_present: true } }}
+          />
+        </>
+      ) : (
+        <DataTable
+          key={`${view}:${tableKey}`}
+          dataset="statement_lines"
+          title=""
+          initial={view === "unmatched" ? { filters: { unmatched: true } } : undefined}
+          rowActions={editable ? (r, refreshRow) => <MatchAction row={r} refresh={refreshRow} /> : undefined}
+        />
+      )}
     </div>
   );
 }
@@ -262,27 +280,29 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
   const { L } = useControl();
   const amount = toNum(row.amount);
   const incoming = amount === null ? true : amount > 0;
-  const kind = incoming ? "deposit" : "withdrawal";
+  const [kind, setKind] = useState<"deposit" | "gateway_payout" | "withdrawal" | "lp_withdrawal">(incoming ? "deposit" : "withdrawal");
+  const [payoutRef, setPayoutRef] = useState("");
   const booked = row.booked ? String(row.booked) : undefined;
   const [q, setQ] = useState("");
   const [wide, setWide] = useState(false);
   const [pickedId, setPickedId] = useState("");
   const [busy, setBusy] = useState(false);
   const span = wide ? 30 : 7;
-  const body = useMemo(
-    () => ({
-      page_size: 50,
-      include_test: true,
-      q: q || undefined,
-      columns: incoming ? ["ref", "date", "party", "amount", "reference", "status"] : ["ref", "date", "party", "amount", "fee", "payout_ref", "status"],
-      period: { from: shiftDate(booked, -span), to: shiftDate(booked, span) },
-      filters: { method: ["bank"] },
-    }),
-    [q, booked, span, incoming],
-  );
+  // candidates are searched by the date the money moved: credited (top-ups) or executed (withdrawals)
+  const dataset = kind === "deposit" ? "deposits" : kind === "lp_withdrawal" ? "lp_transactions" : "withdrawals";
+  const body = useMemo(() => {
+    const around = { from: shiftDate(booked, -span), to: shiftDate(booked, span) };
+    const base = { page_size: 50, include_test: true, q: q || undefined };
+    if (kind === "deposit")
+      return { ...base, columns: ["ref", "date", "party", "amount", "reference", "status"], filters: { method: ["bank"], status: ["completed"], credited_on: around } };
+    if (kind === "lp_withdrawal")
+      return { ...base, columns: ["ref", "processed", "lp", "amount", "reference", "status"], filters: { type: ["withdrawal"], method: ["bank"], status: ["completed"], processed: around } };
+    return { ...base, columns: ["ref", "processed", "party", "amount", "fee", "payout_ref", "status"], filters: { method: ["bank"], status: ["completed"], executed: around } };
+  }, [q, booked, span, kind]);
   const cands = useQuery({
     queryKey: ["control", "match-cands", kind, body],
-    queryFn: () => capi<QueryResult>(`/datasets/${incoming ? "deposits" : "withdrawals"}/query/`, { body }),
+    queryFn: () => capi<QueryResult>(`/datasets/${dataset}/query/`, { body }),
+    enabled: kind !== "gateway_payout",
   });
   const target = amount === null ? null : Math.abs(amount);
   const fits = (r: Row) => {
@@ -296,7 +316,7 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
   const save = async () => {
     setBusy(true);
     try {
-      await capi(`/finance/statements/${row._id}/match/`, { body: { kind, id: pickedId } });
+      await capi(`/finance/statements/${row._id}/match/`, { body: { kind, id: kind === "gateway_payout" ? payoutRef.trim() : pickedId } });
       toast.success(L("Line matched — recorded in the audit trail.", "طوبق القيد — وسُجّل ذلك في سجل التدقيق."));
       onDone();
       onClose();
@@ -319,18 +339,43 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
         </DialogHeader>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-md bg-cc-mist-100 px-2 py-1 text-xs text-cc-mist-600">
-              {incoming ? L("Incoming line → a bank top-up", "قيد وارد ← شحن بنكي") : L("Outgoing line → a bank withdrawal", "قيد صادر ← سحب بنكي")}
-            </span>
-            <div className="relative min-w-[12rem] flex-1">
-              <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-cc-mist-400" />
-              <Input className="h-9 ps-8 text-sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Reference or email…", "المرجع أو البريد…")} />
+            <div className="flex gap-1 rounded-lg border border-cc-mist-200 p-0.5">
+              {(incoming
+                ? ([["deposit", L("A bank top-up", "شحن بنكي")], ["gateway_payout", L("A gateway payout (Stripe / NOWPayments)", "تحويل من بوابة الدفع (Stripe / NOWPayments)")]] as const)
+                : ([["withdrawal", L("A client's withdrawal", "سحب عميل")], ["lp_withdrawal", L("A liquidity provider's withdrawal", "سحب مزود سيولة")]] as const)
+              ).map(([k, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => { setKind(k); setPickedId(""); }}
+                  className={cn("rounded-md px-2 py-1 text-xs", kind === k ? "bg-cc-ink-900 text-white" : "text-cc-mist-600 hover:bg-cc-mist-50")}
+                >
+                  {t}
+                </button>
+              ))}
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-cc-mist-500">
-              <input type="checkbox" checked={wide} onChange={(e) => setWide(e.target.checked)} />
-              {L("Search ±30 days", "البحث ±30 يوماً")}
-            </label>
+            {kind !== "gateway_payout" && (
+              <>
+                <div className="relative min-w-[12rem] flex-1">
+                  <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-cc-mist-400" />
+                  <Input className="h-9 ps-8 text-sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Reference or email…", "المرجع أو البريد…")} />
+                </div>
+                <label className="flex items-center gap-1.5 text-xs text-cc-mist-500">
+                  <input type="checkbox" checked={wide} onChange={(e) => setWide(e.target.checked)} />
+                  {L("Search ±30 days", "البحث ±30 يوماً")}
+                </label>
+              </>
+            )}
           </div>
+          {kind === "gateway_payout" ? (
+            <div className="space-y-1.5">
+              <label className="text-xs text-cc-mist-600">{L("The gateway's payout reference (e.g. Stripe po_…)", "مرجع التحويل لدى البوابة (مثل po_… في Stripe)")}</label>
+              <Input dir="ltr" value={payoutRef} onChange={(e) => setPayoutRef(e.target.value)} placeholder="po_…" />
+              <p className="text-[11px] text-cc-mist-400">
+                {L("One gateway payout carries many card / crypto payments together, so it is matched by the gateway's own payout reference.", "تحويل البوابة الواحد يضم عدة دفعات بطاقة أو كريبتو معاً، لذلك يُطابق بمرجع التحويل لدى البوابة نفسها.")}
+              </p>
+            </div>
+          ) : (
           <div className="max-h-72 overflow-y-auto rounded-xl border border-cc-mist-100">
             {cands.isLoading ? (
               <div className="flex justify-center py-8">
@@ -366,8 +411,8 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
                         </span>
                         {(r.reference || r.payout_ref) ? <div className="ps-5 text-[10px] text-cc-mist-400">{String(r.reference || r.payout_ref)}</div> : null}
                       </td>
-                      <td className="px-3 py-1.5 text-xs">{fmtDate(r.date)}</td>
-                      <td className="max-w-[12rem] truncate px-3 py-1.5 text-xs">{String(r.party ?? "—")}</td>
+                      <td className="px-3 py-1.5 text-xs">{fmtDate(r.processed ?? r.date)}</td>
+                      <td className="max-w-[12rem] truncate px-3 py-1.5 text-xs">{String(r.party ?? r.lp ?? "—")}</td>
                       <td className="px-3 py-1.5 text-end tabular-nums" dir="ltr">
                         <span className={cn(fits(r) && "rounded bg-cc-green-100 px-1 font-semibold text-cc-green-700")}>{fmtMoney(r.amount)}</span>
                       </td>
@@ -378,15 +423,18 @@ function MatchDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; 
               </table>
             )}
           </div>
-          <p className="text-[11px] text-cc-mist-400">
-            {L("Amounts equal to the line (or net of the fee for withdrawals) are highlighted and listed first.", "المبالغ المساوية للقيد (أو بعد خصم الرسوم للسحوبات) مميزة ومعروضة أولاً.")}
-          </p>
+          )}
+          {kind !== "gateway_payout" && (
+            <p className="text-[11px] text-cc-mist-400">
+              {L("Amounts equal to the line (or net of the fee for withdrawals) are highlighted and listed first.", "المبالغ المساوية للقيد (أو بعد خصم الرسوم للسحوبات) مميزة ومعروضة أولاً.")}
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {L("Cancel", "إلغاء")}
           </Button>
-          <Button disabled={!pickedId || busy} onClick={save} className="bg-cc-ink-900 hover:bg-cc-ink-800">
+          <Button disabled={(kind === "gateway_payout" ? payoutRef.trim().length < 4 : !pickedId) || busy} onClick={save} className="bg-cc-ink-900 hover:bg-cc-ink-800">
             {busy && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {L("Match this record", "مطابقة هذا السجل")}
           </Button>

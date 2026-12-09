@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+from django.db.models import Q
+
 from apps.control.models import (
     ApprovalRequest, ArchivedDocument, AuditLog, BankStatementLine, ControlJob, PaymentEvent,
     PlatformBankAccount, PlatformLedgerEntry, ReconciliationRun, ReconException,
@@ -157,6 +159,9 @@ def _staff_choices():
 @register
 class Exceptions(Dataset):
     key, en, ar, module, entity = "exceptions", "Exceptions", "قائمة الاستثناءات", "M12", "exception"
+    # a payment's exceptions: those raised on it, and on its gateway notifications (details.payment)
+    pin_hooks = {"of_payment": lambda qs, v: qs.filter(Q(subject_type="payments.payment", subject_id=str(v))
+                                                       | Q(details__payment=str(v)))}
     date_field = "detected_at"
     party_field = "party"
     test_field = "is_test"

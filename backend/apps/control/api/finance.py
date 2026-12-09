@@ -52,12 +52,18 @@ class ReconStatusView(_Finance):
                          "last": {"id": str(r.pk), "started_at": r.started_at, "finished_at": r.finished_at,
                                   "checked": r.checked, "matched": r.matched, "exceptions": r.exceptions_found,
                                   "summary": r.summary} if r else None})
-        by_kind = list(open_qs.values("kind").annotate(n=Count("pk"), amount=Sum("amount_usd")).order_by("-n"))
+        # D19: an open exception the last check no longer finds is not a live problem (as K-29 counts)
+        from ..kpis import FINANCIAL_EXCEPTIONS
+
+        by_kind = list(open_qs.filter(still_present=True).values("kind").annotate(
+            n=Count("pk"), amount=Sum("amount_usd")).order_by("-n"))
         running = ControlJob.objects.filter(kind="reconciliation", status__in=("queued", "running")).first()
         return Response({"runs": runs, "open_by_kind": [
             {"kind": r["kind"], "label": str(dict(ReconException.Kind.choices).get(r["kind"], r["kind"])),
              "open": r["n"], "amount": str(r["amount"]) if r["amount"] is not None else None,
-             "drill": {"dataset": "exceptions", "params": {"filters": {"kind": [r["kind"]], "open_only": True}}}}
+             "financial": r["kind"] in FINANCIAL_EXCEPTIONS,
+             "drill": {"dataset": "exceptions", "params": {"filters": {"kind": [r["kind"]], "open_only": True,
+                                                                       "still_present": True}}}}
             for r in by_kind], "running": job_json(running) if running else None})
 
 

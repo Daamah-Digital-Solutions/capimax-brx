@@ -5,9 +5,11 @@ DF-04 — client money separated from platform revenue.
 
 * revenue       — the platform's own fees, net of what it gives back (Pronova discount, the
                   LP's share of trading fees, refunded instant-payout fees);
-* client_money  — cash that entered or left the platform from/to the outside world
-                  (deposits, direct gateway purchases, the net amount actually paid out on a
-                  withdrawal — the instant fee kept back is revenue, not cash out);
+* client_money  — clients' money: cash that entered or left the platform from/to the outside
+                  world (deposits, direct gateway purchases net of the fee inside them, crypto paid
+                  short and returned to the wallet, the net amount paid out on a withdrawal, cash a
+                  gateway refunded) and every fee the platform then took out of it (a fee paid from a
+                  wallet or a balance leaves client money as it enters revenue — never in both);
 * payable       — amounts the platform allocated to parties and credited to their wallets:
                   owner/developer sale proceeds, broker commissions, investor distributions.
                   It is a FLOW book (what was allocated in a period, by party); the money then
@@ -30,6 +32,7 @@ import logging
 
 from django.apps import apps
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 
 from .models import PlatformLedgerEntry as PLE
 
@@ -125,7 +128,48 @@ def _investment(inv):
                         at=inv.minted_at or inv.created_at, party=inv.user, property=inv.property,
                         memo=f"Purchase fee {inv.token_amount} {inv.token_symbol}"
                              + (f" (Pronova discount −{inv.discount_amount})" if inv.discount_amount else "")))
+        if _fee_from_client_money(inv):
+            out.append(_from_client_money(out[-1]))
     return out
+
+
+def _purchase_method(inv):
+    """How a purchase was paid — a part of a plan sold on follows the purchase it was split from."""
+    from apps.investments.models import PLAN_SPLIT_METHOD, Investment
+
+    for _ in range(20):
+        if inv is None or inv.payment_method != PLAN_SPLIT_METHOD:
+            break
+        plan = inv.installment_plan
+        origin = plan.split_from if plan is not None else None
+        if origin is None:
+            break
+        inv = Investment.objects.filter(installment_plan=origin).order_by("created_at").first()
+    return inv.payment_method if inv is not None else None
+
+
+def _fee_from_client_money(inv) -> bool:
+    """Whether a purchase's fee came out of money clients held: a wallet purchase, or a part of a plan
+    whose charge is counted on its original purchase (that charge's client money keeps the part's fee).
+    Not a Nova Sukuk purchase (no money entered client money), nor a fee inside the buyer's own card or
+    crypto charge — and a card / crypto purchase with no confirmed charge has nothing to take it from."""
+    from apps.investments.models import PLAN_SPLIT_METHOD
+    from apps.investments.services import BALANCE_METHOD, SUKUK_METHOD
+
+    if inv.payment_method == PLAN_SPLIT_METHOD:
+        return _purchase_method(inv) != SUKUK_METHOD
+    return inv.payment_method == BALANCE_METHOD
+
+
+def _direct_payment(**flt):
+    """Succeeded gateway charges that paid a record straight (not through a wallet top-up)."""
+    return apps.get_model("payments", "Payment").objects.filter(status="succeeded", deposit__isnull=True, **flt)
+
+
+def _from_client_money(fee: dict) -> dict:
+    """The client-money side of a fee paid out of money clients held."""
+    return dict(fee, book=Book.CLIENT_MONEY, category=Cat.FEE_TO_REVENUE, amount=-Decimal(fee["amount"]),
+                memo=f"{fee.get('memo') or 'Fee'} — paid from client money")
 
 
 def _installment_payment(ip):
@@ -136,6 +180,14 @@ def _installment_payment(ip):
                         at=ip.paid_at or ip.due_date, party=plan.investor,
                         property=plan.property,
                         memo=f"Installment {ip.sequence} fee"))
+        # paid by its own gateway charge, or by an early payoff charge anchored on it or an earlier row
+        from django.db.models import Q
+
+        direct = _direct_payment().filter(
+            Q(installment_payment=ip) | Q(is_installment_payoff=True, installment_payment__plan_id=ip.plan_id,
+                                          installment_payment__sequence__lte=ip.sequence))
+        if not direct.exists():
+            out.append(_from_client_money(out[-1]))
     return out
 
 
@@ -147,6 +199,7 @@ def _secondary_listing(lst):
                         at=lst.completed_at or lst.created_at, party=lst.seller,
                         property=_property_by_slug(lst.property_id),
                         memo=f"Secondary sale {lst.token_amount} {lst.token_symbol}"))
+        out.append(_from_client_money(out[-1]))   # paid out of the buyer's and seller's balances
     return out
 
 
@@ -158,6 +211,7 @@ def _lp_listing(lst):
                         at=lst.completed_at or lst.created_at, party=lst.seller,
                         property=_property_by_slug(lst.property_id),
                         memo=f"LP market sale {lst.token_amount} {lst.token_symbol}"))
+        out.append(_from_client_money(out[-1]))
     return out
 
 
@@ -182,6 +236,7 @@ def _withdrawal(wd):
             out.append(dict(book=Book.REVENUE, category=Cat.WITHDRAWAL_FEE, amount=fee_kept,
                             at=wd.processed_at or wd.created_at, party=wd.user,
                             memo=f"Instant payout fee {wd.reference}"))
+            out.append(_from_client_money(out[-1]))   # kept back out of the client's withdrawal
     return out
 
 
@@ -235,12 +290,15 @@ def _payment(pay):
     """Money paid straight through a gateway for a purchase or an installment (top-ups are
     booked from their Deposit, so they are not counted twice)."""
     out = []
+    inv = pay.investment
+    party, prop = _payer_and_property(pay)
     if pay.status == "succeeded" and not pay.deposit_id:
         gross = pay.amount_usd or pay.received_amount or pay.amount
-        inv = pay.investment
         # The charge includes the platform's fee, which is booked as REVENUE by `_investment` /
         # `_installment_payment`. Client money is the rest — otherwise the fee would sit in both books.
-        amount = gross - _fee_in_payment(pay)
+        # A purchase refunded to the wallet earned no fee: the whole charge is the client's.
+        refunded_to_wallet = inv is not None and bool(inv.refunded_at) and not pay.installment_payment_id
+        amount = gross - (ZERO if refunded_to_wallet else _fee_in_payment(pay))
         crypto = bool(pay.pay_currency) and pay.pay_amount
         if crypto:
             # keep the coin amount in step with the USD figure (same share of what was paid)
@@ -249,13 +307,73 @@ def _payment(pay):
         else:
             original = amount
         out.append(dict(book=Book.CLIENT_MONEY, category=Cat.PURCHASE, amount=amount,
-                        at=pay.succeeded_at or pay.created_at, party=inv.user if inv else None,
-                        property=inv.property if inv else None,
+                        at=pay.succeeded_at or pay.created_at, party=party, property=prop,
                         currency=(pay.pay_currency.upper() if crypto else (pay.currency or "usd").upper()),
                         amount_original=original,
                         fx_rate=pay.fx_rate, fx_date=pay.fx_date,
                         memo=f"{pay.provider} payment"))
     return out
+
+
+def _payer(pay):
+    ip = pay.installment_payment if pay.installment_payment_id else None
+    if ip is not None:
+        return ip.plan.investor
+    dep = pay.deposit if pay.deposit_id else None
+    return dep.user if dep is not None else None
+
+
+def _payer_and_property(pay):
+    """Who paid and for which property. An installment charge also names the plan's first purchase,
+    so the plan's current holder comes first (a plan taken over is paid by its taker)."""
+    ip = pay.installment_payment if pay.installment_payment_id else None
+    if ip is not None:
+        return ip.plan.investor, ip.plan.property
+    inv = pay.investment if pay.investment_id else None
+    if inv is not None:
+        return inv.user, inv.property
+    return _payer(pay), None
+
+
+REFUND_EVENTS = {"stripe": {"event_type": "charge.refunded"}, "nowpayments": {"status": "refunded"}}
+
+
+def _payment_event(ev):
+    """Cash a gateway handed back to the payer after the payment succeeded — one entry per refund
+    notification, dated by it, so a later refund never moves an earlier period. Stripe reports the
+    charge's cumulative refunded amount on each `charge.refunded` (an entry is what it adds to the
+    largest reported before it); NOWPayments' `refunded` returns the whole payment. Not booked: a
+    dispute (contested, not returned) and NOWPayments' `partially_refunded` (its notification does
+    not state the refunded amount) — both stay exceptions for finance."""
+    from django.db.models import Max
+
+    from .models import PaymentEvent
+
+    pay = ev.payment if ev.payment_id else None
+    flt = REFUND_EVENTS.get(ev.provider)
+    if (pay is None or pay.status != "succeeded" or not ev.signature_valid or ev.is_duplicate or not flt
+            or any(getattr(ev, k) != v for k, v in flt.items())):
+        return []
+    gross = Decimal(pay.amount_usd or pay.received_amount or pay.amount or 0)
+    earlier = (PaymentEvent.objects.filter(payment=pay, signature_valid=True, is_duplicate=False, **flt)
+               .filter(Q(received_at__lt=ev.received_at) | Q(received_at=ev.received_at, pk__lt=ev.pk)))
+    if ev.provider == "stripe":
+        before = min(Decimal(earlier.aggregate(a=Max("amount"))["a"] or 0), gross)
+        usd = min(Decimal(ev.amount or 0), gross) - before
+    else:
+        usd = ZERO if earlier.exists() else gross
+    if usd <= 0:
+        return []
+    party, prop = _payer_and_property(pay)
+    return [dict(book=Book.CLIENT_MONEY, category=Cat.GATEWAY_REFUND, amount=-usd, at=ev.received_at,
+                 party=party, property=prop, memo=f"{pay.provider} refund to the payer")]
+
+
+def _refund_events(pay):
+    from .models import PaymentEvent
+
+    flt = REFUND_EVENTS.get(pay.provider)
+    return PaymentEvent.objects.filter(payment=pay, **flt) if flt else PaymentEvent.objects.none()
 
 
 def _transfer(t):
@@ -265,7 +383,39 @@ def _transfer(t):
                         at=t.delivered_at or t.created_at, party=t.sender,
                         property=_property_by_slug(t.property_slug),
                         memo=f"{t.kind} {t.reference} fee"))
+        out.append(_from_client_money(out[-1]))   # paid from the sender's wallet
     return out
+
+
+def _balance_entry(entry):
+    if entry.source == "crypto_underpaid_refund":
+        return _returned_to_wallet(entry)
+    return _owner_credit(entry)
+
+
+def _returned_to_wallet(entry):
+    """Crypto paid short of a purchase: the purchase was cancelled and what arrived went back to the
+    payer's wallet — cash that entered the platform and is now client money, booked in USD (what the
+    wallet received) on the day each amount was returned."""
+    Payment = apps.get_model("payments", "Payment")
+    pid = (entry.reference or "").split(":")[0]
+    pay = Payment.objects.filter(pk=pid).first() if _is_uuid(pid) else None
+    prop = None
+    if pay is not None:
+        prop = _payer_and_property(pay)[1]
+    return [dict(book=Book.CLIENT_MONEY, category=Cat.PURCHASE, amount=entry.amount, at=entry.created_at,
+                 party=entry.balance.user, property=prop,
+                 memo=f"{pay.provider if pay else 'crypto'} payment below the amount due — returned to the wallet")]
+
+
+def _is_uuid(value) -> bool:
+    import uuid
+
+    try:
+        uuid.UUID(str(value))
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _owner_credit(entry):
@@ -308,7 +458,8 @@ PROJECTORS = {
     "wallets.deposit": _deposit,
     "payments.payment": _payment,
     "transfers.unittransfer": _transfer,
-    "wallets.balancetransaction": _owner_credit,
+    "wallets.balancetransaction": _balance_entry,
+    "control.paymentevent": _payment_event,
     "broker.brokercommission": _commission,
     "distributions.distribution": _distribution,
 }
@@ -322,6 +473,32 @@ def project(obj) -> None:
 
     with audit.suspended():  # derived data; the source change itself is audited
         _sync(obj, fn(obj))
+        if _label(obj) == "investments.investment":
+            # the purchase's charge keeps the client's money net of the purchase's (current) fee
+            for p in _direct_payment(investment=obj, installment_payment__isnull=True):
+                _sync(p, _payment(p))
+        elif _label(obj) == "installments.installmentpayment":
+            from django.db.models import Q as _Q
+
+            for p in _direct_payment().filter(
+                    _Q(installment_payment=obj) | _Q(is_installment_payoff=True, installment_payment__plan_id=obj.plan_id,
+                                                     installment_payment__sequence__lte=obj.sequence)):
+                _sync(p, _payment(p))
+        if _label(obj) == "payments.payment":
+            for ev in _refund_events(obj):   # refunds are capped at what the payment took
+                _sync(ev, _payment_event(ev))
+            # whether a fee came out of client money depends on how it was paid
+            if obj.investment_id:
+                inv = apps.get_model("investments", "Investment").objects.filter(pk=obj.investment_id).first()
+                if inv is not None:
+                    _sync(inv, _investment(inv))
+            if obj.installment_payment_id:
+                IP = apps.get_model("installments", "InstallmentPayment")
+                ip = IP.objects.select_related("plan").filter(pk=obj.installment_payment_id).first()
+                rows = ([ip] if ip is not None and not obj.is_installment_payoff else
+                        IP.objects.filter(plan_id=ip.plan_id, sequence__gte=ip.sequence) if ip is not None else [])
+                for r in rows:
+                    _sync(r, _installment_payment(r))
 
 
 def project_by_ref(label, pk) -> None:
@@ -338,14 +515,31 @@ def project_by_ref(label, pk) -> None:
 
 def on_saved(sender, instance, **kwargs):
     label = sender._meta.label_lower
+    from .hooks import after_commit
+
+    # what a gateway reports changes the payment's entries (its coin, and its refunds)
+    payment_pk = instance.payment_id if label == "control.paymentevent" else None
+    if payment_pk:
+        ev_pk = instance.pk
+        after_commit(lambda: project_by_ref("control.paymentevent", ev_pk), "ledger control.paymentevent")
+        def _again():
+            from . import fx
+
+            fx.refresh(payment_pk)   # a notification may name the coin paid in
+            project_by_ref("payments.payment", payment_pk)
+
+        after_commit(_again, "ledger payments.payment")
+        return
     if label not in PROJECTORS:
         return
-    if label == "wallets.balancetransaction" and instance.source != "primary_sale":
+    if label == "wallets.balancetransaction" and instance.source not in BALANCE_SOURCES:
         return
-    from .hooks import after_commit
 
     pk = instance.pk
     after_commit(lambda: project_by_ref(label, pk), f"ledger {label}")
+
+
+BALANCE_SOURCES = ("primary_sale", "crypto_underpaid_refund")
 
 
 def backfill(stdout=None) -> dict:
@@ -354,7 +548,9 @@ def backfill(stdout=None) -> dict:
         model = apps.get_model(label)
         qs = model._base_manager.all()
         if label == "wallets.balancetransaction":
-            qs = qs.filter(source="primary_sale")
+            qs = qs.filter(source__in=BALANCE_SOURCES)
+        elif label == "control.paymentevent":
+            qs = qs.filter(Q(event_type="charge.refunded") | Q(status="refunded"))
         n = 0
         for obj in qs.iterator(chunk_size=500):
             project(obj)

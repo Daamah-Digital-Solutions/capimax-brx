@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from django.db.models import (Case, CharField, DateField, DecimalField, Exists, ExpressionWrapper, F, FloatField,
                               Func, IntegerField, Min, OuterRef, Q, Subquery, Value, When)
-from django.db.models.functions import Cast, Coalesce, Greatest, Now, NullIf
+from django.db.models.functions import Cast, Coalesce, Greatest, Now, NullIf, Upper
 from django.utils import timezone
 
 from apps.control.models import PaymentEvent
@@ -393,20 +393,64 @@ class Installments(Dataset):
         return InstallmentPayment.objects.select_related("plan", "plan__investor", "plan__property")
 
 
-RECON_STATES = {"difference": ("Difference", "فرق"), "resolved": ("Difference resolved", "فرق تمت معالجته"),
-                "clear": ("No difference", "بلا فرق")}
+RECON_STATES = {"difference": ("Difference", "فرق"), "matched": ("Matched to the bank statement", "مطابق مع كشف البنك"),
+                "resolved": ("Difference resolved", "فرق تمت معالجته"),
+                "unchecked": ("Not reconciled yet", "لم تتم مطابقته بعد"),
+                "void": ("Nothing moved (failed)", "لم تتحرك أموال (فشل)"), "clear": ("No difference", "بلا فرق")}
+RECON_DESC = (
+    "Difference: an open exception on it (or on a gateway notification for it). Matched: found on an imported bank "
+    "statement. Difference resolved: an exception on it was resolved. Not reconciled yet: a bank transfer not found "
+    "on any imported statement so far, or a request not executed yet. Nothing moved: it failed, so there is nothing "
+    "to reconcile. No difference: checked, nothing found.",
+    "فرق: استثناء مفتوح عليه (أو على إشعار بوابة يخصه). مطابق: موجود في كشف بنكي مستورد. فرق تمت معالجته: استثناء "
+    "عليه تمت معالجته. لم تتم مطابقته بعد: تحويل بنكي لم يظهر في أي كشف مستورد حتى الآن، أو طلب لم يُنفذ بعد. "
+    "لم تتحرك أموال: فشلت العملية فلا شيء للمطابقة. بلا فرق: تم فحصه ولم يظهر شيء.")
 
 
-def _recon_state(label):
-    """D17: the reconciliation result of a record — an open exception on it, a resolved one, or none."""
+def _payment_void():
+    """A failed payment moved nothing — unless crypto paid short of it was returned to the wallet."""
     from django.db.models import Exists
     from django.db.models.functions import Cast
 
-    from apps.control.models import ReconException
+    from apps.wallets.models import BalanceTransaction
 
-    on = ReconException.objects.filter(subject_type=label, subject_id=Cast(OuterRef("pk"), CharField()))
-    return Case(When(Exists(on.filter(status__in=["open", "in_progress"])), then=Value("difference")),
-                When(Exists(on), then=Value("resolved")), default=Value("clear"), output_field=CharField())
+    returned = BalanceTransaction.objects.filter(source="crypto_underpaid_refund",
+                                                 reference__startswith=Cast(OuterRef("pk"), CharField()))
+    return Q(status="failed") & ~Exists(returned)
+
+
+def _recon_state(label, *, by_payment=False, bank_method=None, done=None, void=None):
+    """D17: the reconciliation result of a record — an open exception on it, a match on a bank statement, a
+    resolved exception, not checked yet, or checked with nothing found.
+    by_payment: also the exceptions raised on a gateway notification of this payment (details.payment).
+    bank_method: the record's method field — a bank transfer is "not reconciled yet" until a statement line
+    matches it. done: a Q for the records that were executed (others are "not reconciled yet").
+    void: a Q for the records that failed — nothing moved, so nothing to reconcile.
+    A difference is one the last check still finds (as K-29 counts them)."""
+    from django.db.models import Exists
+    from django.db.models.fields.json import KT
+    from django.db.models.functions import Cast
+
+    from apps.control.models import BankStatementLine, ReconException
+
+    pk = Cast(OuterRef("pk"), CharField())
+    on = ReconException.objects.filter(subject_type=label, subject_id=pk)
+    if by_payment:
+        on = ReconException.objects.annotate(_p=KT("details__payment")).filter(
+            Q(subject_type=label, subject_id=pk) | Q(_p=pk))
+    whens = [When(Exists(on.filter(status__in=["open", "in_progress"], still_present=True)),
+                  then=Value("difference"))]
+    if bank_method:
+        whens.append(When(Exists(BankStatementLine.objects.filter(matched_type=label, matched_id=pk)),
+                          then=Value("matched")))
+    whens.append(When(Exists(on.exclude(status__in=["open", "in_progress"])), then=Value("resolved")))
+    if void is not None:
+        whens.append(When(void, then=Value("void")))
+    if done is not None:
+        whens.append(When(~done, then=Value("unchecked")))
+    if bank_method:
+        whens.append(When(**{bank_method: "bank"}, then=Value("unchecked")))
+    return Case(*whens, default=Value("clear"), output_field=CharField())
 
 
 def _wallet_entry_property_q(props):
@@ -448,7 +492,8 @@ class Payments(Dataset):
     party_field = ("investment__user", "deposit__user", "installment_payment__plan__investor")
     # B6: a test account's payment (or one for a test property) is test data like its purchase
     test_field = ("investment__user__is_test", "deposit__user__is_test",
-                  "installment_payment__plan__investor__is_test", "investment__property__is_test")
+                  "installment_payment__plan__investor__is_test", "investment__property__is_test",
+                  "installment_payment__plan__property__is_test")
     default_sort = "-created_at"
     search_fields = ("stripe_payment_intent_id", "nowpayments_payment_id", "investment__user__email",
                      "deposit__user__email", "pay_address")
@@ -456,7 +501,7 @@ class Payments(Dataset):
         ref_col("payment"),
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
         Col("payer", "Payer", "الدافع", category="personal", annot=Coalesce(
-            F("investment__user__email"), F("deposit__user__email"), F("installment_payment__plan__investor__email"),
+            F("installment_payment__plan__investor__email"), F("investment__user__email"), F("deposit__user__email"),
             output_field=CharField()), link=("investor", "_payer_id")),
         # A4: the record each payment paid for — the purchase, the installment plan or the top-up.
         Col("purchase", "Purchase", "عملية الشراء", type="ref", link=("investment", "investment_id"),
@@ -475,19 +520,23 @@ class Payments(Dataset):
         Col("provider", "Gateway", "بوابة الدفع", type="status", field="provider", choices=choices_of(Payment, "provider")),
         Col("external", "Gateway reference", "مرجع البوابة", annot=Coalesce(
             F("stripe_payment_intent_id"), F("nowpayments_payment_id"), output_field=CharField())),
-        Col("amount", "Amount (USD)", "المبلغ (دولار)", type="money", field="amount", agg="sum"),
-        Col("received", "Received (USD)", "المستلم (دولار)", type="money", field="received_amount", default=False),
-        Col("currency", "Paid in", "عملة الدفع", annot=Coalesce(
-            Case(When(pay_currency="", then=None), default=F("pay_currency")), F("currency"), output_field=CharField())),
+        Col("amount", "Amount due (USD)", "المبلغ المطلوب (دولار)", type="money", field="amount", agg="sum"),
+        Col("received", "Received (USD)", "المستلم (دولار)", type="money", agg="sum",
+            annot=Case(When(status="succeeded", then=Coalesce(F("amount_usd"), F("received_amount"), F("amount"))),
+                       default=F("received_amount"), output_field=MONEY),
+            description_en="What actually arrived, in USD (a crypto payment can arrive short or over).",
+            description_ar="ما وصل فعلياً بالدولار (قد تصل دفعة الكريبتو ناقصة أو زائدة)."),
+        Col("currency", "Paid in", "عملة الدفع", annot=Upper(Coalesce(
+            Case(When(pay_currency="", then=None), default=F("pay_currency")), F("currency"), output_field=CharField()))),
         Col("pay_amount", "Amount in paid currency", "المبلغ بعملة الدفع", type="number", field="pay_amount", default=False),
         Col("fx_rate", "Rate to USD", "سعر الصرف للدولار", type="number", field="fx_rate", default=False),
         Col("fx_date", "Rate date", "تاريخ السعر", type="date", field="fx_date", default=False),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Payment, "status")),
         # D17: when the money actually arrived, and what the reconciliation says about it
         Col("executed", "Executed", "تاريخ التنفيذ", type="datetime", field="succeeded_at"),
-        Col("recon", "Reconciliation", "المطابقة", type="status", annot=_recon_state("payments.payment"),
-            choices=RECON_STATES, description_en="Open exception on this payment → 'Difference'; otherwise 'No difference'.",
-            description_ar="وجود استثناء مفتوح على الدفعة ← «فرق»؛ وإلا «بلا فرق»."),
+        Col("recon", "Reconciliation", "المطابقة", type="status",
+            annot=_recon_state("payments.payment", by_payment=True, done=~Q(status="pending"), void=_payment_void()),
+            choices=RECON_STATES, description_en=RECON_DESC[0], description_ar=RECON_DESC[1]),
         Col("events", "Gateway events", "أحداث البوابة", type="int",
             annot=sub_count(PaymentEvent, "payment")),
     ]
@@ -498,8 +547,12 @@ class Payments(Dataset):
 
     def base_queryset(self):
         return (Payment.objects.select_related("investment__user", "deposit__user", "installment_payment__plan__investor")
-                .annotate(_payer_id=Coalesce(F("investment__user_id"), F("deposit__user_id"),
-                                             F("installment_payment__plan__investor_id"))))
+                # an installment charge also names the plan's first purchase: the plan's holder paid it
+                .annotate(_payer_id=Coalesce(F("installment_payment__plan__investor_id"), F("investment__user_id"),
+                                             F("deposit__user_id"))))
+
+
+DEPOSIT_METHODS = {"card": ("Card", "بطاقة"), "crypto": ("Crypto", "عملات رقمية"), "bank": ("Bank transfer", "تحويل بنكي")}
 
 
 @register
@@ -514,20 +567,42 @@ class Deposits(Dataset):
         ref_col("deposit"),
         Col("date", "Requested", "تاريخ الطلب", type="datetime", field="created_at"),
         Col("party", "Account", "الحساب", field="user__email", category="personal", link=("investor", "user_id")),
-        Col("method", "Method", "الطريقة", type="status", field="payment_method"),
+        Col("method", "Method", "الطريقة", type="status", field="payment_method", choices=DEPOSIT_METHODS),
         Col("target", "Credited to", "يضاف إلى", type="status", field="target", choices=choices_of(Deposit, "target")),
-        Col("amount", "Amount (USD)", "المبلغ (دولار)", type="money", field="amount", agg="sum"),
-        Col("reference", "Payment reference", "مرجع الدفع", field="reference"),
-        Col("account", "Platform account", "حساب المنصة", field="platform_account__label", category="bank"),
+        Col("amount", "Amount (USD)", "المبلغ (دولار)", type="money", field="amount", agg="sum",
+            description_en="What is (or was) credited to the wallet — for crypto, what actually arrived.",
+            description_ar="ما يُضاف (أو أُضيف) إلى المحفظة — للكريبتو: ما وصل فعلياً."),
+        Col("currency", "Paid in", "عملة الدفع", annot=Upper(Coalesce(
+            Subquery(Payment.objects.filter(deposit=OuterRef("pk")).exclude(pay_currency="")
+                     .order_by("-created_at").values("pay_currency")[:1]), Value("USD"), output_field=CharField())),
+            description_en="The currency the client paid in (the coin, for crypto); the wallet is credited in USD.",
+            description_ar="العملة التي دفع بها العميل (العملة الرقمية في حالة الكريبتو)؛ وتُضاف إلى المحفظة بالدولار."),
+        Col("reference", "Payment reference", "مرجع الدفع", annot=Coalesce(
+            NullIf(F("reference"), Value("")),
+            Subquery(Payment.objects.filter(deposit=OuterRef("pk")).order_by("-created_at").annotate(
+                _r=Coalesce(NullIf(F("stripe_payment_intent_id"), Value("")), NullIf(F("nowpayments_payment_id"), Value("")),
+                            output_field=CharField())).values("_r")[:1]), output_field=CharField()),
+            description_en="The bank transfer reference, or the card / crypto gateway's reference.",
+            description_ar="مرجع التحويل البنكي، أو مرجع بوابة البطاقة أو الكريبتو."),
+        Col("payment", "Gateway payment", "دفعة البوابة", type="ref", default=False, link=("payment", "_pay_id"),
+            value=lambda o: _ref_of("payments.payment", o._pay_id)),
+        Col("account", "Platform account", "حساب المنصة", field="platform_account__label", category="bank",
+            link=("platform_account", "platform_account_id")),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Deposit, "status")),
         Col("credited_at", "Credited", "تاريخ الإضافة", type="datetime", field="credited_at"),
+        Col("recon", "Reconciliation", "المطابقة", type="status", choices=RECON_STATES,
+            annot=_recon_state("wallets.deposit", bank_method="payment_method", done=Q(credited=True),
+                               void=Q(status="failed", credited=False)),
+            description_en=RECON_DESC[0], description_ar=RECON_DESC[1]),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(Deposit, "status")),
-               Filter("method", "Method", "الطريقة", "multi", field="payment_method",
-                      choices={"card": ("Card", "بطاقة"), "crypto": ("Crypto", "عملات رقمية"), "bank": ("Bank", "تحويل بنكي")})]
+               Filter("method", "Method", "الطريقة", "multi", field="payment_method", choices=DEPOSIT_METHODS),
+               Filter("credited_on", "Credited between", "تاريخ الإضافة بين", "daterange", field="credited_at"),
+               Filter("recon", "Reconciliation", "المطابقة", "multi", field="_a_recon", choices=RECON_STATES)]
 
     def base_queryset(self):
-        return Deposit.objects.select_related("user", "platform_account")
+        return Deposit.objects.select_related("user", "platform_account").annotate(_pay_id=Subquery(
+            Payment.objects.filter(deposit=OuterRef("pk")).order_by("-created_at").values("pk")[:1]))
 
 
 @register
@@ -546,17 +621,25 @@ class Withdrawals(Dataset):
             currency_field="currency"),
         Col("currency", "Currency", "العملة", field="currency"),
         Col("method", "Method", "الطريقة", type="status", field="method", choices=choices_of(Withdrawal, "method")),
-        Col("destination", "Account used", "الحساب المستخدم", field="destination_label", category="bank"),
+        Col("destination", "Account used", "الحساب المستخدم", field="destination_label", category="bank",
+            link=("bank_account", "bank_account_id"),
+            description_en="The client's account the money was sent to (opens the registered account).",
+            description_ar="حساب العميل الذي أُرسلت إليه الأموال (يفتح الحساب المسجل)."),
         Col("bank", "Bank", "البنك", field="bank_account__bank_name", category="bank", default=False),
         Col("speed", "Speed", "السرعة", type="status", field="speed", default=False),
         Col("fee", "Fee (USD)", "الرسوم (دولار)", type="money", field="fee_amount", default=False),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Withdrawal, "status")),
         Col("processed", "Executed", "تاريخ التنفيذ", type="datetime", field="processed_at"),
         Col("payout_ref", "Bank / transfer reference", "مرجع التحويل", field="payout_reference", category="bank"),
-        Col("platform_account", "Paid from", "مدفوع من", field="platform_account__label", category="bank", default=False),
+        Col("platform_account", "Paid from", "مدفوع من", field="platform_account__label", category="bank",
+            link=("platform_account", "platform_account_id"),
+            description_en="The platform bank account the transfer left from (bank transfers only).",
+            description_ar="حساب المنصة البنكي الذي خرج منه التحويل (للتحويلات البنكية فقط)."),
         Col("failure", "Failure reason", "سبب الفشل", field="failure_reason", default=False),
-        Col("recon", "Reconciliation", "المطابقة", type="status", default=False, annot=_recon_state("wallets.withdrawal"),
-            choices=RECON_STATES),
+        Col("recon", "Reconciliation", "المطابقة", type="status",
+            annot=_recon_state("wallets.withdrawal", bank_method="method", done=Q(status="completed"),
+                               void=Q(status="failed")),
+            choices=RECON_STATES, description_en=RECON_DESC[0], description_ar=RECON_DESC[1]),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(Withdrawal, "status")),
                Filter("method", "Method", "الطريقة", "multi", field="method", choices=choices_of(Withdrawal, "method")),

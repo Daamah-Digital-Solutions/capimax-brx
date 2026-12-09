@@ -174,24 +174,24 @@ Capabilities:
 - [x] M08-D Download: account statement per provider; market report
 
 ## M09 — Banks, payments & financial reconciliation (9 screens)
-- [ ] M09-S1 Platform bank accounts
-- [ ] M09-S2 Payments register
-- [ ] M09-S3 Deposits
-- [ ] M09-S4 Pending withdrawal requests
-- [ ] M09-S5 Executed withdrawals
-- [ ] M09-S6 Bank reconciliation
-- [ ] M09-S7 Payment gateway reconciliation
-- [ ] M09-S8 Financial discrepancies
-- [ ] M09-S9 Client money & revenue
-- [ ] M09-C1 Platform bank accounts, parties' registered accounts, accounts actually used in deposits, withdrawals, settlements
-- [ ] M09-C2 Per operation: party, amount, bank, currency, request & execution dates, payment reference, status, reconciliation result
-- [ ] M09-C3 Link platform records with gateway operations and bank transfers; show pending, duplicate, reversed and unreconciled operations and discrepancies
-- [ ] M09-C4 Separate wallet deposit from amount allocated to buying units
-- [ ] M09-C5 Client money balances, party payables and platform revenue as separate lines
-- [ ] M09-C6 Original currency + exchange rate and its date kept on conversion to a unified reporting currency
-- [ ] M09-C7 Statements by legal entity, country, currency, operation type
-- [ ] M09-T Trace: executed withdrawal → bank account used → matched bank entry → reference
-- [ ] M09-D Download: financial statements by entity, country, currency, operation type
+- [x] M09-S1 Platform bank accounts
+- [x] M09-S2 Payments register
+- [x] M09-S3 Deposits
+- [x] M09-S4 Pending withdrawal requests
+- [x] M09-S5 Executed withdrawals
+- [x] M09-S6 Bank reconciliation
+- [x] M09-S7 Payment gateway reconciliation
+- [x] M09-S8 Financial discrepancies
+- [x] M09-S9 Client money & revenue
+- [x] M09-C1 Platform bank accounts, parties' registered accounts, accounts actually used in deposits, withdrawals, settlements
+- [x] M09-C2 Per operation: party, amount, bank, currency, request & execution dates, payment reference, status, reconciliation result
+- [x] M09-C3 Link platform records with gateway operations and bank transfers; show pending, duplicate, reversed and unreconciled operations and discrepancies
+- [x] M09-C4 Separate wallet deposit from amount allocated to buying units
+- [x] M09-C5 Client money balances, party payables and platform revenue as separate lines
+- [x] M09-C6 Original currency + exchange rate and its date kept on conversion to a unified reporting currency
+- [x] M09-C7 Statements by legal entity, country, currency, operation type
+- [x] M09-T Trace: executed withdrawal → bank account used → matched bank entry → reference
+- [x] M09-D Download: financial statements by entity, country, currency, operation type
 
 ## M10 — Client wallets (4 screens)
 - [ ] M10-S1 Wallets register

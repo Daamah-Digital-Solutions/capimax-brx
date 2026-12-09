@@ -404,14 +404,20 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     tabs: [t("payments", "payments"), t("events", "gateway_events", "Gateway events", "أحداث البوابة")],
   },
   "M09-S3": {
-    intro_en: "Wallet top-ups by card, crypto and bank transfer — separate from the amounts later allocated to buying units.",
-    intro_ar: "شحن المحافظ بالبطاقة والكريبتو والتحويل البنكي — منفصلاً عن المبالغ المخصصة لاحقاً لشراء الوحدات.",
-    tabs: [t("deposits", "deposits")],
+    intro_en: "Wallet top-ups by card, crypto and bank transfer — kept apart from the amounts later allocated to buying units, which are listed on their own tab.",
+    intro_ar: "شحن المحافظ بالبطاقة والكريبتو والتحويل البنكي — منفصلاً عن المبالغ المخصصة لاحقاً لشراء الوحدات، وهي في تبويب مستقل.",
+    tabs: [
+      t("deposits", "deposits", "Wallet top-ups", "شحن المحافظ"),
+      t("allocated", "purchases", "Allocated to buying units (from the wallet)", "المخصص لشراء الوحدات (من المحفظة)", { filters: { channel: ["balance"], status: ["completed"] } }),
+    ],
   },
   "M09-S4": {
-    intro_en: "Withdrawal requests waiting to be executed.",
-    intro_ar: "طلبات السحب بانتظار التنفيذ.",
-    tabs: [t("pending", "withdrawals", undefined, undefined, { filters: { status: ["pending", "processing"] } })],
+    intro_en: "Withdrawal requests waiting to be executed — clients' and liquidity providers'.",
+    intro_ar: "طلبات السحب بانتظار التنفيذ — للعملاء ولمزودي السيولة.",
+    tabs: [
+      t("pending", "withdrawals", "Clients", "العملاء", { filters: { status: ["pending", "processing"] } }),
+      t("lp", "lp_transactions", "Liquidity providers", "مزودو السيولة", { filters: { type: ["withdrawal"], status: ["pending", "processing"] } }),
+    ],
     links: [{ en: "Approvals queue", ar: "قائمة الاعتمادات", to: "/control/approvals" }],
   },
   "M09-S5": {
@@ -419,17 +425,18 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     intro_ar: "السحوبات المنفذة: الحساب المستخدم فعلياً والمبلغ والعملة والتواريخ والمرجع البنكي.",
     tabs: [
       t("completed", "withdrawals", "Executed", "منفذة", { filters: { status: ["completed"] } }),
+      t("lp", "lp_transactions", "Liquidity providers — executed", "مزودو السيولة — المنفذة", { filters: { type: ["withdrawal"], status: ["completed"] } }),
       t("failed", "withdrawals", "Failed", "فاشلة", { filters: { status: ["failed"] } }),
     ],
   },
   "M09-S7": {
-    intro_en: "Stripe and NOWPayments notifications matched to platform payments — duplicates, reversals and unreconciled operations.",
-    intro_ar: "إشعارات Stripe وNOWPayments مطابقة بمدفوعات المنصة — المكرر والمعكوس وغير المطابق.",
+    intro_en: "Stripe and NOWPayments notifications matched to platform payments — repeats, reversals and unreconciled operations. A notification sent again is normal (processing ignores the repeat); only Stripe re-sending the same event, a second charge for the same purchase, a reversal, a notification that could not be processed or money short beyond the tolerance is raised as an exception.",
+    intro_ar: "إشعارات Stripe وNOWPayments مطابقة بمدفوعات المنصة — المكرر والمعكوس وغير المطابق. إعادة إرسال الإشعار أمر طبيعي (تتجاهل المعالجة التكرار)؛ ولا يُرفع استثناء إلا لإعادة Stripe إرسال الحدث نفسه، أو دفعة ثانية لعملية الشراء نفسها، أو عكس الدفعة، أو إشعار تعذرت معالجته، أو نقص في المبلغ يتجاوز الحد المسموح.",
     tabs: [
       t("events", "gateway_events", "All events", "كل الأحداث"),
-      t("dup", "gateway_events", "Duplicates", "مكررة", { filters: { duplicate: true } }),
+      t("dup", "gateway_events", "Repeated notifications", "إشعارات مكررة", { filters: { duplicate: true } }),
       t("rev", "gateway_events", "Reversals", "معكوسة", { filters: { reversal: true } }),
-      t("exc", "exceptions", "Gateway exceptions", "استثناءات البوابات", { filters: { kind: ["unlinked_payment", "duplicate_event", "reversed_payment", "amount_mismatch"], open_only: true } }, "exceptions"),
+      t("exc", "exceptions", "Gateway exceptions", "استثناءات البوابات", { filters: { kind: ["unlinked_payment", "duplicate_event", "reversed_payment", "amount_mismatch", "unhandled_event", "double_charge"], open_only: true, still_present: true } }, "exceptions"),
       t("runs", "recon_runs", "Reconciliation runs", "عمليات المطابقة", { filters: { kind: ["gateway"] } }),
     ],
   },

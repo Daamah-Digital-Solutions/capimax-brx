@@ -130,11 +130,11 @@ class LedgerCorrectnessTests(TestCase):
         p = prop("datep")
         inv = self._inv(p, investor("d@ex.com"), "card", "5.00")
         platform_ledger.project(inv)
-        first = PLE.objects.get(source_id=str(inv.pk)).occurred_at
+        first = PLE.objects.get(source_id=str(inv.pk), category="purchase_fee").occurred_at
         inv.notes = "edited later" if hasattr(inv, "notes") else ""
         inv.save()
         platform_ledger.project(inv)
-        self.assertEqual(PLE.objects.get(source_id=str(inv.pk)).occurred_at, first)
+        self.assertEqual({e.occurred_at for e in PLE.objects.filter(source_id=str(inv.pk))}, {first})
 
     def test_withdrawal_cash_out_is_net_of_the_instant_fee(self):
         u = investor("net@ex.com")

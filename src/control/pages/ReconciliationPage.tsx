@@ -32,7 +32,7 @@ interface ReconRun {
 
 interface ReconStatus {
   runs: ReconRun[];
-  open_by_kind: { kind: string; label: string; open: number; amount: string | null; drill: Drill }[];
+  open_by_kind: { kind: string; label: string; open: number; amount: string | null; financial: boolean; drill: Drill }[];
   running: Job | null;
 }
 
@@ -99,9 +99,41 @@ export default function ReconciliationPage() {
   };
 
   const s = status.data;
-  const openTotal = (s?.open_by_kind ?? []).reduce((a, r) => a + r.open, 0);
-  const openAmount = (s?.open_by_kind ?? []).reduce((a, r) => a + (toNum(r.amount) ?? 0), 0);
-  const testOpen = withTest.data ? withTest.data.open_by_kind.reduce((a, r) => a + r.open, 0) - openTotal : 0;
+  // M09-S8: the financial differences (as K-29 counts them); the other checks are listed apart
+  const finKinds = (s?.open_by_kind ?? []).filter((r) => r.financial);
+  const otherKinds = (s?.open_by_kind ?? []).filter((r) => !r.financial);
+  const openTotal = finKinds.reduce((a, r) => a + r.open, 0);
+  const openAmount = finKinds.reduce((a, r) => a + (toNum(r.amount) ?? 0), 0);
+  const allOpen = (s?.open_by_kind ?? []).reduce((a, r) => a + r.open, 0);
+  const testOpen = withTest.data ? withTest.data.open_by_kind.reduce((a, r) => a + r.open, 0) - allOpen : 0;
+  const tiles = (list: NonNullable<typeof s>["open_by_kind"], total: number) => (
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {list.map((r) => {
+        const label = kindLabel(r.kind, r.label);
+        const ch = excMeta.data?.columns.find((c) => c.key === "kind")?.choices?.[r.kind];
+        const to = drillPath(r.drill, ch ? { en: ch[0], ar: ch[1] } : label);
+        const share = total ? (r.open / total) * 100 : 0;
+        return (
+          <Link
+            key={r.kind}
+            to={to ?? "#"}
+            className="group rounded-xl border border-cc-mist-100 bg-cc-mist-50/60 px-3 py-2.5 transition hover:border-cc-green-500 hover:bg-cc-green-50"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="truncate text-sm text-cc-mist-700 group-hover:text-cc-ink-900">{label}</span>
+              <span className="text-lg font-semibold tabular-nums text-cc-amber-600">{fmtNumber(r.open)}</span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-cc-mist-200">
+              <div className="h-full rounded-full bg-cc-amber-600" style={{ width: `${share}%` }} />
+            </div>
+            <div className="mt-1 text-[11px] text-cc-mist-500" dir="ltr">
+              {r.amount !== null ? fmtMoney(r.amount) : "—"}
+            </div>
+          </Link>
+        );
+      })}
+    </div>
+  );
   const everRun = (s?.runs ?? []).some((r) => r.last);
 
   return (
@@ -226,7 +258,7 @@ export default function ReconciliationPage() {
               title={
                 <span className="inline-flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-cc-green-500" />
-                  {L("Open exceptions by type", "الاستثناءات المفتوحة حسب النوع")}
+                  {L("Financial differences by type", "الفروقات المالية حسب النوع")}
                 </span>
               }
               actions={
@@ -244,44 +276,31 @@ export default function ReconciliationPage() {
                   <CircleDashed className="h-4 w-4" />
                   {L("No check has run yet — run them to see the exceptions.", "لم يُشغَّل أي فحص بعد — شغّل الفحوص لعرض الاستثناءات.")}
                 </div>
-              ) : s.open_by_kind.length === 0 ? (
-                <div className="flex items-center gap-2 py-2 text-sm text-cc-green-700">
-                  <CheckCircle2 className="h-4 w-4" />
-                  {L("No open exceptions on live accounts — everything reconciles.", "لا توجد استثناءات مفتوحة على الحسابات الفعلية — كل شيء متطابق.")}
-                </div>
               ) : (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {s.open_by_kind.map((r) => {
-                    const label = kindLabel(r.kind, r.label);
-                    const ch = excMeta.data?.columns.find((c) => c.key === "kind")?.choices?.[r.kind];
-                    const to = drillPath(r.drill, ch ? { en: ch[0], ar: ch[1] } : label);
-                    const share = openTotal ? (r.open / openTotal) * 100 : 0;
-                    return (
-                      <Link
-                        key={r.kind}
-                        to={to ?? "#"}
-                        className="group rounded-xl border border-cc-mist-100 bg-cc-mist-50/60 px-3 py-2.5 transition hover:border-cc-green-500 hover:bg-cc-green-50"
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="truncate text-sm text-cc-mist-700 group-hover:text-cc-ink-900">{label}</span>
-                          <span className="text-lg font-semibold tabular-nums text-cc-amber-600">{fmtNumber(r.open)}</span>
-                        </div>
-                        <div className="mt-1 h-1 overflow-hidden rounded-full bg-cc-mist-200">
-                          <div className="h-full rounded-full bg-cc-amber-600" style={{ width: `${share}%` }} />
-                        </div>
-                        <div className="mt-1 text-[11px] text-cc-mist-500" dir="ltr">
-                          {r.amount !== null ? fmtMoney(r.amount) : "—"}
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
+                <>
+                  {finKinds.length === 0 ? (
+                    <div className="flex items-center gap-2 py-2 text-sm text-cc-green-700">
+                      <CheckCircle2 className="h-4 w-4" />
+                      {L("No financial difference on live accounts — the money reconciles.", "لا توجد فروقات مالية على الحسابات الفعلية — الأموال متطابقة.")}
+                    </div>
+                  ) : (
+                    tiles(finKinds, openTotal)
+                  )}
+                  {otherKinds.length > 0 && (
+                    <div className="mt-4">
+                      <h3 className="mb-2 text-xs font-semibold text-cc-mist-600">
+                        {L("Other checks (operations, certificates, ownership) — not financial", "فحوص أخرى (العمليات والشهادات والملكية) — ليست مالية")}
+                      </h3>
+                      {tiles(otherKinds, otherKinds.reduce((a, r) => a + r.open, 0))}
+                    </div>
+                  )}
+                </>
               )}
               {everRun && testOpen > 0 && (
                 <p className="mt-3 text-[11px] text-cc-mist-400">
                   {L(
                     `Live accounts only. ${testOpen} more open exception(s) belong to test accounts — the check cards above count those too; switch on “Test data” in the list below to see them.`,
-                    `الحسابات الفعلية فقط. يوجد ${countLabel(testOpen, ["", ""], ["استثناء مفتوح واحد آخر", "استثناءان مفتوحان آخران", "استثناءات مفتوحة أخرى", "استثناءً مفتوحاً آخر", "استثناء مفتوح آخر"])} يخص حسابات تجريبية — وتحسبها بطاقات الفحص أعلاه؛ فعّل «بيانات الاختبار» في القائمة أدناه لعرضها.`,
+                    `الحسابات الفعلية فقط. يوجد ${countLabel(testOpen, ["", ""], ["استثناء مفتوح واحد آخر", "استثناءان مفتوحان آخران", "استثناءات مفتوحة أخرى", "استثناءً مفتوحاً آخر", "استثناء مفتوح آخر"])} من حسابات تجريبية — وتحسبها بطاقات الفحص أعلاه؛ فعّل «بيانات الاختبار» في القائمة أدناه لعرضها.`,
                   )}
                 </p>
               )}

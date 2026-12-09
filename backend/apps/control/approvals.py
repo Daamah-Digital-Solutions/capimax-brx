@@ -186,7 +186,44 @@ def _exec_other_settlement(req):
         raise ApprovalError(str(exc.detail), "state")
 
 
+ACCOUNT_ACTIONS = ("deposit_approve", "withdrawal_paid", "lp_withdrawal_paid")
+
+
+def _account_used(action, obj, payload):
+    """C1: the platform bank account the money actually went through — the one staff name, else the one
+    already recorded, else the default of that direction. Only a bank transfer goes through one."""
+    from .linking import default_account
+    from .models import PlatformBankAccount
+
+    method = (getattr(obj, "payment_method", None) or getattr(obj, "withdrawal_method", None)
+              or getattr(obj, "method", None) or "")
+    wanted = str(payload.get("platform_account") or "").strip()
+    if action not in ACCOUNT_ACTIONS or method != "bank":
+        if wanted:
+            raise ApprovalError("Only a bank transfer goes through a platform bank account.", "platform_account")
+        return None
+    if wanted:
+        try:
+            acc = PlatformBankAccount.objects.filter(pk=wanted, is_active=True).first()
+        except Exception:  # noqa: BLE001 — a malformed id
+            acc = None
+        if acc is None:
+            raise ApprovalError("Choose an active platform bank account.", "platform_account")
+        return acc
+    return obj.platform_account or default_account("deposit" if action == "deposit_approve" else "payout")
+
+
 def _prep_manual_settlement(payload):
+    obj, before, after, clean = _prep_settlement_core(payload)
+    acc = _account_used(clean["action"], obj, payload)
+    if acc is not None:
+        clean["platform_account"] = str(acc.pk)
+        before["platform_account"] = obj.platform_account.label if obj.platform_account_id else ""
+        after["platform_account"] = acc.label
+    return obj, before, after, clean
+
+
+def _prep_settlement_core(payload):
     from apps.wallets.models import Deposit, Withdrawal
 
     action = payload.get("action")
@@ -243,6 +280,37 @@ def _refuse_automatic_in_flight(wd):
 
 
 def _exec_manual_settlement(req):
+    acc_id = req.payload.get("platform_account")
+    recorded = bool(acc_id and req.payload.get("action") in ACCOUNT_ACTIONS)
+    if recorded:
+        from django.apps import apps as _apps
+
+        from .models import PlatformBankAccount
+
+        # checked again now: the account may have been closed since the request was made
+        if not PlatformBankAccount.objects.filter(pk=acc_id, is_active=True).exists():
+            raise ApprovalError("The platform account chosen is no longer active — reject this request and "
+                                "file it again with an active account.")
+        model = {"deposit_approve": "wallets.Deposit", "withdrawal_paid": "wallets.Withdrawal",
+                 "lp_withdrawal_paid": "lp.LPTransaction"}[req.payload["action"]]
+        M = _apps.get_model(model)
+        # read before settling: settling may fill in the default account
+        was = M.objects.filter(pk=req.payload["target_id"]).values_list("platform_account_id", flat=True).first()
+    out = _exec_settlement_core(req)
+    if recorded:
+        # recorded on the settled record (a plain update: the settlement itself is already audited)
+        M.objects.filter(pk=req.payload["target_id"]).update(platform_account_id=acc_id)
+        from . import audit, platform_ledger
+
+        if str(was or "") != str(acc_id):
+            audit.log_update(M, req.payload["target_id"], {"platform_account": (str(was or ""), str(acc_id))},
+                             note="platform bank account recorded at settlement")
+
+        platform_ledger.project_by_ref(model.lower(), req.payload["target_id"])
+    return out
+
+
+def _exec_settlement_core(req):
     from apps.payments.services import approve_bank_deposit, reject_bank_deposit
     from apps.wallets.models import Deposit
     from apps.wallets.payouts import WithdrawalStateError, complete_withdrawal, fail_withdrawal
