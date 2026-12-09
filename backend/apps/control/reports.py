@@ -42,6 +42,8 @@ SUBJECTS = {
     "property": ("properties", "Property", "العقار"),
     "lp": ("lps", "Liquidity provider", "مزود السيولة"),
     "broker": ("brokers", "Broker", "الوسيط"),
+    "developer": ("developers", "Developer", "المطور"),
+    "owner": ("owners", "Owner", "المالك"),
 }
 
 
@@ -62,8 +64,8 @@ PDF_COLUMNS = {
                                "expected_yield", "realised_yield"),
     ("R-19", "installment_plans"): ("ref", "investor", "property", "total", "paid", "outstanding", "overdue",
                                     "next_due", "status"),
-    ("R-21", "secondary_deals"): ("ref", "seller", "buyer", "property", "units", "value", "seller_cash", "status",
-                                  "completed"),
+    ("R-21", "secondary_deals"): ("ref", "completed", "seller", "buyer", "property", "units", "value", "fees",
+                                  "status"),
     ("R-23", "secondary_deals"): ("ref", "completed", "seller", "buyer", "property", "units", "value", "seller_cash",
                                   "seller_units_after"),
     ("R-23", "lp_deals"): ("ref", "completed", "seller", "lp", "property", "units", "unit_price", "value",
@@ -86,10 +88,10 @@ PDF_COLUMNS = {
                             "invested", "commission"),
     ("R-39", "referrals"): ("name", "investor", "joined", "kyc", "property_names", "purchases", "invested",
                             "commission"),
-    ("R-37", "commissions"): ("ref", "date", "broker", "investor", "property", "commission", "status",
-                              "paid_amount", "remaining"),
-    ("R-39", "commissions"): ("ref", "date", "investor", "property", "commission", "status", "paid_amount",
-                              "remaining", "paid_at"),
+    ("R-37", "commissions"): ("ref", "date", "broker", "investor", "property", "commission", "remaining",
+                              "settlement", "transfer_ref"),
+    ("R-39", "commissions"): ("ref", "date", "investor", "property", "commission", "remaining", "settlement",
+                              "paid_at", "transfer_ref"),
     ("R-39", "withdrawals"): ("ref", "date", "amount", "currency", "method", "destination", "status", "processed",
                               "payout_ref"),
     ("R-40", "contracts"): ("property", "address", "network", "standard", "deployed", "supply", "onchain_supply",
@@ -122,6 +124,8 @@ class Section:
     period_filter: str | None = None      # a daterange filter that takes the period instead of the dataset date
     pdf: tuple = ()                       # the columns a PDF page has room for (Excel/CSV keep them all);
                                           # empty → the first PDF_MAX_COLS of the section's columns
+    live_only: bool = False               # a statement section that reads like the register: test records left
+                                          # out even for the subject (a developer's test properties, test buyers)
 
 
 @dataclass(frozen=True)
@@ -308,7 +312,10 @@ LIBRARY: list[Report] = [
     # ------------------------------------------------------------ secondary market & liquidity (6)
     Report("R-21", "markets", "Secondary deals", "صفقات السوق الثانوي",
            "Every secondary-market offer and deal with value, fees and settlement.",
-           "كل عروض وصفقات السوق الثانوي مع القيمة والرسوم والتسوية.", (Section("secondary_deals"),)),
+           "كل عروض وصفقات السوق الثانوي مع القيمة والرسوم والتسوية.",
+           (Section("secondary_deals", columns=C("ref", "listed", "seller", "buyer", "property", "units", "unit_price",
+                                                 "value", "seller_cash", "buyer_fee", "seller_fee", "fees", "status",
+                                                 "completed", "time_to_deal", "tx")),)),
     Report("R-22", "markets", "Open offers & their age", "العروض المفتوحة وأعمارها",
            "Offers still listed, oldest first.", "العروض التي ما زالت معروضة، الأقدم أولاً.",
            (Section("secondary_deals", columns=C("ref", "listed", "seller", "property", "units", "unit_price", "value",
@@ -390,7 +397,8 @@ LIBRARY: list[Report] = [
            (Section("commissions"),
             Section("commissions", "By status", "حسب الحالة", group_by=("status",),
                     measures=(("v", "sum", "commission", MONEY, "Commission (USD)", "العمولة (دولار)"),
-                              ("p", "sum", "paid_amount", MONEY, "Paid (USD)", "المدفوع (دولار)"),
+                              ("p", "sum", "paid_amount", MONEY, "Paid out (USD)", "المصروف (دولار)"),
+                              ("r", "sum", "remaining", MONEY, "Not paid yet (USD)", "لم يُصرف بعد (دولار)"),
                               ("n", "count", None, COUNT, "Commissions", "العمولات"))))),
     Report("R-38", "brokers", "Referral channel performance", "أداء قنوات الإحالة",
            "Each broker's referred investors, their investment and the commission earned.",
@@ -398,7 +406,12 @@ LIBRARY: list[Report] = [
            (Section("referrals", group_by=("broker",),
                     measures=(("n", "count", None, COUNT, "Investors", "المستثمرون"),
                               ("v", "sum", "invested", MONEY, "Invested (USD)", "المستثمر (دولار)"),
-                              ("c", "sum", "commission", MONEY, "Commission (USD)", "العمولة (دولار)"))),)),
+                              ("c", "sum", "commission", MONEY, "Commission (USD)", "العمولة (دولار)"))),
+            # M06-D: the total report for all brokers — what each was paid and still has owed
+            Section("commissions", "Commissions by broker", "العمولات حسب الوسيط", group_by=("broker",),
+                    measures=(("c", "sum", "commission", MONEY, "Commission (USD)", "العمولة (دولار)"),
+                              ("p", "sum", "paid_amount", MONEY, "Paid out (USD)", "المصروف (دولار)"),
+                              ("r", "sum", "remaining", MONEY, "Not paid yet (USD)", "لم يُصرف بعد (دولار)"))))),
     Report("R-39", "brokers", "Individual broker statement", "كشف حساب وسيط",
            "One broker: referrals, commissions and payouts.", "وسيط واحد: الإحالات والعمولات والصرف.",
            (Section("referrals", "Referred investors", "المستثمرون المحالون", pin=lambda b: {"referred_by_broker_id": b.pk},
@@ -407,6 +420,13 @@ LIBRARY: list[Report] = [
                     columns=("name", "status", "property", "date", "units_sold", "sales"),
                     params={"filters": {"kind": ["property"]}}, pin=lambda b: {"broker_id": b.pk}, use_period=False),
             Section("commissions", "Commissions", "العمولات", pin=lambda b: {"broker_id": b.pk}),
+            # M06-C4: accrued → approved → paid, with what remains at each stage
+            Section("commissions", "Commissions by stage", "العمولات حسب المرحلة", group_by=("status",),
+                    pin=lambda b: {"broker_id": b.pk},
+                    measures=(("v", "sum", "commission", MONEY, "Commission (USD)", "العمولة (دولار)"),
+                              ("p", "sum", "paid_amount", MONEY, "Paid out (USD)", "المصروف (دولار)"),
+                              ("r", "sum", "remaining", MONEY, "Not paid yet (USD)", "لم يُصرف بعد (دولار)"),
+                              ("n", "count", None, COUNT, "Commissions", "العمولات"))),
             Section("withdrawals", "Payouts", "المدفوعات", pin=lambda b: {"user_id": b.user_id})),
            subject="broker", kind="statement"),
     # ------------------------------------------------------------ digital ownership (4)
@@ -478,6 +498,30 @@ LIBRARY: list[Report] = [
     Report("R-50", "management", "Funding & acquisition pack", "حزمة التمويل والاستحواذ",
            "The funding / due-diligence pack (internal and redacted external versions).",
            "حزمة التمويل والفحص النافي للجهالة (نسخة داخلية ونسخة خارجية محجوبة).", kind="pack"),
+    # ------------------------------------------------------------ M05-D: developers & owners (2)
+    *(Report(code, "properties", "Sales & settlements statement — " + who_en, "كشف المبيعات والتسويات — " + who_ar,
+             "One " + who_en.lower() + ": its properties, the sales from their offering, the proceeds credited to "
+             "its wallet and the withdrawals that settled them.",
+             "لكل " + who_ar + ": عقاراته، والمبيعات من طرحها، والحصيلة المضافة إلى محفظته، والسحوبات التي سوّتها.",
+             (Section("properties", "Its properties", "عقاراته", pin=prop_pin, use_period=False, live_only=True,
+                      columns=C("ref", "name", "project", "offering", "supply", "sold", "test_units", "remaining",
+                                "sales", "buyers"),
+                      pdf=("name", "project", "offering", "supply", "sold", "test_units", "remaining", "sales",
+                           "buyers")),
+              Section("purchases", "Sales of its properties", "مبيعات عقاراته",
+                      pin=lambda o, k=kind: {f"sold_of_{k}": str(o.pk)}, live_only=True,
+                      pdf=("ref", "date", "investor", "property", "channel", "units", "unit_price", "value", "paid")),
+              Section("platform_ledger", "Proceeds credited to its wallet", "الحصيلة المضافة إلى محفظته",
+                      pin=lambda o, k=kind: {f"credited_to_{k}": str(o.pk)},
+                      columns=C("date", "category", "amount", "currency", "property", "source", "memo")),
+              Section("withdrawals", "Settlements — its withdrawals", "التسويات — سحوباته",
+                      pin=lambda o: {"user_id": o.user_id},
+                      pdf=("ref", "date", "amount", "currency", "method", "destination", "status", "processed",
+                           "payout_ref"))),
+             subject=kind, kind="statement")
+      for code, kind, who_en, who_ar, prop_pin in (
+          ("R-51", "developer", "Developer", "مطور", lambda o: {"developer_account_id": o.pk}),
+          ("R-52", "owner", "Owner", "مالك", lambda o: {"owner_links__owner_id": o.pk}))),
 ]
 
 BY_CODE = {r.code: r for r in LIBRARY}
@@ -514,7 +558,8 @@ def section_params(section: Section, period: dict | None, subject=None, extra: d
             params["period"] = dict(period)
     if section.pin and subject is not None:
         params["pin"] = {k: str(v) for k, v in section.pin(subject).items()}
-        params["include_test"] = True   # a statement shows the subject's own records
+        if not section.live_only:
+            params["include_test"] = True   # a statement shows the subject's own records
     if extra:
         fixed = set((raw.get("filters") or {}).keys()) if isinstance(raw, dict) else set()
         for k, v in extra.items():
@@ -750,7 +795,8 @@ def statement_balances(report: Report, subject, period) -> dict | None:
 
     from django.db.models import Case, DecimalField, F, Q as _Q, Sum, Value, When
 
-    if subject is None or report.kind != "statement" or report.subject not in ("investor", "broker", "lp"):
+    if subject is None or report.kind != "statement" or report.subject not in ("investor", "broker", "lp",
+                                                                               "developer", "owner"):
         return None
     from .datasets.base import _parse_dt
 

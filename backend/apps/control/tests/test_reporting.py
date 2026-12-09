@@ -66,7 +66,8 @@ class ReportingApiTests(TestCase):
     def test_library_lists_50_and_customer_service_has_no_reports(self):
         r = client(self.fin).get("/api/control/reports/")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual([x["code"] for x in r.json()["reports"]], [f"R-{i:02d}" for i in range(1, 51)])
+        # the 50 of the proposal, and the developer / owner statements its M05-D download asks for
+        self.assertEqual([x["code"] for x in r.json()["reports"]], [f"R-{i:02d}" for i in range(1, 53)])
         self.assertEqual(len(r.json()["categories"]), 9)
         self.assertEqual(client(self.cs).get("/api/control/reports/").status_code, 403)
         self.assertEqual(client(self.cs).post("/api/control/reports/R-11/run/", {}, format="json").status_code, 403)

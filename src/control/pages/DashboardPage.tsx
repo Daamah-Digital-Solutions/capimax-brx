@@ -37,7 +37,7 @@ const INTRO: Record<string, [string, string]> = {
   journey: ["Registration → verification → first deposit → first purchase → repeat purchase, with the conversion at each step.", "التسجيل ← التحقق ← أول إيداع ← أول شراء ← تكرار الشراء، مع نسبة التحويل في كل مرحلة."],
   geography: ["Sales and properties by property country, and investors by residence country — two separate views.", "المبيعات والعقارات حسب دولة العقار، والمستثمرون حسب دولة الإقامة — عرضان منفصلان."],
   concentration: ["How concentrated sales and holdings are in specific properties, developers or owners.", "مدى تركز المبيعات والحيازات في عقارات أو مطورين أو ملاك بعينهم."],
-  secondary: ["Offers and completed trades between investors: value, units, execution and settlement times, and the fees earned.", "العروض والصفقات المكتملة بين المستثمرين: القيمة والوحدات وأزمنة التنفيذ والتسوية والرسوم المحققة."],
+  secondary: ["Offers and completed trades between investors: value, units, completed deals, the fees earned, unique sellers and buyers, and the time from offer to execution.", "العروض والصفقات المكتملة بين المستثمرين: القيمة والوحدات والصفقات المكتملة والرسوم المحققة والبائعون والمشترون دون تكرار، والمدة من العرض حتى التنفيذ."],
   secondary_analytics: ["How the secondary market behaves: execution time, traded prices and volume per property, installment positions.", "سلوك السوق الثانوي: زمن التنفيذ والأسعار المتداولة والحجم لكل عقار ومراكز التقسيط."],
   lp_market: ["Liquidity providers: what they bought, what they still hold, and the liquidity available to buy more.", "مزودو السيولة: ما اشتروه وما يحتفظون به والسيولة المتاحة لشراء المزيد."],
 };

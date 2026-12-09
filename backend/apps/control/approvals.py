@@ -402,6 +402,44 @@ def _exec_distribution(req):
             "holders": dist.payouts.count(), "status": dist.status}
 
 
+def _check_commission_cover(rows, wd):
+    """Commissions marked paid through a withdrawal: the withdrawal never pays more than its own amount, and
+    all the broker's paid commissions never exceed what its completed withdrawals paid out. (A withdrawal
+    does not record which money it spent — commissions or other proceeds — so this is the tightest check the
+    records allow; `linking.settle_commissions_fifo` keeps matching commissions to withdrawals.)"""
+    from apps.broker.models import BrokerCommission
+    from apps.wallets.models import Withdrawal
+
+    # a withdrawal spends what was in the wallet when it was requested (the balance is debited then, and
+    # FIFO orders by that debit) — not a commission that accrued after it, even if it completed later
+    requested_at = wd.created_at
+    later = [c for c in rows if requested_at and c.created_at and c.created_at > requested_at]
+    if later:
+        raise ApprovalError(f"Commission {ref(later[0])} accrued after withdrawal {wd.reference or ref(wd)} "
+                            f"was paid out, so that withdrawal did not pay it.", "date")
+    asked = sum((c.commission for c in rows), Decimal("0"))
+    selected = [c.pk for c in rows]
+    # payouts already marked against this withdrawal (fixed by hand; FIFO matches are not, and are
+    # re-matched around them by `settle_commissions_fifo`)
+    marked = BrokerCommission.objects.filter(paid_via_withdrawal=wd, status="paid").exclude(
+        payout_reference="").exclude(pk__in=selected).aggregate(s=models.Sum("commission"))["s"] or Decimal("0")
+    if marked + asked > Decimal(wd.amount):
+        raise ApprovalError(f"Withdrawal {wd.reference or ref(wd)} paid out {Decimal(wd.amount):.2f} USD and "
+                            f"{marked:.2f} USD of it is already marked as paying other commissions, so it cannot "
+                            f"cover {asked:.2f} USD.", "amount")
+    broker_id = rows[0].broker_id
+    # commissions paid through a withdrawal (an older payout made outside the wallet is not counted here)
+    paid = BrokerCommission.objects.filter(broker_id=broker_id, status="paid",
+                                           paid_via_withdrawal__isnull=False).exclude(
+        pk__in=selected).aggregate(s=models.Sum("commission"))["s"] or Decimal("0")
+    out = Withdrawal.objects.filter(user_id=rows[0].broker.user_id, status="completed").aggregate(
+        s=models.Sum("amount"))["s"] or Decimal("0")
+    if paid + asked > Decimal(out):
+        raise ApprovalError(f"The broker's completed withdrawals paid out {Decimal(out):.2f} USD and {paid:.2f} USD "
+                            f"of commissions are already paid, so {asked:.2f} USD more cannot be marked paid.",
+                            "amount")
+
+
 def _prep_commission(payload):
     from apps.broker.models import BrokerCommission
 
@@ -435,6 +473,7 @@ def _prep_commission(payload):
             raise ApprovalError("Enter the reference of the broker's completed wallet withdrawal that paid "
                                 "these commissions.", "withdrawal_required")
         withdrawal_id = str(wd.pk)
+        _check_commission_cover(rows, wd)
     total = sum((c.commission for c in rows), Decimal("0"))
     clean = {"action": action, "commission_ids": [str(c.pk) for c in rows],
              "payout_reference": (payload.get("payout_reference") or "").strip()[:120],
@@ -449,10 +488,21 @@ def _prep_commission(payload):
 def _exec_commission(req):
     from apps.broker.models import BrokerCommission
 
+    from apps.broker.models import BrokerProfile
+
     p = req.payload
     now = timezone.now()
-    qs = BrokerCommission.objects.select_for_update().filter(pk__in=p["commission_ids"])
-    rows = list(qs)
+    # One lock order everywhere: the broker, then all its commissions in the order
+    # `settle_commissions_fifo` takes them — so this and a FIFO run (here or after another commit)
+    # wait for each other instead of deadlocking.
+    brokers = sorted({str(b) for b in BrokerCommission.objects.filter(pk__in=p["commission_ids"])
+                      .values_list("broker_id", flat=True)})
+    list(BrokerProfile.objects.select_for_update().filter(pk__in=brokers).order_by("pk"))
+    list(BrokerCommission.objects.select_for_update().filter(broker_id__in=brokers)
+         .order_by("broker_id", "created_at", "id"))
+    rows = list(BrokerCommission.objects.filter(pk__in=p["commission_ids"]))
+    if len(rows) != len(set(p["commission_ids"])):
+        raise ApprovalError("Some commissions no longer exist.", "state")
     if p["action"] == "approve":
         if any(c.status != "accrued" for c in rows):
             raise ApprovalError("Some commissions changed state since the request.", "state")
@@ -467,14 +517,31 @@ def _exec_commission(req):
     else:
         if any(c.status == "paid" for c in rows):
             raise ApprovalError("Some commissions were paid since the request.", "state")
+        # paid when the money left: the withdrawal's own payout date
+        from apps.wallets.models import Withdrawal
+
+        wd = None
+        if p.get("withdrawal_id"):
+            # checked again now, with the broker locked (above): another request may have been carried
+            # out since this one was filed, or the withdrawal may no longer be completed
+            wd = Withdrawal.objects.select_for_update().filter(pk=p["withdrawal_id"]).first()
+            if wd is None or wd.status != "completed":
+                raise ApprovalError("The withdrawal is no longer completed.", "state")
+            _check_commission_cover(rows, wd)
+        paid_at = (wd.processed_at if wd and wd.processed_at else None) or now
         for c in rows:
             if c.status == "accrued":
                 c.approved_at, c.approved_by = now, req.checker
-            c.status, c.paid_at, c.paid_amount = "paid", now, c.commission
+            c.status, c.paid_at, c.paid_amount = "paid", paid_at, c.commission
             c.payout_reference = p["payout_reference"]
             c.paid_via_withdrawal_id = p.get("withdrawal_id") or None
             c.save(update_fields=["status", "approved_at", "approved_by", "paid_at", "paid_amount",
                                   "payout_reference", "paid_via_withdrawal"])
+        # the broker's other commissions are matched again around this payout (its money is now taken)
+        from .linking import settle_commissions_fifo
+
+        for broker_id in {c.broker_id for c in rows}:
+            settle_commissions_fifo(broker_id)
     return {"updated": len(rows), "status": "approved" if p["action"] == "approve" else "paid"}
 
 

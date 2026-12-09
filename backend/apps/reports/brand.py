@@ -695,11 +695,17 @@ class Doc:
                 if not col.raw:
                     val = tr_value(val)
                 size = 8.2
-                if col.wrap:
+                # a date too long for its column ("09 ديسمبر 2026") goes on two lines rather than being cut
+                long_date = col.fmt == "date" and width(val, "Helvetica", 6.6) > cw - 2 * pad
+                if col.wrap or long_date:
+                    if long_date:
+                        size = 6.6
                     lines = [clip(ln, "Helvetica", size, cw - 2 * pad)
                              for ln in wrap(val, "Helvetica", size, cw - 2 * pad, max_lines=2)]
                 else:
-                    size = fit_size(val, "Helvetica", size, cw - 2 * pad, 6.6)
+                    # a figure may shrink further than text: it must never be cut ("170,…")
+                    numeric = col.fmt in ("money", "signed", "int", "pct")
+                    size = fit_size(val, "Helvetica", size, cw - 2 * pad, 5.4 if numeric else 6.6)
                     lines = [clip(val, "Helvetica", size, cw - 2 * pad)]
                 n_lines = max(n_lines, len(lines))
                 cells.append((lines, size))
@@ -739,8 +745,9 @@ class Doc:
                 val = show(val, col.fmt) if numeric or col.raw else str(tr_value(val))
                 tx = cx0 + cw - pad if col.align == "right" else cx0 + pad
                 # A label ("Total") may run over its narrow column; the next ones are figures.
-                draw(c, tx, self.y - 6, clip(val, "Helvetica-Bold", 8.6, cw - 2 * pad) if numeric else val,
-                     "Helvetica-Bold", 8.6, INK, col.align)
+                size = fit_size(val, "Helvetica-Bold", 8.6, cw - 2 * pad, 5.4) if numeric else 8.6
+                draw(c, tx, self.y - 6, clip(val, "Helvetica-Bold", size, cw - 2 * pad) if numeric else val,
+                     "Helvetica-Bold", size, INK, col.align)
             self.y -= 24
         self.y -= 10
 

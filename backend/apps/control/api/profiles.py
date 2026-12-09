@@ -46,6 +46,23 @@ def _trace(label, chain=True):
     return out
 
 
+
+def _buyer_split_plan(deal):
+    """The plan a part-of-plan deal gave its buyer: split from the deal's plan, for the same units, in the same
+    sale (the plan is created a moment before the deal is completed). None when it cannot be told apart —
+    e.g. the buyer since passed that plan on whole — so no section rather than another plan's installments."""
+    from datetime import timedelta
+
+    from apps.installments.models import InstallmentPlan
+
+    if not (deal.plan_part and deal.plan_id and deal.buyer_id and deal.completed_at):
+        return None
+    pid = (InstallmentPlan.objects.filter(
+        split_from_id=deal.plan_id, investor_id=deal.buyer_id, units_total=deal.token_amount,
+        acquired_at__lte=deal.completed_at, acquired_at__gte=deal.completed_at - timedelta(minutes=5))
+        .order_by("-acquired_at").values_list("pk", flat=True).first())
+    return {"plan_id": str(pid)} if pid else None
+
 RELATED = {
     "investor": [
         ("purchases", "purchases", lambda u: {"user_id": u.pk}),
@@ -95,14 +112,21 @@ RELATED = {
         ("commissions", "commissions", lambda p: {"property_slug": p.slug}),
         ("contracts", "contracts", lambda p: {"property_id": p.pk}),
         ("leads", "broker_leads", lambda p: {"property_id": p.pk}),
+        ("phases", "construction_phases", lambda p: {"property_id": p.pk}),
+        ("milestones", "construction_milestones", lambda p: {"property_id": p.pk}),
         ("exceptions", "exceptions", lambda p: {"property_id": p.pk}),
         ("platform_ledger", "platform_ledger", lambda p: {"property_id": p.pk}),
     ],
-    "project": [("properties", "properties", lambda o: {"project_id": o.pk})],
+    "project": [("properties", "properties", lambda o: {"project_id": o.pk}),
+                # M05-C1: completion milestones of its properties
+                ("phases", "construction_phases", lambda o: {"property__project_id": o.pk}),
+                ("milestones", "construction_milestones", lambda o: {"property__project_id": o.pk})],
     # C9: their properties' sales and installments, what was credited to them, their wallet and payouts.
     "developer": [
         ("properties", "properties", lambda d: {"developer_account_id": d.pk}),
         ("projects", "projects", lambda d: {"developer_id": d.pk}),
+        ("phases", "construction_phases", lambda d: {"property__developer_account_id": d.pk}),
+        ("milestones", "construction_milestones", lambda d: {"property__developer_account_id": d.pk}),
         ("purchases", "purchases", lambda d: {"property__developer_account_id": d.pk}),
         ("installments", "installments", lambda d: {"plan__property__developer_account_id": d.pk}),
         ("platform_ledger", "platform_ledger", lambda d: {"party_id": d.user_id}),
@@ -170,7 +194,17 @@ RELATED = {
     ],
     "wallet": [("entries", "wallet_entries", lambda o: {"balance_id": o.pk})],
     "lp_deal": [("positions", "lp_positions", lambda o: {"listing_id": o.pk}), *_trace("lp.lpmarketlisting")],
-    "secondary_deal": [*_trace("secondary_market.secondarymarketlisting")],
+    # M07-C6: the deal in the ownership register — what the seller and the buyer hold of the property now;
+    # M07-C5: an installment position's plan, whose installments the buyer took over
+    "secondary_deal": [
+        ("seller_holding", "holdings", lambda o: {"wallet__user_id": o.seller_id, "property_id": o.property_id}),
+        ("buyer_holding", "holdings",
+         lambda o: {"wallet__user_id": o.buyer_id, "property_id": o.property_id} if o.buyer_id else None),
+        ("plan_installments", "installments", lambda o: {"plan_id": o.plan_id} if o.plan_id else None),
+        # a part of a plan: the buyer's share became a plan of its own, split from the seller's
+        ("buyer_plan_installments", "installments", _buyer_split_plan),
+        *_trace("secondary_market.secondarymarketlisting"),
+    ],
     "transfer": [("certificates", "certificates", lambda o: {"transfer_id": o.pk})],
 }
 
@@ -182,6 +216,10 @@ SECTION_TITLES = {
     "bank_lines": ("Bank statement lines matched to it", "حركات كشف الحساب المطابقة له"),
     "sales": ("Sold on the secondary market", "المباع في السوق الثانوي"),
     "purchases_secondary": ("Bought on the secondary market", "المشترى من السوق الثانوي"),
+    "seller_holding": ("The seller's holding of the property now", "حيازة البائع من العقار الآن"),
+    "buyer_holding": ("The buyer's holding of the property now", "حيازة المشتري من العقار الآن"),
+    "plan_installments": ("Installments of the plan sold, as they stand now", "أقساط الخطة المباعة كما هي الآن"),
+    "buyer_plan_installments": ("The buyer's installments taken from this plan", "أقساط المشتري المنقولة من هذه الخطة"),
     "lp_sales": ("Exit requests — sold or offered to liquidity providers",
                  "طلبات التخارج — المباع أو المعروض لمزودي السيولة"),
     "transfers_sent": ("Transfers & gifts sent", "التحويلات والهدايا المرسلة"),
@@ -283,8 +321,10 @@ class ProfileView(ControlView):
         label = obj._meta.label_lower
         sections = []
         for key, dkey, pin in RELATED.get(ent, []):
-            rds = all_datasets()[dkey]
-            sections.append(section_summary(g, key, rds, pin(obj)))
+            pins = pin(obj)
+            if pins is None:      # not applicable to this record (e.g. no buyer yet, no installment plan)
+                continue
+            sections.append(section_summary(g, key, all_datasets()[dkey], pins))
         sections.append(section_summary(g, "audit", all_datasets()["audit"], _audit(label)(obj)))
         by_key = {f["key"]: f["value"] for f in fields}
         title = None

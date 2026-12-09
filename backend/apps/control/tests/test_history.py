@@ -83,7 +83,7 @@ class HistoryTests(TestCase):
     # ------------------------------------------------------------------ dictionary
     def test_dictionary_seeded_from_registry_and_edits_kept(self):
         r = client(self.cs).get("/api/control/dictionary/").json()           # every role may read
-        self.assertEqual(r["kpis"], 36)
+        self.assertEqual(r["kpis"], 38)
         self.assertGreater(r["fields"], 500)
         e = DataDictionaryEntry.objects.get(key="kpi.k-07")
         self.assertIn("Primary", e.name_en)
@@ -105,7 +105,7 @@ class HistoryTests(TestCase):
         self.assertFalse(out["approved"])
         # the dictionary downloads like any list
         q = ds_base.query(ds_base.get("dictionary"), {"filters": {"kind": ["kpi"]}, "page_size": 1}, grant_for(self.fin))
-        self.assertEqual(q["total"], 36)
+        self.assertEqual(q["total"], 38)
 
     # ------------------------------------------------------------------ as of a date
     def test_as_of_a_past_date_shows_the_figures_then_not_now(self):

@@ -66,6 +66,12 @@ OFFERED_UNITS = dict(
                    "مباشرة؛ فارغة حيث لم يُسجَّل ذلك).")
 
 
+_BUYER_FEE = Case(When(fee_payer__in=["buyer", "both"], then=F("platform_fee_amount")), default=Value(0),
+                  output_field=MONEY)
+_SELLER_FEE = Case(When(fee_payer="seller", then=F("platform_fee_amount")), default=F("seller_fee_amount"),
+                   output_field=MONEY)
+
+
 @register
 class SecondaryDeals(Dataset):
     key, en, ar, module, entity = "secondary_deals", "Secondary market offers & deals", "عروض وصفقات السوق الثانوي", "M07", "secondary_deal"
@@ -99,10 +105,13 @@ class SecondaryDeals(Dataset):
             default=False, annot=ExpressionWrapper(F("token_amount") * F("unit_price") - F("total_value"), output_field=MONEY)),
         # D15: who carried the fee follows the deal's fee_payer (older listings: the seller paid it,
         # recorded in platform_fee_amount) — exactly the model's own buyer_fee rule.
-        Col("buyer_fee", "Buyer fee (USD)", "رسوم المشتري (دولار)", type="money", agg="sum", annot=Case(
-            When(fee_payer__in=["buyer", "both"], then=F("platform_fee_amount")), default=Value(0), output_field=MONEY)),
-        Col("seller_fee", "Seller fee (USD)", "رسوم البائع (دولار)", type="money", agg="sum", default=False, annot=Case(
-            When(fee_payer="seller", then=F("platform_fee_amount")), default=F("seller_fee_amount"), output_field=MONEY)),
+        Col("buyer_fee", "Buyer fee (USD)", "رسوم المشتري (دولار)", type="money", agg="sum", annot=_BUYER_FEE),
+        # shown by default: most deals carry the seller's fee only, so the buyer's alone would hide them
+        Col("seller_fee", "Seller fee (USD)", "رسوم البائع (دولار)", type="money", agg="sum", annot=_SELLER_FEE),
+        Col("fees", "Fees (USD)", "الرسوم (دولار)", type="money", agg="sum", default=False,
+            annot=ExpressionWrapper(_BUYER_FEE + _SELLER_FEE, output_field=MONEY),
+            description_en="All the fees charged on the deal: the buyer's and the seller's.",
+            description_ar="كل الرسوم المحصلة على الصفقة: رسوم المشتري ورسوم البائع."),
         Col("fee_payer", "Fee paid by", "الرسوم على", type="status", field="fee_payer", default=False,
             choices=choices_of(SecondaryMarketListing, "fee_payer")),
         Col("lp_share", "LP's fee share (USD)", "حصة مزود السيولة (دولار)", type="money", field="lp_fee_share_amount",
@@ -503,9 +512,12 @@ def _commission_tranche():
 
 def _commission_settlement():
     """How a commission was settled: the broker's bank or crypto withdrawal that paid it out, or a payout
-    finance recorded with its reference; otherwise not paid yet."""
+    recorded with its reference. Not paid yet but already (partly) withdrawn by the broker — commissions are
+    credited to the wallet at accrual, so the broker can cash them out before approval — says so."""
     return Case(When(status="paid", paid_via_withdrawal__isnull=False, then=F("paid_via_withdrawal__method")),
                 When(status="paid", then=Value("recorded")),
+                When(paid_amount__gte=F("commission"), commission__gt=0, then=Value("withdrawn_early")),
+                When(paid_amount__gt=0, then=Value("partly")),
                 default=Value("unpaid"), output_field=CharField())
 
 
@@ -545,13 +557,20 @@ class Commissions(Dataset):
         Col("remaining", "Remaining (USD)", "المتبقي (دولار)", type="money", agg="sum",
             annot=ExpressionWrapper(F("commission") - F("paid_amount"), output_field=MONEY)),
         Col("paid_at", "Paid", "تاريخ الدفع", type="datetime", field="paid_at"),
-        # the withdrawal that paid it (opens it), or the transfer reference finance recorded
-        Col("payout", "Payout reference", "مرجع الصرف", type="ref", value=lambda o: (
-            o.paid_via_withdrawal.reference if o.paid_via_withdrawal_id else o.payout_reference),
+        # the broker's withdrawal that paid it out (opens it)
+        Col("payout", "Withdrawal", "عملية السحب", type="ref",
+            value=lambda o: o.paid_via_withdrawal.reference if o.paid_via_withdrawal_id else "",
             link=("withdrawal", "paid_via_withdrawal_id")),
+        # M06-C5: the bank / chain reference of that payout (set when the withdrawal was closed); for a
+        # payout recorded without a withdrawal, the reference recorded with it
+        Col("transfer_ref", "Transfer reference", "مرجع التحويل", category="bank",
+            annot=Coalesce(NullIf(F("paid_via_withdrawal__payout_reference"), Value("")),
+                           NullIf(F("payout_reference"), Value("")), Value(""), output_field=CharField())),
         Col("settlement", "Settled by", "طريقة التسوية", type="status", annot=_commission_settlement(),
             choices={"bank": ("Bank withdrawal", "سحب بنكي"), "crypto": ("Crypto withdrawal", "سحب كريبتو"),
                      "recorded": ("Payout recorded by finance", "صرف سجّلته المالية"),
+                     "withdrawn_early": ("Withdrawn by the broker before approval", "سحبها الوسيط قبل الاعتماد"),
+                     "partly": ("Partly withdrawn by the broker", "سحب الوسيط جزءاً منها"),
                      "unpaid": ("Not paid yet", "لم تُصرف بعد")}),
         # M06-C5: the account the payout went to — a bank account, or a crypto wallet for a crypto withdrawal
         Col("bank", "Paid to (account)", "الحساب المحوَّل إليه", field="paid_via_withdrawal__destination_label",
@@ -559,7 +578,11 @@ class Commissions(Dataset):
         Col("legacy", "Legacy record", "سجل قديم", type="bool", field="is_legacy", default=False),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerCommission, "status")),
-               Filter("broker", "Broker", "الوسيط", "choice", field="broker_id", choices=_broker_choices)]
+               Filter("broker", "Broker", "الوسيط", "choice", field="broker_id", choices=_broker_choices),
+               # what the brokers register's "Paid out" adds up: any money already paid out, whatever the status
+               Filter("paid_out", "Money paid out", "صُرف منها مبلغ", "bool",
+                      apply=lambda qs, v: qs.filter(paid_amount__gt=0) if v in (True, "true", "1")
+                      else qs.filter(paid_amount__lte=0))]
 
     def base_queryset(self):
         return BrokerCommission.objects.select_related("broker", "investment__user", "paid_via_withdrawal")

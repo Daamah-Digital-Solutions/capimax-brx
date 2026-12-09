@@ -258,9 +258,36 @@ class GatewayEvents(Dataset):
         return PaymentEvent.objects.select_related("payment")
 
 
+def _credit_hook(kind):
+    def hook(qs, v):
+        from apps.developer.models import DeveloperProfile
+        from apps.owner.models import OwnerProfile
+
+        from .parties import party_credit_hook
+
+        return party_credit_hook(DeveloperProfile if kind == "developer" else OwnerProfile)(qs, v)
+    return hook
+
+
+def _party_name(kind, pk):
+    from apps.developer.models import DeveloperProfile
+    from apps.owner.models import OwnerProfile
+
+    model = DeveloperProfile if kind == "developer" else OwnerProfile
+    row = model.objects.filter(pk=pk).values_list("company_name", "contact_name").first()
+    name = (row[0] or row[1] or "") if row else ""
+    return (name, name) if name else None
+
+
 @register
 class PlatformLedger(Dataset):
     key, en, ar, module, entity = "platform_ledger", "Platform ledger", "دفتر المنصة", "M09", "ledger"
+    # M05-T: what a developer's / owner's "Credited to it" adds up
+    pin_hooks = {"credited_to_developer": _credit_hook("developer"), "credited_to_owner": _credit_hook("owner")}
+    pin_labels = {"credited_to_developer": ("Sale proceeds credited to", "حصيلة البيع المضافة إلى",
+                                            lambda v: _party_name("developer", v)),
+                  "credited_to_owner": ("Sale proceeds credited to", "حصيلة البيع المضافة إلى",
+                                        lambda v: _party_name("owner", v))}
     date_field = "occurred_at"
     party_field = "party"
     test_field = "is_test"

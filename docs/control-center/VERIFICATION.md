@@ -671,6 +671,226 @@ Gaps found against the proposal text, and what was done:
   - The commission rate applied is 1.5% (the property's own rate), not the broker's 2%. This is the
     platform's rule: a property rate wins.
 
+
+### Independent review of M05 + M06 (at 547f45d) — findings and what was done (2026-12-09)
+Nine findings, each checked against the code before fixing:
+1. **M05-D — no developer / owner statement.** New reports R-51 / R-52 "Sales & settlements
+   statement", with the subject a developer / an owner. Four sections: its properties; the sales of
+   its properties' offering (the same records "units sold" and "sales" open); the proceeds credited to
+   its wallet; its withdrawals with destination and transfer reference. The statement shows the
+   wallet's opening / closing balance like the other statements. The record page of a developer /
+   owner has the statement button. A new `Section.live_only` keeps a statement section reading like
+   the register (test properties and test buyers left out even for the subject).
+2. **"Paid" did not open what it counted.** Commissions are credited to the broker's wallet at
+   accrual, so money can leave before approval (`settle_commissions_fifo` writes `paid_amount` on
+   accrued / approved rows). The figure is renamed "Paid out" / "المصروف" and opens every commission
+   with money paid out, whatever its status (new filter "Money paid out"). "Settled by" gains
+   "Withdrawn by the broker before approval" and "Partly withdrawn by the broker". New optional
+   columns "Accrued, not approved" and "Approved, not paid", each opening its records.
+3. **Payout reference, date and amount.**
+   - "Payout reference" was the withdrawal's own reference. It is now "Withdrawal" / "عملية السحب"
+     (opens it), and a new column "Transfer reference" / "مرجع التحويل" shows the bank / chain reference
+     of that payout (or, for a payout recorded without a withdrawal, the reference recorded with it).
+   - A commission marked paid takes the withdrawal's payout date, not the approval time.
+   - Marking paid is refused when the selected commissions exceed what the withdrawal paid out minus
+     what it already settles (message in English and Arabic).
+4. **Referred investors counted test accounts** while the list they open does not: now left out.
+5. **Test properties in developer / owner figures.** Supply, units sold, test units, remaining,
+   unique investors, sales, collected (upfront and installments), project and property counts now
+   leave out test properties, as the property register.
+6. **"Credited to it" counted proceeds of other parties' properties** (the platform credits the
+   account that submitted a property). First fixed by keeping only its own properties; the second
+   review (below) showed this hides real money, so it is settled as a wallet figure — see there.
+7. **M05-C1 completion milestones.** New datasets "Construction phases" (dates, progress, the phase's
+   published status, unit price in the phase, and a state: done / past its date / under way / not
+   started) and "Construction milestones" (reached once the property's construction progress gets to
+   the threshold). Shown on the project, property and developer profiles.
+8. **Units sold, sales and credited did not open their records** on developers / owners. Each opens
+   exactly what it adds up (purchases from the offering of its live properties; the ledger entries
+   above); the opened totals equal the figure.
+9. **Downloads.** R-37 and R-39 commission PDFs print the settlement and the transfer reference.
+   R-38 adds "Commissions by broker": commission, paid out, not paid yet.
+
+Found in the browser while checking these:
+- A developer without a company name showed an empty "Developer" in the property, project, purchase
+  and holding lists. It now reads by its contact name, as the developers register.
+- The R-51 PDF printed "170,…" and "169,…" in its totals and "09 ديسمبر 2…" in a date. In every PDF
+  (shared `apps/reports/brand.py`) a figure now shrinks to fit before it could ever be cut, and a date
+  too long for its column goes on two lines.
+
+Tests: `test_m05_m06_followup.py` (19 tests by the end of the five passes); `test_m06_review.py` updated for the "Withdrawal" /
+"Transfer reference" split; R-library test now lists R-01…R-52.
+Mutation check: 19 mutants (each fix undone in turn), all caught; the PDF fix fails its test with
+the old `brand.py`, and the date case fails without the date fix.
+Browser (AR), local data:
+- devjourney: units sold 22 opens 10 purchases, total 22 units / $2,200 (chip "المباع من عقارات
+  devjourney"). Demo Owner (test data on): credited $85,294 = $294 for Olaya Twin Towers + $85,000
+  recorded without a property; Demo Developer $200 for Riyadh Skyline Tower.
+- Riyadh Boulevard Phase Project: "مراحل الإنشاء" 4 — الموقع والأساسات منجزة 100%، البناء الإنشائي قيد
+  التنفيذ 42%، الواجهة والأنظمة / التسليم لم تبدأ.
+- R-51 for devjourney (PDF, AR): 2 pages; properties 170,000 / 22 / 203 / 169,775 / $2,200 in full;
+  sales of its properties total 22 units / $2,200, the same as the register.
+
+### M07 — Secondary market (proposal p. 10; browser, AR, 2026-12-09)
+Gaps found against the proposal text, and what was done:
+- **M07-C1, dashboard (M07-S1):** "completed deals" and "fees" were missing. New K-37 "Completed
+  secondary deals" (by completion date) and K-38 "Secondary trading fees" (buyers' fees plus sellers'
+  fees, shown as parts). The screen shows K-19, K-20, K-37, K-38, K-21; the primary settlement time
+  that sat there is not a secondary-market figure and left it.
+- **M07-C3, each deal:** the seller's fee is shown by default next to the buyer's, with a "Fees"
+  column for both (optional).
+- **M07-C4 / C5 / C6, deal profile (M07-S3):** opens the seller's and the buyer's holding of the
+  property as they stand now; for an installment position, the installments of the plan sold; for a
+  part of a plan, the buyer's installments taken from it (the buyer's plan split from the seller's).
+  Wallet entries, chain transactions and exceptions as before. A deal with no buyer yet has no
+  buyer section.
+- **M07-D, R-21:** the deals statement carries seller's cash, both fees and the fees total; its PDF
+  prints ref, completed, seller, buyer, property, units, value, fees, status.
+- **M07-S4, analytics (browser):**
+  - "Average execution time by month" showed "No records in this period" with 3 completed deals:
+    they executed within minutes, so the average is 0 and the chart took 0 for no activity. An average
+    is now empty only where there were no records; months without deals show a gap, not "0 hours".
+  - The month labels ran into each other in the narrow card; overlapping labels are now skipped.
+- **Tests:** `test_m07_review.py`, 5 tests, including a real partial plan sale
+  (`create_part_listing` + `purchase_listing`) where the seller's and the buyer's installments add up
+  to the original plan. KPI tests now count 38.
+- **Mutation check (M07), 8 mutants, all caught.** The first run left one alive (the buyer's holding
+  read for the seller); the test now checks the buyer's own units, and the mutant fails.
+- **Browser (AR):** offers register — SMD-C4153168B90E split-seller → split-buyer, 2 units, $210,
+  seller's cash $56, buyer's fee $0.56, completed. Its profile: seller's holding 1, buyer's holding 1,
+  plan installments 6, buyer's installments 6; figures: installments moved $154, fees $0.56.
+  Analytics: points in June and November only.
+
+### Second independent review (M05–M07 working tree) — findings and what was done (2026-12-09)
+1. **Two pending payout requests on one withdrawal could both pass** the "does it cover them" check
+   (checked only when filed). It is now checked again when the request is carried out, with the
+   withdrawal row locked. Test: two $20 commissions on a $30 withdrawal — the second is refused and
+   stays approved.
+2. **"Credited to it" could lose real wallet credits.** Proceeds go to the account that submitted the
+   property; if the property is later linked to another developer / owner, the money showed in no
+   register and credited − withdrawn no longer matched the wallet. "Credited to it" is now a wallet
+   figure, like "Withdrawn" and "Wallet balance now": every sale proceeds credit to its wallet,
+   test properties left out; the description says so in both languages. Local data: Demo Owner
+   $85,294, Demo Developer $200 (unchanged).
+3. **With test data shown, "units sold" opened a test buyer's purchases** the figure leaves out. The
+   drill leaves them out whatever the toggle.
+4. **A construction phase read "past its date" on its own due day** (a date compared with a
+   timestamp). It now compares with today's date. Test: a phase due today reads "under way".
+5. **A deal's buyer installments opened every part the buyer bought of the plan.** It now opens the
+   plan that sale created (split from the plan, for the buyer and units, created in that sale). Test:
+   two 3-unit parts of the same plan to the same buyer — each deal opens its own plan.
+6. Smaller: the R-37 / R-39 commission PDFs keep "Not paid yet" (and R-39 the payout date); R-37
+   "By status" adds "Not paid yet"; R-39 adds "Commissions by stage" (accrued → approved → paid with
+   what remains, M06-C4); the project name in the phase / milestone lists reads in Arabic.
+
+Mutation check: 8 mutants, all caught after one test change. The first run let one live: the buyer's
+split chosen without the time condition. The test bought 3 then 2 units, so the unit count alone told
+the plans apart. With two 3-unit parts it is caught, and so is the reversed ordering.
+
+### Third independent pass (on the second-review fixes) — findings and what was done (2026-12-09)
+Confirmed correct by the reviewer: the lock holds until the approval commits (`approve()` wraps
+`execute` in `transaction.atomic()`), the sold drill, the phase date, the Arabic project name
+fallback, the split-plan choice, the R-37 / R-39 columns and grouped section, and the PDF changes.
+Fixed:
+1. **An entry's test flag is written once.** A property made live after it sold keeps test-flagged
+   entries; the figure counted them (by the property's flag now) but the list and R-51 / R-52 hid
+   them. The credited drill now opens with test entries shown (the pin itself leaves out test
+   properties), and the statement's ledger section reads the same way.
+2. **A link to no developer / owner opened every entry recorded without a party.** It now opens
+   nothing.
+3. **The withdrawal cover check.** Counting a whole commission against the last withdrawal that
+   finished it (FIFO keeps only the last) wrongly refused a valid payout. The check is now:
+   - the selected commissions do not exceed the withdrawal's own amount;
+   - all the broker's paid commissions do not exceed what its completed withdrawals paid out.
+
+   It is checked when filed, and again when carried out with the broker locked. A withdrawal that
+   is no longer completed is refused at that point. A withdrawal does not record which money it
+   spent (commissions or other proceeds), so this is the tightest check the records allow.
+   `settle_commissions_fifo` keeps a payout marked by hand fixed and reserves its money first (by
+   design). A commission it matched itself goes back to "approved" only if it is really no longer
+   covered.
+
+Tests: a stale test flag; a link to no developer; a $20 commission finished across a $15 and a $25
+withdrawal, after which a second $20 marked paid against the $25 one is accepted and a third is
+refused; a withdrawal failed after the request. Mutation check: 7 mutants, all caught.
+
+### Fourth independent pass (the payout check) — findings and what was done (2026-12-09)
+Confirmed correct: the broker lock lasts until the approval commits; there is no lock-order
+inversion with FIFO (which locks only commission rows); no existing path is now wrongly refused; the
+Arabic messages match; the credited figure, its drill and the R-51 / R-52 ledger section select the
+same entries; the drill's `include_test` reaches the list.
+Fixed:
+1. **The withdrawal's own limit did not count payouts already marked against it** (80 then 50 on a
+   $100 withdrawal both passed). It now counts them: what is already marked by hand on that withdrawal
+   plus the request must not exceed its amount. Matches FIFO made itself are not "marked" (no
+   reference), so the earlier false refusal stays fixed.
+2. **The broker's other commissions were not matched again after a payout was marked**, so a
+   commission whose money the payout took kept showing as covered until the next movement. FIFO now
+   runs right after, in the same transaction.
+3. Also: the withdrawal is locked when re-read at execution. A payout recorded before payouts had to
+   go through a withdrawal (a reference, no withdrawal) never left the wallet, so it is not counted
+   against the broker's withdrawals.
+
+Tests: a second $20 by hand on a $30 withdrawal is refused; marking a payout un-covers, at once, the
+commission whose credit that withdrawal had spent; an older outside payout does not block the next.
+Mutation check: 4 mutants, all caught.
+
+### Fifth independent pass (marking commissions paid) — findings and what was done (2026-12-09)
+Confirmed correct:
+- FIFO never undoes or changes a payout marked by hand. It is fixed; its money is set aside from its
+  withdrawal before the others are matched.
+- FIFO matches leave the reference empty (the model default; only marking by hand writes it).
+- The withdrawal is re-read under a lock, and "completed" is final.
+- A failed check rolls everything back (savepoint).
+- The Arabic messages match.
+
+Fixed:
+1. **Lock order.** Carrying out a request locked only the selected commissions (unordered), then FIFO
+   locked all the broker's commissions in order. Two requests for one broker could deadlock. Now:
+   - the broker is locked first;
+   - then all its commissions, in the order FIFO takes them;
+   - for both approving and marking paid.
+
+   This rests on reading; a deadlock cannot be reproduced reliably in a unit test.
+2. **A withdrawal could be marked as paying a commission that accrued after it.** Refused now ("accrued
+   after withdrawal … was paid out"), in English and Arabic.
+3. **A request whose commissions were deleted since** is refused instead of failing or paying the rest.
+
+Tests:
+- the date rule;
+- deleted commissions;
+- money FIFO already matched to one commission cannot pay another (the broker's withdrawals paid out
+  $20 and $20 is paid);
+- the earlier tests set up in time order (a commission accrues before the withdrawal that pays it).
+
+Mutation check: 7 mutants on the payout checks, all caught.
+
+### Sixth independent pass (lock order and the date rule) — findings and what was done (2026-12-09)
+Confirmed correct:
+- No lock-order cycle remains with FIFO, the on-commit FIFO runs, `credit_broker_share` or the
+  withdrawal flows.
+- A commission written at the same moment waits for the broker lock (inserting one takes a key-share
+  lock on its broker row).
+- Re-reading the selected rows after the locks is current (READ COMMITTED).
+- Installment commissions, older rows and time zones are not wrongly refused.
+- Both new Arabic messages match.
+
+Fixed:
+- **The date rule now compares with the time the withdrawal was requested.** The balance is debited
+  then, and FIFO orders by that debit. It no longer uses the time it was completed. A withdrawal
+  requested before a commission accrued, and completed after, cannot be marked as having paid it.
+- Tested. The mutant (cutoff at completion) is caught.
+
+Browser (AR): the brokers register shows referred investors, referred properties, commissions, "paid
+out" and "not paid out yet", with totals.
+
+Full suite after all of the above (2026-12-09): `apps.control apps.reports apps.installments
+apps.secondary_market apps.investments apps.lp apps.transfers apps.certificates apps.broker
+apps.wallets` — **747 tests, OK**. One earlier run failed once in
+`installments.WaveDDefaultForfeitureTests` because the public BSC testnet RPC did not answer; that
+test does not touch this code, passed alone, and passed in the full re-run. TypeScript check of
+`src/control`: clean. Mutation checks across the six passes: every mutant caught.
+
 ---
 
 ## Local test data created during verification (local DB only — never on the server)

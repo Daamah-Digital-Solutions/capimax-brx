@@ -24,7 +24,7 @@ from apps.wallets.models import (
 
 from .base import Col, Dataset, Filter, register
 from .helpers import ZERO, choices_of, hours_between, property_names, ref_col, sub_count, sub_sum
-from .parties import sold_at_expr
+from .parties import party_sold_hook, sold_at_expr
 
 MONEY = DecimalField(max_digits=20, decimal_places=2)
 
@@ -72,9 +72,24 @@ _TAKEN_PAID = _TAKEN_CASH + sub_sum(InstallmentPayment, "plan", "amount", on="as
 _DOWN = Coalesce(F("down_payment_amount"), ZERO)
 
 
+def _dev_name(pk):
+    from .control import _party_name
+    return _party_name("developer", pk)
+
+
+def _owner_name(pk):
+    from .control import _party_name
+    return _party_name("owner", pk)
+
+
 @register
 class Purchases(Dataset):
     key, en, ar, module, entity = "purchases", "Purchases", "عمليات الشراء", "M02", "investment"
+    # M05-T: what a developer's / owner's "units sold" and "sales" add up
+    pin_hooks = {"sold_of_developer": party_sold_hook("developer_account"),
+                 "sold_of_owner": party_sold_hook("owner_links__owner")}
+    pin_labels = {"sold_of_developer": ("Sold from the properties of", "المباع من عقارات", lambda v: _dev_name(v)),
+                  "sold_of_owner": ("Sold from the properties of", "المباع من عقارات", lambda v: _owner_name(v))}
     description_en = "Every purchase of units: primary sales, market purchases and units received."
     description_ar = "كل عمليات شراء الوحدات: البيع الأولي والشراء من السوق والوحدات المستلمة."
     date_field = "created_at"
@@ -97,7 +112,7 @@ class Purchases(Dataset):
         Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
         Col("property_country", "Property country", "دولة العقار", type="country", field="property__country",
             default=False),
-        Col("developer", "Developer", "المطور", field="property__developer_account__company_name",
+        Col("developer", "Developer", "المطور", annot=Coalesce(NullIf(F("property__developer_account__company_name"), Value("")), F("property__developer_account__contact_name"), output_field=CharField()),
             link=("developer", "property__developer_account_id"), default=False),
         Col("channel", "Channel", "القناة", type="status", field="payment_method"),
         Col("units", "Units", "الوحدات", type="int", agg="sum",
@@ -681,7 +696,8 @@ class Holdings(Dataset):
             description_en="Units × the property's current unit price.",
             description_ar="الوحدات × سعر الوحدة الحالي للعقار."),
         Col("developer", "Developer", "المطور", annot=Subquery(
-            Property.objects.filter(slug=OuterRef("property_id")).values("developer_account__company_name")[:1]),
+            Property.objects.filter(slug=OuterRef("property_id")).values(
+                _dev=Coalesce(NullIf(F("developer_account__company_name"), Value("")), F("developer_account__contact_name"), output_field=CharField()))[:1]),
             default=False),
         Col("pct", "Ownership %", "نسبة الملكية %", type="percent", field="ownership_percentage"),
         Col("distributions", "Distributions received (USD)", "التوزيعات المستلمة (دولار)", type="money",

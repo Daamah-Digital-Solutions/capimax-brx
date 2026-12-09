@@ -51,12 +51,14 @@ interface Profile {
   sections: { key: string; dataset: string; en: string; ar: string; module: string; pin: Record<string, unknown>; total: number; totals: Record<string, unknown> }[];
 }
 
-// Statements downloadable from a profile (M02-D, M04-D, M06-D, M08-D).
+// Statements downloadable from a profile (M02-D, M04-D, M05-D, M06-D, M08-D).
 const STATEMENTS: Record<string, { code: string; en: string; ar: string }> = {
   investor: { code: "R-07", en: "Investor statement", ar: "كشف المستثمر" },
   property: { code: "R-12", en: "Buyers & holders statement", ar: "كشف المشترين والحائزين" },
   lp: { code: "R-25", en: "Provider account statement", ar: "كشف حساب المزود" },
   broker: { code: "R-39", en: "Broker statement", ar: "كشف الوسيط" },
+  developer: { code: "R-51", en: "Sales & settlements statement", ar: "كشف المبيعات والتسويات" },
+  owner: { code: "R-52", en: "Sales & settlements statement", ar: "كشف المبيعات والتسويات" },
 };
 
 const CATEGORY: Record<string, [string, string]> = {

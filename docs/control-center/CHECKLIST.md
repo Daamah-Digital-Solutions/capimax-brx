@@ -117,47 +117,47 @@ Capabilities:
 - [x] M04-D Download: buyers statement, holders register, price history — per property
 
 ## M05 — Developers & owners (6 screens)
-- [~] M05-S1 Developers register
-- [~] M05-S2 Developer profile
-- [~] M05-S3 Project profile
-- [~] M05-S4 Owners register
-- [~] M05-S5 Owner profile
-- [~] M05-S6 Listing requests
-- [~] M05-C1 Developer profile: data, documents, projects, properties under each project, project value, offering values, completion milestones
-- [~] M05-C2 Per developer: units offered/sold/remaining, unique investors, sales, collection, payables, settlements
-- [~] M05-C3 Open each project and move to its properties and their sales statements
-- [~] M05-C4 Owner profile: submitted properties, documents, status of each listing request, published properties, their value, units
-- [~] M05-C5 Payables, payments, settlements, and the bank account used in each transfer
-- [~] M05-T Trace: developer profile → project → property → sales statement → settlements
-- [~] M05-D Download: sales & settlements statement per developer or owner
+- [x] M05-S1 Developers register
+- [x] M05-S2 Developer profile
+- [x] M05-S3 Project profile
+- [x] M05-S4 Owners register
+- [x] M05-S5 Owner profile
+- [x] M05-S6 Listing requests
+- [x] M05-C1 Developer profile: data, documents, projects, properties under each project, project value, offering values, completion milestones
+- [x] M05-C2 Per developer: units offered/sold/remaining, unique investors, sales, collection, payables, settlements
+- [x] M05-C3 Open each project and move to its properties and their sales statements
+- [x] M05-C4 Owner profile: submitted properties, documents, status of each listing request, published properties, their value, units
+- [x] M05-C5 Payables, payments, settlements, and the bank account used in each transfer
+- [x] M05-T Trace: developer profile → project → property → sales statement → settlements
+- [x] M05-D Download: sales & settlements statement per developer or owner
 
 ## M06 — Brokers, referrals & commissions (5 screens)
-- [~] M06-S1 Brokers register
-- [~] M06-S2 Broker profile
-- [~] M06-S3 Referrals statement
-- [~] M06-S4 Commissions register
-- [~] M06-S5 Commission payouts
-- [~] M06-C1 Data, account status, referral codes, total referrals split across investors and properties
-- [~] M06-C2 Referrals statement with referred investors' and properties' names, date and status of each, resulting transactions and values
-- [~] M06-C3 Commission per transaction: basis, rate, value, currency, status
-- [~] M06-C4 Clear commission cycle: accrued → approved → paid, with remaining at each stage
-- [~] M06-C5 Date of each payout/withdrawal, bank account actually used, transfer reference
-- [~] M06-T Trace: total commissions → transactions that produced them → settlement method of each
-- [~] M06-D Download: referrals, commissions and settlements per broker; total report for all brokers
+- [x] M06-S1 Brokers register
+- [x] M06-S2 Broker profile
+- [x] M06-S3 Referrals statement
+- [x] M06-S4 Commissions register
+- [x] M06-S5 Commission payouts
+- [x] M06-C1 Data, account status, referral codes, total referrals split across investors and properties
+- [x] M06-C2 Referrals statement with referred investors' and properties' names, date and status of each, resulting transactions and values
+- [x] M06-C3 Commission per transaction: basis, rate, value, currency, status
+- [x] M06-C4 Clear commission cycle: accrued → approved → paid, with remaining at each stage
+- [x] M06-C5 Date of each payout/withdrawal, bank account actually used, transfer reference
+- [x] M06-T Trace: total commissions → transactions that produced them → settlement method of each
+- [x] M06-D Download: referrals, commissions and settlements per broker; total report for all brokers
 
 ## M07 — Secondary market (4 screens)
-- [ ] M07-S1 Secondary market dashboard
-- [ ] M07-S2 Offers register
-- [ ] M07-S3 Deal profile
-- [ ] M07-S4 Trading analytics
-- [ ] M07-C1 Offers by status, sellers/buyers unique, completed deals, units traded, trade value and fees
-- [ ] M07-C2 Analysis by property and period; time between offer publication and deal execution
-- [ ] M07-C3 Deal profile: who sold to whom, property, units offered/sold, unit price, value, fees, settlement status
-- [ ] M07-C4 Partial exit: what the investor sold and what remained in holding
-- [ ] M07-C5 Deal impact on outstanding installments of seller and buyer when tied to a plan
-- [ ] M07-C6 Deal linked to wallet entries, ownership record and blockchain transaction
-- [ ] M07-T Trace: deal → seller entry & buyer entry → blockchain tx on BscScan
-- [ ] M07-D Download: deals statement by property, period, status
+- [x] M07-S1 Secondary market dashboard
+- [x] M07-S2 Offers register
+- [x] M07-S3 Deal profile
+- [x] M07-S4 Trading analytics
+- [x] M07-C1 Offers by status, sellers/buyers unique, completed deals, units traded, trade value and fees
+- [x] M07-C2 Analysis by property and period; time between offer publication and deal execution
+- [x] M07-C3 Deal profile: who sold to whom, property, units offered/sold, unit price, value, fees, settlement status
+- [x] M07-C4 Partial exit: what the investor sold and what remained in holding
+- [x] M07-C5 Deal impact on outstanding installments of seller and buyer when tied to a plan
+- [x] M07-C6 Deal linked to wallet entries, ownership record and blockchain transaction
+- [x] M07-T Trace: deal → seller entry & buyer entry → blockchain tx on BscScan
+- [x] M07-D Download: deals statement by property, period, status
 
 ## M08 — Liquidity providers & liquidity market (5 screens)
 - [ ] M08-S1 Liquidity market dashboard

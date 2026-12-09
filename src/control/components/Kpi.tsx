@@ -8,7 +8,7 @@ import { capi } from "../api";
 import { useControl } from "../ControlContext";
 import { bi, drillPath } from "../drill";
 import { fmtDateTime, fmtUnit, toNum } from "../format";
-import type { Chart, Kpi, KpiDefinition } from "../types";
+import type { Chart, ChartRow, Kpi, KpiDefinition } from "../types";
 
 export function useKpiDefs() {
   return useQuery({
@@ -266,15 +266,23 @@ export function ChartCard({ c, height = 260, className }: { c: Chart; height?: n
   const main = c.series[0];
   const allRows = c.rows.map((r) => {
     const o: Record<string, unknown> = { name: rowLabel(r, lang, c.by), _drill: r.drill, _sd: r.series_drill, share: r.share_pct };
-    c.series.forEach((s) => (o[s.key] = toNum(r.values[s.key]) ?? 0));
+    // an average over no records is empty, not 0: left as a gap so the line never reads "0 hours" for a
+    // month with no deals; a sum or count of nothing is 0
+    c.series.forEach((s) => (o[s.key] = toNum(r.values[s.key]) ?? (s.fn === "avg" ? null : 0)));
     return o;
   });
   // A time series starts at its first month with activity (a long "since launch" range would
   // otherwise draw years of empty months), and one with no activity at all shows the empty state.
   // Display only — totals and the records behind each point are unchanged.
   const isTime = !!c.by?.startsWith("period:");
-  const nonZero = (o: Record<string, unknown>) => c.series.some((s) => Number(o[s.key]) !== 0);
-  const first = isTime ? allRows.findIndex(nonZero) : 0;
+  // An average is empty (null) in a month with no records, so a month whose average is 0 still had
+  // activity (e.g. deals executed within minutes); a sum or count of 0 had none.
+  const active = (r: ChartRow) =>
+    c.series.some((s) => {
+      const v = r.values[s.key];
+      return v !== null && v !== undefined && (s.fn === "avg" || Number(v) !== 0);
+    });
+  const first = isTime ? c.rows.findIndex(active) : 0;
   const data = isTime ? (first < 0 ? [] : allRows.slice(Math.max(0, first - 1))) : allRows;
   // never more than ~12 labels on a time axis, so they cannot run into each other
   const tickEvery = isTime && data.length > 12 ? Math.ceil(data.length / 12) - 1 : 0;
@@ -363,7 +371,8 @@ export function ChartCard({ c, height = 260, className }: { c: Chart; height?: n
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="#EEF2F1" vertical={false} />
-                <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} interval={tickEvery} />
+                {/* in a narrow card, month labels that would run into each other are skipped */}
+                <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} interval={tickEvery || "preserveStartEnd"} minTickGap={14} />
                 <YAxis tick={AXIS} axisLine={false} tickLine={false} tickFormatter={axis} width={52} />
                 <RTooltip cursor={{ stroke: "#BDE9D2", strokeWidth: 2 }} content={<TooltipCard fmt={(v, n) => fmt(v, unitOf(n))} />} />
                 {c.series.slice(0, 1).map((s) => (

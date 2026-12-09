@@ -3,16 +3,16 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from django.db.models import (BooleanField, Case, CharField, DecimalField, ExpressionWrapper, F, Func, IntegerField, JSONField,
+from django.db.models import (BooleanField, Case, CharField, DateField, DecimalField, ExpressionWrapper, F, Func, IntegerField, JSONField,
                               OuterRef, Q, Subquery,
                               Value, When)
-from django.db.models.functions import Coalesce, Concat, NullIf
+from django.db.models.functions import Cast, Coalesce, Concat, Now, NullIf
 
 from apps.control.models import Project, PropertyOwnerLink, RentPeriod
 from apps.distributions.models import DistributionPayout
 from apps.investments.models import Investment
 from apps.owner.models import PropertySubmission
-from apps.properties.models import (InsuranceInfo, Property, PropertyDocument, PropertyPrice, TokenMetadata,
+from apps.properties.models import (ConstructionMilestone, InsuranceInfo, Property, PropertyDocument, PropertyPhase, PropertyPrice, TokenMetadata,
                                      ValuationReport)
 from apps.wallets.models import OwnershipToken
 
@@ -71,7 +71,8 @@ class Properties(Dataset):
         Col("location", "Location", "الموقع", field="location", field_ar="location_ar"),
         Col("project", "Project", "المشروع", field="project__name", field_ar="project__name_ar",
             link=("project", "project_id")),
-        Col("developer", "Developer", "المطور", field="developer_account__company_name",
+        # a developer without a company name reads by its contact name, as the developers register
+        Col("developer", "Developer", "المطور", annot=Coalesce(NullIf(F("developer_account__company_name"), Value("")), F("developer_account__contact_name"), output_field=CharField()),
             link=("developer", "developer_account_id")),
         # C1: who owns it — the owner accounts linked to the property (company, else contact name)
         Col("owner_names", "Owners", "الملاك", category="personal", annot=_owner_names(),
@@ -158,7 +159,8 @@ class Projects(Dataset):
     columns = [
         ref_col("project"),
         Col("name", "Project", "المشروع", field="name", field_ar="name_ar", link=("project", "pk")),
-        Col("developer", "Developer", "المطور", field="developer__company_name", link=("developer", "developer_id")),
+        Col("developer", "Developer", "المطور", annot=Coalesce(NullIf(F("developer__company_name"), Value("")), F("developer__contact_name"), output_field=CharField()),
+            link=("developer", "developer_id")),
         Col("country", "Country", "الدولة", type="country", field="country"),
         Col("city", "City", "المدينة", field="city"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Project, "status")),
@@ -240,6 +242,77 @@ class PropertyDocuments(Dataset):
 
     def base_queryset(self):
         return PropertyDocument.objects.select_related("property")
+
+
+@register
+class ConstructionPhases(Dataset):
+    """M05-C1: completion milestones — the construction phases each property publishes, with their dates and
+    progress, and whether each is done, late or under way."""
+    key, en, ar, module, entity = "construction_phases", "Construction phases", "مراحل الإنشاء", "M05", ""
+    date_field = "end_date"
+    test_field = "property__is_test"
+    default_sort = "end_date"
+    property_field = "property"
+    search_fields = ("name", "name_ar", "property__name")
+    columns = [
+        Col("property", "Property", "العقار", field="property__name", field_ar="property__name_ar",
+            link=("property", "property_id")),
+        Col("project", "Project", "المشروع", field="property__project__name", field_ar="property__project__name_ar",
+            link=("project", "property__project_id")),
+        Col("phase", "Phase", "المرحلة", field="name", field_ar="name_ar"),
+        Col("start", "Starts", "تبدأ", type="date", field="start_date"),
+        Col("end", "Due", "موعد الإنجاز", type="date", field="end_date"),
+        Col("progress", "Progress %", "الإنجاز %", type="percent", field="progress"),
+        Col("status", "Published status", "الحالة المعلنة", type="status", field="status",
+            choices=choices_of(PropertyPhase, "status"), default=False),
+        Col("token_price", "Unit price in this phase (USD)", "سعر الوحدة في هذه المرحلة (دولار)", type="money",
+            field="token_price", default=False),
+        Col("state", "State", "الحالة", type="status", annot=Case(
+            When(Q(status="completed") | Q(progress__gte=100), then=Value("done")),
+            When(end_date__lt=Cast(Now(), DateField()), then=Value("late")),
+            When(Q(status="current") | Q(progress__gt=0), then=Value("in_progress")),
+            default=Value("not_started"), output_field=CharField()),
+            choices={"done": ("Done", "منجزة"), "late": ("Past its date", "تجاوزت موعدها"),
+                     "in_progress": ("Under way", "قيد التنفيذ"), "not_started": ("Not started", "لم تبدأ")},
+            description_en="Done when marked completed or at 100%; past its date when its due date has passed "
+                           "before that.",
+            description_ar="منجزة إذا أُعلنت مكتملة أو بلغت 100%؛ وتجاوزت موعدها إذا مرّ تاريخها قبل ذلك."),
+    ]
+    filters = [Filter("property", "Property", "العقار", "choice", field="property_id", choices=_property_choices)]
+
+    def base_queryset(self):
+        from apps.properties.models import PropertyPhase
+
+        return PropertyPhase.objects.select_related("property", "property__project")
+
+
+@register
+class ConstructionMilestones(Dataset):
+    """M05-C1: the construction milestones a property shows its investors, each reached once the property's
+    construction progress gets to its threshold."""
+    key, en, ar, module, entity = "construction_milestones", "Construction milestones", "معالم الإنشاء", "M05", ""
+    test_field = "property__is_test"
+    default_sort = "threshold"
+    property_field = "property"
+    search_fields = ("name_en", "name_ar", "property__name")
+    columns = [
+        Col("property", "Property", "العقار", field="property__name", field_ar="property__name_ar",
+            link=("property", "property_id")),
+        Col("project", "Project", "المشروع", field="property__project__name", field_ar="property__project__name_ar",
+            link=("project", "property__project_id")),
+        Col("milestone", "Milestone", "المعلم", field="name_en", field_ar="name_ar"),
+        Col("threshold", "Reached at %", "يتحقق عند %", type="percent", field="threshold"),
+        Col("progress", "Construction progress %", "تقدم الإنشاء %", type="percent",
+            field="property__construction_progress"),
+        Col("reached", "Reached", "تحقق", type="bool", annot=ExpressionWrapper(
+            Q(property__construction_progress__gte=F("threshold")), output_field=BooleanField())),
+    ]
+    filters = [Filter("property", "Property", "العقار", "choice", field="property_id", choices=_property_choices)]
+
+    def base_queryset(self):
+        from apps.properties.models import ConstructionMilestone
+
+        return ConstructionMilestone.objects.select_related("property", "property__project")
 
 
 @register

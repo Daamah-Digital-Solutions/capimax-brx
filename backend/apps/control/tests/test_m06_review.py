@@ -133,9 +133,12 @@ class BrokerFiguresTests(TestCase):
         BrokerCommission.objects.filter(pk=ca.pk).update(status="paid", paid_amount=D("20"), paid_via_withdrawal=w)
         cb = BrokerCommission.objects.get(investment=self.ib)
         BrokerCommission.objects.filter(pk=cb.pk).update(status="paid", paid_amount=D("10"), payout_reference="TRF-9")
-        rows = {r["_id"]: r for r in _q(self.gm, "commissions", columns=["ref", "settlement", "payout"])["rows"]}
+        rows = {r["_id"]: r for r in _q(self.gm, "commissions",
+                                        columns=["ref", "settlement", "payout", "transfer_ref"])["rows"]}
         self.assertEqual(rows[str(ca.pk)]["settlement"], "crypto")
-        self.assertEqual((rows[str(cb.pk)]["settlement"], rows[str(cb.pk)]["payout"]), ("recorded", "TRF-9"))
+        # a payout recorded without a withdrawal: no withdrawal to open, its own transfer reference
+        self.assertEqual((rows[str(cb.pk)]["settlement"], rows[str(cb.pk)]["payout"], rows[str(cb.pk)]["transfer_ref"]),
+                         ("recorded", "", "TRF-9"))
         row = self._row("brokers", self.broker.pk, columns=["ref", "paid", "commission_remaining"])
         self.assertEqual((D(str(row["paid"])), D(str(row["commission_remaining"]))), (D("30"), D("0")))
 
@@ -158,7 +161,9 @@ class BrokerFiguresTests(TestCase):
         props = next(s for s in r36["sections"] if s["dataset"] == "broker_leads")
         self.assertEqual(sorted(r["name"] for r in props["rows"]), ["Listed villa", "New villa"])
         r39 = reports.run(reports.BY_CODE["R-39"], self.gm, subject_id=str(self.broker.pk), options={"include_test": True})
-        by_ds = {s["dataset"]: s for s in r39["sections"]}
+        by_ds = {}
+        for s in r39["sections"]:                       # the list of each dataset (not its summary by stage)
+            by_ds.setdefault(s["dataset"], s)
         self.assertEqual({r["_id"] for r in by_ds["referrals"]["rows"]}, {str(self.a.pk), str(self.b.pk)})
         self.assertEqual(sorted(r["name"] for r in by_ds["broker_leads"]["rows"]), ["Listed villa", "New villa"])
         self.assertEqual(D(str(by_ds["commissions"]["totals"]["commission"])), D("30"))

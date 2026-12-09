@@ -27,7 +27,8 @@ SCREENS = {
     "geography": ("M01-S7", "Geographic distribution", "التوزيع الجغرافي", ["K-07", "K-01"]),
     "concentration": ("M01-S8", "Concentration indicators", "مؤشرات التركز", ["K-07", "K-04"]),
     # Market screens (M07 / M08) use the same KPI + chart engine.
-    "secondary": ("M07-S1", "Secondary market dashboard", "لوحة السوق الثانوي", ["K-19", "K-20", "K-21", "K-24"]),
+    "secondary": ("M07-S1", "Secondary market dashboard", "لوحة السوق الثانوي",
+                  ["K-19", "K-20", "K-37", "K-38", "K-21"]),
     "secondary_analytics": ("M07-S4", "Trading analytics", "تحليلات التداول", ["K-19", "K-20", "K-21"]),
     "lp_market": ("M08-S1", "Liquidity market dashboard", "لوحة سوق السيولة", ["K-22", "K-23", "K-24", "K-19"]),
 }

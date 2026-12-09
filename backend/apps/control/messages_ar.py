@@ -290,6 +290,17 @@ PATTERNS: list[tuple[re.Pattern, str]] = [
     # ---- Bank statement import -------------------------------------------------------------- #
     *_bank_line_patterns(),
     (re.compile(r"Not an amount: ?(?P<v>.*)"), r"مبلغ غير صالح: \g<v>"),
+    (re.compile(r"Withdrawal (?P<w>\S+) paid out (?P<a>[\d.]+) USD and (?P<u>[\d.]+) USD of it is already marked as "
+                r"paying other commissions, so it cannot cover (?P<c>[\d.]+) USD\."),
+     r"عملية السحب \g<w> صرفت \g<a> دولار، منها \g<u> دولار مسجّلة لعمولات أخرى، فلا تكفي لتغطية \g<c> دولار."),
+    (re.compile(r"The broker's completed withdrawals paid out (?P<a>[\d.]+) USD and (?P<u>[\d.]+) USD of commissions "
+                r"are already paid, so (?P<c>[\d.]+) USD more cannot be marked paid\."),
+     r"سحوبات الوسيط المكتملة صرفت \g<a> دولار، والمصروف من العمولات \g<u> دولار، فلا يمكن تسجيل \g<c> دولار أخرى كمصروفة."),
+    (re.compile(r"The withdrawal is no longer completed\."), r"عملية السحب لم تعد مكتملة."),
+    (re.compile(r"Some commissions no longer exist\."), r"بعض العمولات لم تعد موجودة."),
+    (re.compile(r"Commission (?P<c>\S+) accrued after withdrawal (?P<w>\S+) was paid out, so that withdrawal did "
+                r"not pay it\."),
+     r"العمولة \g<c> استُحقت بعد صرف عملية السحب \g<w>، فلم تكن هذه العملية هي التي صرفتها."),
     (re.compile(r"Some of its properties are linked to another developer account: (?P<names>.*)\. "
                 r"Change them first, or choose that developer\."),
      r"بعض عقاراته مرتبطة بحساب مطور آخر: \g<names>. غيّرها أولاً، أو اختر ذلك المطور."),
