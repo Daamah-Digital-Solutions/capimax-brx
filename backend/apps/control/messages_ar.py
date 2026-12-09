@@ -31,6 +31,10 @@ EXACT: dict[str, str] = {
     # ---- Access / roles --------------------------------------------------------------------- #
     "You do not have access to the Control Center.": "لا تملك صلاحية الوصول إلى مركز التحكم.",
     "No Control Center access.": "لا تملك صلاحية الوصول إلى مركز التحكم.",
+    "A value in this link is not valid.": "إحدى القيم في هذا الرابط غير صالحة.",
+    "A property in a project is linked to that project's developer account. Choose the project's developer, "
+    "or move the property to one of this developer's projects.":
+        "العقار الذي ينتمي إلى مشروع يُربط بحساب مطور ذلك المشروع. اختر مطور المشروع، أو انقل العقار إلى أحد مشاريع هذا المطور.",
     **{f"Your role does not allow this ({c}).": f"صلاحيات دورك لا تسمح بذلك ({ar})." for c, ar in _CAPS.items()},
     "Your role cannot download data.": "صلاحيات دورك لا تسمح بتنزيل البيانات.",
     "Your role cannot start a reconciliation.": "صلاحيات دورك لا تسمح ببدء المطابقة.",
@@ -286,6 +290,9 @@ PATTERNS: list[tuple[re.Pattern, str]] = [
     # ---- Bank statement import -------------------------------------------------------------- #
     *_bank_line_patterns(),
     (re.compile(r"Not an amount: ?(?P<v>.*)"), r"مبلغ غير صالح: \g<v>"),
+    (re.compile(r"Some of its properties are linked to another developer account: (?P<names>.*)\. "
+                r"Change them first, or choose that developer\."),
+     r"بعض عقاراته مرتبطة بحساب مطور آخر: \g<names>. غيّرها أولاً، أو اختر ذلك المطور."),
     (re.compile(r"Not a date: ?(?P<v>.*)"), r"تاريخ غير صالح: \g<v>"),
     (re.compile(r"At most (?P<n>[\d,]+) lines per file\."), r"الحد الأقصى \g<n> سطر لكل ملف."),
 

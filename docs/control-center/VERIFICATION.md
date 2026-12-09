@@ -487,10 +487,208 @@ its fix undone):
   transfers, certificates). Run before the test was strengthened; the change was to the test only, and
   test_m04_review + test_plan_handover were re-run afterwards (28 OK). Frontend typecheck clean.
 
+### Independent re-check of 060d06c — findings and what was done (2026-12-08)
+An independent reviewer re-read the committed M02–M04 fixes against the proposal. Every finding was
+fixed and has a test in `test_m04_followup.py`:
+- **R-12 "Current holders" listed former holders.** The report still used the old investors link.
+  It now opens the same holdings list as the screen: active positions with units above 0. Test: a
+  sold position and an emptied one are not listed, and the list length equals the register's count.
+- **Staff and admin accounts were counted as buyers but not listed.** "Unique buyers" (property) and
+  "Unique investors" (developer, owner) now count only real people: not test, staff or admin
+  accounts. The count and the list it opens are always the same people. Test: a staff purchase, an
+  admin purchase and a test purchase, with count = list = 1.
+- **"Unique buyers" did not match R-11's "primary sales only".** Both now use one definition:
+  - a completed purchase of the offering's own units, not a resale, gift or transfer;
+  - an ordinary part of a plan bought from its first holder **is** a purchase from the offering;
+  - a part split off a plan that was already handed over whole **is not**, because its units are
+    still in the first buyer's purchase.
+
+  Driven through the real market services. Tests: ordinary part sale (buyers = R-11's buyers = seller
+  + part buyer) and part sale after a handover (buyers = R-11's buyers = first buyer only).
+- **A malformed `ids` value in a link was a server error (500).** It is now a 400 with "A value in this
+  link is not valid." / "إحدى القيم في هذا الرابط غير صالحة.", on both the list and the grouped
+  query. Test: 4 lists × 2 queries, plus the Arabic message.
+- **Wording.** "Archiving failed" is now "Retrieval failed" / "تعذّر الاسترجاع" everywhere: the R-44
+  section and description, the M03-S4 tab and intro, and the archive-settings tile. This is the
+  proposal's wording: the copy could not be retrieved from Sumsub.
+- **M03-S4's "without documents" tabs included applicants still pending.** They now match R-44:
+  verified investors, and approved developers, owners, brokers, LPs and partners. Tab titles say so,
+  e.g. "مستثمرون متحقق منهم بلا مستندات". Browser: the tab shows "Filters 2" and every row reads
+  "معتمد" (approved).
+- **Two properties with the same English name were merged in "Property names".** Names are now
+  collected per property and each reads its own Arabic name. Test: two "Twin Tower" properties →
+  "Twin Tower · Twin Tower" / "البرج الشمالي · البرج الجنوبي".
+- **The rental-returns page** put the English property name in the Arabic drill title. Property
+  names now load in the language in use, and the title is tagged with its language: "التوزيعات ·
+  برجا العليا التوأم". Found while checking it: its "Open the property profile" link, and the property
+  chips on the project cards, used the property's slug as its id and opened a 404. Both now link by
+  id. Browser: the profile opens.
+- **Found while writing the tests:** the reader's language stayed set on the worker thread after a
+  request, so the next request handled by that thread could start in the previous reader's language
+  until it set its own. Each request now resets it when it ends.
+- Not changed, by decision: the property profile's "Holdings" section remains the history of every
+  position, like every other profile section. "Current holders" (the figure and R-12) are today's
+  holders only.
+
+### M05 — Developers & owners (browser, AR, 2026-12-08)
+- **M05-C2 / P-02:** each developer and owner reads like the property register:
+  - columns: units offered, sold, held by test accounts and remaining; unique investors; sales;
+    collected upfront and in installments; credited; paid out; balance now;
+  - a test account's purchase is never a sale;
+  - a property owned by several owners is shown in full for each of them, but the register never adds
+    it up across owners (no total on those columns).
+- **P-01:** the unique-investors figure opens exactly those investors. The chip reads "Bought from the
+  properties of devjourney" / "اشتروا من عقارات devjourney".
+- **M05-C1 / M05-T:** a property's developer account is its project's developer.
+  - Setting a project's developer fills it on the project's properties that have none, with an audit
+    line ("Took the developer of its project").
+  - A project whose properties belong to another developer is refused.
+  - Putting a property into a project of another developer is refused, in the reader's language.
+  - A new data-quality check lists older mismatches.
+- **M05-S6:** listing-request types read in words, e.g. Residential / سكني.
+- **Browser, local data (Arabic):**
+  - The QA project was given developer devjourney. Olaya Twin Towers (inside it) took that developer,
+    and the audit log shows the line.
+  - Moving Riyadh Skyline Tower (developer Demo Developer) into the project was refused with the
+    Arabic message, and the dropdown stayed as it was.
+  - Marina Bay Tower was linked to devjourney.
+  - The register then showed: offered 170,000, sold 17, remaining 169,780, unique investors 4,
+    sales $1,700. The same as the property register: Marina 50,000 / 17 / 0 test / 49,983; Olaya
+    120,000 / 0 / 203 test / 119,797.
+  - The 4 opens exactly those 4 investors, with the chip and the Arabic title.
+- **Found in the browser and fixed:**
+  - The project dialog's developer list showed id fragments ("c5ca4a38") for developers with no
+    company name. It now shows the company, else the contact name, else the reference.
+  - Remaining 169,780 did not read as offered − sold (17) on screen. The register now shows "Units
+    held by test accounts" (203), as the property register does.
+  - Project-card property chips now read in Arabic.
+- **Wallet balance (found in the browser):** a developer or owner with no wallet record showed a blank
+  balance. A missing wallet now reads $0.00 (nothing is in it), in the developers, owners and
+  investors registers. Test: `WalletBalanceTests`.
+- **Decision recorded with the a8 test:** an ordinary buyer of part of an installment plan IS a buyer
+  of the property: their units are in "units sold", their money is in "sales", and R-11 counts
+  them. The exception is a part split off a plan that had already been handed over whole. The
+  older test `test_a8_test_accounts_are_not_sales_but_still_take_units` expected the old count, and
+  now expects 2 buyers, with this reason in the test.
+- **Mutation check** (each fix undone in turn; its test must fail; every file restored), 13 mutants:
+  - 12 were caught: staff counted, resold part counted, plan-split buyer dropped, R-12 pin, bad link,
+    same English name, R-44 wording, test-units column, project card Arabic names, property of
+    another developer, project of another developer, blank wallet balance.
+  - 1 equivalent mutant: dropping `developer_account__isnull=True` from the data-quality check
+    changes nothing. Django's negated comparison on a nullable column already includes the empty
+    values. The test does cover a property with no developer. The clause is kept as written, for
+    the reader.
+
+### M06 — Brokers & commissions (proposal p. 10; browser, AR + EN, 2026-12-09)
+Gaps found against the proposal text, and what was done:
+- **M06-C1 / P-01, brokers register:**
+  - Referrals are split between "Referred investors" and "Referred properties" (the broker's property
+    referrals, whatever their status).
+  - New column "Not paid yet", for commissions accrued or approved and not paid out.
+  - Each count and sum opens its records:
+    - referred investors → the referrals statement for that broker;
+    - referred properties → their property referrals;
+    - commissions → that broker's commissions;
+    - paid → the paid ones;
+    - not paid yet → the accrued and approved ones.
+  - The totals of each opened list equal the figure.
+- **M06-C2, referrals statement:**
+  - Three tabs: referred investors, referred properties, client invitations.
+  - An investor row shows:
+    - the investor's name and verification ("Not started" when there is no verification record, as
+      in the investors register);
+    - the properties they bought, by name in the language in use;
+    - their purchases and the amount invested.
+  - Purchases are counted as "units sold" and R-11 count them: a resale bought on the market is not a
+    purchase that resulted from the referral.
+  - A referred property row shows its date, status, the property it became, and what it produced:
+    units sold from the offering and their value, excluding test accounts, as the property register.
+- **M06-C3 / M06-T, each commission:**
+  - The currency is shown by default.
+  - New column "Purchase": the purchase that produced the commission, which opens it.
+  - New column "Earned on": the purchase itself (its price or down payment) or an installment of its
+    plan. It is read from the reference the platform's commission service records on the balance
+    entry.
+- **M06-C5:** new column "Settled by":
+  - bank withdrawal / crypto withdrawal (the broker's withdrawal that paid it out);
+  - "Payout recorded by finance" (a manual payout with its reference);
+  - "Not paid yet".
+- **Paid tab:** shows the purchase, how it was settled, the payout reference and the account the
+  payout went to. Found in the browser:
+  - "Paid via" / "طريقة الدفع" showed a reference, so it is renamed "Payout reference" / "مرجع الصرف".
+  - "Bank account used" showed a crypto wallet for a crypto withdrawal, so it is renamed "Paid to
+    (account)" / "الحساب المحوَّل إليه".
+- **Tests:** `test_m06_review.py`, 5 tests. They use the platform's own `credit_broker_share` and a
+  real installment plan. They cover:
+  - the split, the drills and their totals;
+  - names in both languages and the resale left out;
+  - a referred property's sales;
+  - purchase, tranche, currency and settlement (crypto and recorded);
+  - the installment tranche.
+- **R-36 / R-39 (M06-D):**
+  - R-36 "Referrals" now has two sections: the referred investors, and the referred properties with
+    status and sales.
+  - R-39, the broker statement, adds the broker's referred properties.
+  - Both name the columns their PDF prints. The referrals list grew to 10 columns, and the full suite
+    caught that it had no PDF list.
+  - Test: `test_reports_carry_the_referred_properties`.
+- **Mutation check (M06), 10 mutants, all caught:**
+  - referred properties counting every lead;
+  - the referrals drill not narrowed to the broker;
+  - a resale counted as a referral purchase;
+  - verification blank without a record;
+  - test-account sales counted for a referred property;
+  - purchase reference blank;
+  - installment tranche lost;
+  - withdrawal method not read;
+  - currency hidden;
+  - R-39 without the referred properties.
+
+  The test-account case needed a test account's purchase in the test before it could fail.
+- **Full suite:** 614 tests OK (control, reports, installments, secondary_market, investments, lp,
+  transfers, certificates). Frontend typecheck has no errors in `src/control`.
+- **Browser, local data:**
+  - Brokers register (AR + EN): QA Broker shows 2 referred investors, 2 referred properties,
+    commissions $7.50, paid $4.50, not paid yet $3.00. The totals row matches.
+  - "Not paid yet" opens 1 commission of $3.00: Olaya Twin Towers, purchase INV-ABEED59F178B, earned
+    on the purchase, USD, "Not paid yet". The purchase link opens that purchase's record.
+  - Referrals statement:
+    - Laila Referred: verified, Marina Bay Tower / برج مارينا باي, 1 purchase, $300, commission $4.50.
+    - Omar Referred: not started, Olaya Twin Towers, $200, $3.00.
+  - Referred properties:
+    - "Marina Bay Tower (via QA broker)": listed, 20 units, $2,000. The property register shows the
+      same 20 / $2,000.
+    - "فيلا الياسمين": under review, 0.
+  - Client invitations: "Sami Invited", invited.
+  - Paid tab: COM for Marina Bay $4.50, settled by crypto withdrawal, reference QA-WD-1, account
+    "USDT (TRC20) ••••9f2a".
+  - Broker profile (M06-S2): its figures read the same as the register (2 / 2 / $7.50 / $4.50 /
+    $3.00). Its commissions list shows both commissions with purchase, earned on, currency and
+    settlement. The list of the broker's property referrals and client invitations was titled
+    "Broker leads" / "عملاء الوسطاء المحتملون" ("prospective clients"), which was wrong for property
+    referrals. It is renamed "Broker referrals (properties & clients)" / "إحالات الوسطاء (عقارات
+    وعملاء)".
+  - The commission rate applied is 1.5% (the property's own rate), not the broker's 2%. This is the
+    platform's rule: a property rate wins.
+
 ---
 
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
-"QA Test Project" (is_test), template "مشتريات شهرية (اختبار)" + its monthly schedule (no e-mail
+"QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
+Towers' developer), Marina Bay Tower's developer account set to devjourney (2026-12-08, M05 check), template "مشتريات شهرية (اختبار)" + its monthly schedule (no e-mail
 recipient), exceptions from the bank check, two draft funding packs "Q4 2026 funding pack",
 staff user `dd-qa@example.test` (external due-diligence role, no password).
+M06 (2026-12-09, through the platform's own services):
+- broker `qa-broker@example.test` "QA Broker (local)": approved, 2%, no password.
+- 2 referred investors, no password:
+  - `qa-ref1@example.test` "Laila Referred": KYC approved; bought 3 units of Marina Bay Tower
+    ($300, commission $4.50 at the property's 1.5%).
+  - `qa-ref2@example.test` "Omar Referred": bought 2 units of Olaya Twin Towers ($200, commission
+    $3.00, left accrued).
+- The Marina commission was approved, then paid by a completed crypto withdrawal "QA-WD-1"
+  (USDT ••••9f2a; the broker wallet debited) through `settle_commissions_fifo`.
+- 3 broker referrals:
+  - "Marina Bay Tower (via QA broker)": listed, linked to Marina Bay Tower;
+  - "فيلا الياسمين": under review;
+  - client invitation "Sami Invited".

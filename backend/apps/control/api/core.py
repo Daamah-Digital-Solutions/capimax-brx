@@ -6,6 +6,7 @@ import mimetypes
 import os
 
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
@@ -125,6 +126,8 @@ class DatasetQueryView(ControlView):
             return Response(ds_base.query(ds, query_params(request), self.grant))
         except (ValueError, TypeError) as e:
             bad(str(e))
+        except DjangoValidationError:
+            bad("A value in this link is not valid.")
 
 
 class DatasetGroupView(ControlView):
@@ -138,6 +141,8 @@ class DatasetGroupView(ControlView):
             return Response(ds_base.group(ds, query_params(request), self.grant))
         except (ValueError, TypeError) as e:
             bad(str(e))
+        except DjangoValidationError:
+            bad("A value in this link is not valid.")
 
 
 def job_json(job: ControlJob, lang="en"):

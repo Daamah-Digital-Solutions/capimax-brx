@@ -84,7 +84,8 @@ def project_json(p: Project):
             "completion_percent": p.completion_percent, "notes": p.notes, "is_test": p.is_test,
             "developer": str(p.developer_id) if p.developer_id else None,
             "developer_brand": str(p.developer_brand_id) if p.developer_brand_id else None,
-            "properties": [{"id": str(x.pk), "slug": x.slug, "name": x.name} for x in p.properties.all()]}
+            "properties": [{"id": str(x.pk), "slug": x.slug, "name": x.name, "name_ar": x.name_ar or ""}
+                           for x in p.properties.all()]}
 
 
 def _apply_project(p: Project, data: dict, creating: bool):
@@ -116,18 +117,34 @@ def _apply_project(p: Project, data: dict, creating: bool):
         if not 0 <= pct <= 100:
             bad("Enter a percentage from 0 to 100.", "completion_percent")
         p.completion_percent = pct
+    fill = None
     if "developer" in data:
         Dev = apps.get_model("developer", "DeveloperProfile")
         if data["developer"]:
             dev = Dev.objects.filter(pk=_uuid(data["developer"], "developer")).first()
             if dev is None:
                 bad("Unknown developer account.", "developer")
+            if not creating:
+                other = p.properties.exclude(developer_account__isnull=True).exclude(developer_account=dev)
+                if other.exists():
+                    bad("Some of its properties are linked to another developer account: "
+                        + ", ".join(other.values_list("name", flat=True)[:5])
+                        + ". Change them first, or choose that developer.", "developer")
+                fill = dev
             p.developer = dev
         else:
             p.developer = None
     if "is_test" in data:
         p.is_test = bool(data["is_test"])
-    p.save()
+    with transaction.atomic():
+        p.save()
+        if fill is not None:
+            # its properties with no developer account take the project's developer
+            Prop = apps.get_model("properties", "Property")
+            for pk in list(Prop.objects.filter(project=p, developer_account__isnull=True).values_list("pk", flat=True)):
+                Prop.objects.filter(pk=pk).update(developer_account_id=fill.pk)
+                audit.log_update(Prop, pk, {"developer_account_id": ("", str(fill.pk))},
+                                 note="Took the developer of its project in the Control Center")
     return p
 
 
@@ -200,6 +217,18 @@ class PropertyLinksView(_Setup):
                     bad("Unknown developer account.", "developer_account")
             changes["developer_account_id"] = (str(prop.developer_account_id or ""), str(new.pk) if new else "")
             prop.developer_account_id = new.pk if new else None
+        # A property's developer account is its project's developer: an empty one takes the project's
+        # developer; two different developers for one property are refused.
+        proj_dev = (Project.objects.filter(pk=prop.project_id).values_list("developer_id", flat=True).first()
+                    if prop.project_id else None)
+        if proj_dev:
+            if prop.developer_account_id is None and "developer_account" not in data:
+                changes["developer_account_id"] = ("", str(proj_dev))
+                prop.developer_account_id = proj_dev
+            elif prop.developer_account_id != proj_dev:
+                bad("A property in a project is linked to that project's developer account. Choose the "
+                    "project's developer, or move the property to one of this developer's projects.",
+                    "developer_account")
         if changes:
             # A targeted update (a full save would re-run the listing's publishing hooks).
             type(prop).objects.filter(pk=prop.pk).update(project_id=prop.project_id,

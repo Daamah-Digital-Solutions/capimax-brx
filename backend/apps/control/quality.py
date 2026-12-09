@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from django.db.models import Count, Exists, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 
 from .datasets import base as ds_base
 
@@ -134,6 +134,13 @@ CHECKS: list[Check] = [
     Check("certificate_unlinked", "unlinked", "certificates", "Certificates not linked to a property or to the transaction",
           "شهادات غير مربوطة بالعقار أو بالعملية",
           lambda qs: qs.filter(Q(property__isnull=True) | Q(investment__isnull=True, transfer__isnull=True))),
+    Check("property_project_developer", "unlinked", "properties",
+          "Properties whose developer account is not the developer of their project",
+          "عقارات حساب مطورها ليس مطور مشروعها",
+          lambda qs: qs.filter(project__developer__isnull=False).filter(
+              Q(developer_account__isnull=True) | ~Q(developer_account_id=F("project__developer_id"))), "high",
+          "Link the property to its project's developer account, or move it to the right project.",
+          "اربط العقار بحساب مطور مشروعه، أو انقله إلى المشروع الصحيح."),
     Check("investment_no_certificate", "unlinked", "pending_certificates", "Completed investments without a certificate",
           "استثمارات مكتملة بلا شهادة", lambda qs: qs, "medium"),
 ]

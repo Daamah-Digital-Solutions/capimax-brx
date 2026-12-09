@@ -40,9 +40,10 @@ interface PropOpt {
   name: string;
 }
 
-function useProperties() {
+/** Property names come in the language in use (the list is fetched again when it changes). */
+function useProperties(lang: string) {
   return useQuery({
-    queryKey: ["control", "property-options"],
+    queryKey: ["control", "property-options", lang],
     queryFn: () => capi<QueryResult>("/datasets/properties/query/", { body: { page_size: 500, include_test: true, columns: ["name", "slug"], sort: "name" } }),
     staleTime: 5 * 60_000,
     select: (d): PropOpt[] => d.rows.map((r) => ({ pk: r._id, slug: String(r.slug ?? ""), name: String(r.name ?? r.slug ?? r._id) })),
@@ -62,7 +63,7 @@ export default function RentPeriodsPage() {
   const { L, can, lang } = useControl();
   const qc = useQueryClient();
   const editable = can("edit", "full") && can("numbers", "full");
-  const props = useProperties();
+  const props = useProperties(lang);
   const [prop, setProp] = useState<string>("");
   const [editing, setEditing] = useState<RentPeriod | "new" | null>(null);
   const [tableKey, setTableKey] = useState(0);
@@ -223,12 +224,12 @@ export default function RentPeriodsPage() {
 
       {selected && (
         <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-cc-mist-500">
-          <Link to={recordPath("property", selected.slug || selected.pk)} className="text-cc-green-700 hover:underline">
+          <Link to={recordPath("property", selected.pk)} className="text-cc-green-700 hover:underline">
             {L("Open the property profile", "فتح ملف العقار")}
           </Link>
           {selected.slug && (
             <Link
-              to={dataPath("distributions", { pin: { property_id: selected.slug } }, { en: `Distributions · ${selected.name}`, ar: `التوزيعات · ${selected.name}` })}
+              to={dataPath("distributions", { pin: { property_id: selected.slug } }, `${L("Distributions", "التوزيعات")} · ${selected.name}`)}
               className="text-cc-green-700 hover:underline"
             >
               {L("Its distributions", "توزيعاته")}

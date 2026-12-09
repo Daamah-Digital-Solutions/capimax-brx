@@ -26,7 +26,7 @@ class ControlView(APIView):
 
         from apps.control.datasets.base import LANG
 
-        LANG.set(self.lang())
+        self._lang_token = LANG.set(self.lang())
         translation.activate(self.lang())  # Django / DRF validation messages in the reader's language
 
     def handle_exception(self, exc):
@@ -42,6 +42,13 @@ class ControlView(APIView):
 
         response = super().finalize_response(request, response, *args, **kwargs)
         translation.deactivate()
+        token = getattr(self, "_lang_token", None)
+        if token is not None:
+            # the reader's language belongs to this request only (a thread serves the next one)
+            from apps.control.datasets.base import LANG
+
+            LANG.reset(token)
+            self._lang_token = None
         return response
 
     def lang(self) -> str:

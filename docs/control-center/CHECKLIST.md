@@ -71,79 +71,79 @@ Capabilities:
 - [ ] M01-D Download: approved PDF summary; every table Excel / CSV
 
 ## M02 — Unified search & 360° investor profile (3 screens)
-- [ ] M02-S1 Unified search
-- [ ] M02-S2 Investor profile
-- [ ] M02-S3 Investor statements
-- [ ] M02-C1 Search by person / company / property name, email, transaction or certificate number, payment reference, contract or wallet address — results filtered by staff permission
-- [ ] M02-C2 Basic data, residence country & nationality, contact data, registration date, account & verification status, registration/referral source, linked broker
-- [ ] M02-C3 Number and names of distinct properties, total investment, every purchase: date, channel, units, unit price at purchase, value, fees, paid, remaining
-- [ ] M02-C4 Units currently owned per property; record of what was sold, transferred or received
-- [ ] M02-C5 Installment schedules: down payment, next installment, dates, paid, remaining, overdue
-- [ ] M02-C6 Returns due and distributed, certificates, exit requests, wallet movement, transfers, support requests
-- [ ] M02-C7 Registered bank accounts + status; account actually used in each withdrawal with amount, currency, dates, status, bank reference
-- [ ] M02-T Trace: search by payment reference → purchase → investor profile → wallet entry → certificate
-- [ ] M02-D Download: statement of investments / installments / wallet / withdrawals for one investor, for a period or a property
+- [x] M02-S1 Unified search
+- [x] M02-S2 Investor profile
+- [x] M02-S3 Investor statements
+- [x] M02-C1 Search by person / company / property name, email, transaction or certificate number, payment reference, contract or wallet address — results filtered by staff permission
+- [x] M02-C2 Basic data, residence country & nationality, contact data, registration date, account & verification status, registration/referral source, linked broker
+- [x] M02-C3 Number and names of distinct properties, total investment, every purchase: date, channel, units, unit price at purchase, value, fees, paid, remaining
+- [x] M02-C4 Units currently owned per property; record of what was sold, transferred or received
+- [x] M02-C5 Installment schedules: down payment, next installment, dates, paid, remaining, overdue
+- [x] M02-C6 Returns due and distributed, certificates, exit requests, wallet movement, transfers, support requests
+- [x] M02-C7 Registered bank accounts + status; account actually used in each withdrawal with amount, currency, dates, status, bank reference
+- [x] M02-T Trace: search by payment reference → purchase → investor profile → wallet entry → certificate
+- [x] M02-D Download: statement of investments / installments / wallet / withdrawals for one investor, for a period or a property
 
 ## M03 — Verification & document archive (5 screens)
-- [ ] M03-S1 Verification register
-- [ ] M03-S2 Document archive
-- [ ] M03-S3 Document preview
-- [ ] M03-S4 Missing & expired documents
-- [ ] M03-S5 Archiving settings
-- [ ] M03-C1 "Documents & verification" section in every party profile: investor, developer, owner, broker, LP
-- [ ] M03-C2 Verification continues via Sumsub; verification file linked to the party's record
-- [ ] M03-C3 Archive copies the integration allows retrieving and the retention policy allows keeping: migrate existing accounts, automate new ones
-- [ ] M03-C4 Per document: type, submission date, review status, expiry date, verification reference, approved version
-- [ ] M03-C5 Clear archive status: kept at Capimax / available only at Sumsub / retrieval failed
-- [ ] M03-C6 Statement of missing, expired, or failed-to-archive documents
-- [ ] M03-C7 Separate permissions to view status, preview, download; every preview and download logged with staff name and time
-- [ ] M03-T Trace: broker profile → license document → archived copy → who viewed it and when
-- [ ] M03-D Download: documents statement by status, type, party
+- [x] M03-S1 Verification register
+- [x] M03-S2 Document archive
+- [x] M03-S3 Document preview
+- [x] M03-S4 Missing & expired documents
+- [x] M03-S5 Archiving settings
+- [x] M03-C1 "Documents & verification" section in every party profile: investor, developer, owner, broker, LP
+- [x] M03-C2 Verification continues via Sumsub; verification file linked to the party's record
+- [~] M03-C3 Archive copies the integration allows retrieving and the retention policy allows keeping: migrate existing accounts, automate new ones — *live Sumsub retrieval proven with mocks only (no live keys locally); see VERIFICATION*
+- [x] M03-C4 Per document: type, submission date, review status, expiry date, verification reference, approved version
+- [x] M03-C5 Clear archive status: kept at Capimax / available only at Sumsub / retrieval failed
+- [x] M03-C6 Statement of missing, expired, or failed-to-archive documents
+- [~] M03-C7 Separate permissions to view status, preview, download; every preview and download logged with staff name and time — *a view-only preview opens as a browser file the browser can still save; see VERIFICATION*
+- [x] M03-T Trace: broker profile → license document → archived copy → who viewed it and when
+- [x] M03-D Download: documents statement by status, type, party
 
 ## M04 — Properties, offering & projects (5 screens)
-- [ ] M04-S1 Property register
-- [ ] M04-S2 Property profile
-- [ ] M04-S3 Buyers & holders statement
-- [ ] M04-S4 Price & valuation history
-- [ ] M04-S5 Rental returns
-- [ ] M04-C1 Name, location, country, project, developer, owners, legal entity, construction status and offering status each separately, approved value and its currency
-- [ ] M04-C2 Documents, valuations, insurance, linked smart contract
-- [ ] M04-C3 Units offered, sold, remaining; unique buyers; current holders
-- [ ] M04-C4 Buyers statement: units each bought, price, value, date, paid, remaining, currently owned
-- [ ] M04-C5 Overdue installments, transfers, secondary-market deals, dealings with LPs
-- [ ] M04-C6 Unit price evolution across offering phases with effective date of each price, valuation updates, secondary deal prices
-- [ ] M04-C7 Expected vs realised yield, rent collected / distributed / remaining, entitlement period, investors allocated
-- [ ] M04-T Trace: buyers count in a property → their list → purchase → investor profile
-- [ ] M04-D Download: buyers statement, holders register, price history — per property
+- [x] M04-S1 Property register
+- [x] M04-S2 Property profile
+- [x] M04-S3 Buyers & holders statement
+- [x] M04-S4 Price & valuation history
+- [x] M04-S5 Rental returns
+- [x] M04-C1 Name, location, country, project, developer, owners, legal entity, construction status and offering status each separately, approved value and its currency
+- [x] M04-C2 Documents, valuations, insurance, linked smart contract
+- [x] M04-C3 Units offered, sold, remaining; unique buyers; current holders
+- [x] M04-C4 Buyers statement: units each bought, price, value, date, paid, remaining, currently owned
+- [x] M04-C5 Overdue installments, transfers, secondary-market deals, dealings with LPs
+- [x] M04-C6 Unit price evolution across offering phases with effective date of each price, valuation updates, secondary deal prices
+- [x] M04-C7 Expected vs realised yield, rent collected / distributed / remaining, entitlement period, investors allocated
+- [x] M04-T Trace: buyers count in a property → their list → purchase → investor profile
+- [x] M04-D Download: buyers statement, holders register, price history — per property
 
 ## M05 — Developers & owners (6 screens)
-- [ ] M05-S1 Developers register
-- [ ] M05-S2 Developer profile
-- [ ] M05-S3 Project profile
-- [ ] M05-S4 Owners register
-- [ ] M05-S5 Owner profile
-- [ ] M05-S6 Listing requests
-- [ ] M05-C1 Developer profile: data, documents, projects, properties under each project, project value, offering values, completion milestones
-- [ ] M05-C2 Per developer: units offered/sold/remaining, unique investors, sales, collection, payables, settlements
-- [ ] M05-C3 Open each project and move to its properties and their sales statements
-- [ ] M05-C4 Owner profile: submitted properties, documents, status of each listing request, published properties, their value, units
-- [ ] M05-C5 Payables, payments, settlements, and the bank account used in each transfer
-- [ ] M05-T Trace: developer profile → project → property → sales statement → settlements
-- [ ] M05-D Download: sales & settlements statement per developer or owner
+- [~] M05-S1 Developers register
+- [~] M05-S2 Developer profile
+- [~] M05-S3 Project profile
+- [~] M05-S4 Owners register
+- [~] M05-S5 Owner profile
+- [~] M05-S6 Listing requests
+- [~] M05-C1 Developer profile: data, documents, projects, properties under each project, project value, offering values, completion milestones
+- [~] M05-C2 Per developer: units offered/sold/remaining, unique investors, sales, collection, payables, settlements
+- [~] M05-C3 Open each project and move to its properties and their sales statements
+- [~] M05-C4 Owner profile: submitted properties, documents, status of each listing request, published properties, their value, units
+- [~] M05-C5 Payables, payments, settlements, and the bank account used in each transfer
+- [~] M05-T Trace: developer profile → project → property → sales statement → settlements
+- [~] M05-D Download: sales & settlements statement per developer or owner
 
 ## M06 — Brokers, referrals & commissions (5 screens)
-- [ ] M06-S1 Brokers register
-- [ ] M06-S2 Broker profile
-- [ ] M06-S3 Referrals statement
-- [ ] M06-S4 Commissions register
-- [ ] M06-S5 Commission payouts
-- [ ] M06-C1 Data, account status, referral codes, total referrals split across investors and properties
-- [ ] M06-C2 Referrals statement with referred investors' and properties' names, date and status of each, resulting transactions and values
-- [ ] M06-C3 Commission per transaction: basis, rate, value, currency, status
-- [ ] M06-C4 Clear commission cycle: accrued → approved → paid, with remaining at each stage
-- [ ] M06-C5 Date of each payout/withdrawal, bank account actually used, transfer reference
-- [ ] M06-T Trace: total commissions → transactions that produced them → settlement method of each
-- [ ] M06-D Download: referrals, commissions and settlements per broker; total report for all brokers
+- [~] M06-S1 Brokers register
+- [~] M06-S2 Broker profile
+- [~] M06-S3 Referrals statement
+- [~] M06-S4 Commissions register
+- [~] M06-S5 Commission payouts
+- [~] M06-C1 Data, account status, referral codes, total referrals split across investors and properties
+- [~] M06-C2 Referrals statement with referred investors' and properties' names, date and status of each, resulting transactions and values
+- [~] M06-C3 Commission per transaction: basis, rate, value, currency, status
+- [~] M06-C4 Clear commission cycle: accrued → approved → paid, with remaining at each stage
+- [~] M06-C5 Date of each payout/withdrawal, bank account actually used, transfer reference
+- [~] M06-T Trace: total commissions → transactions that produced them → settlement method of each
+- [~] M06-D Download: referrals, commissions and settlements per broker; total report for all brokers
 
 ## M07 — Secondary market (4 screens)
 - [ ] M07-S1 Secondary market dashboard

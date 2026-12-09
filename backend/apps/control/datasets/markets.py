@@ -22,7 +22,7 @@ from apps.transfers.models import Beneficiary, EstateClaim, UnitTransfer
 
 from .base import Col, Dataset, Filter, register
 from .helpers import choices_of, hours_between, lp_name, property_names, ref_col, sub_count, sub_sum
-from .parties import _HELD_VALUE, PRIMARY
+from .parties import _HELD_VALUE, KYC_CHOICES, PRIMARY, SOLD, _invested_names, _names_ar, offering_purchase
 
 MONEY = DecimalField(max_digits=20, decimal_places=2)
 
@@ -476,6 +476,39 @@ class PendingCertificates(Dataset):
                 .annotate(_n=sub_count(Certificate, "investment")).filter(_n=0).select_related("user", "property"))
 
 
+def _broker_choices():
+    return {str(b.pk): (b.contact_name, b.contact_name) for b in BrokerProfile.objects.all()}
+
+
+def _purchase_ref(pk):
+    from apps.control.refs import ref_for
+
+    return ref_for("investments.investment", pk) if pk else ""
+
+
+def _commission_tranche():
+    """What a commission was earned on: the purchase itself (keyed on the purchase id — its full price or
+    down payment) or one of its installments (keyed on that installment's id)."""
+    from django.db.models import Exists, OuterRef
+
+    from apps.installments.models import InstallmentPayment
+
+    on_installment = Exists(InstallmentPayment.objects.annotate(_k=Cast("id", CharField()))
+                            .filter(_k=OuterRef("balance_transaction__reference")))
+    return Case(When(investment__isnull=False, balance_transaction__reference=Cast("investment_id", CharField()),
+                     then=Value("purchase")),
+                When(on_installment, then=Value("installment")),
+                default=Value("other"), output_field=CharField())
+
+
+def _commission_settlement():
+    """How a commission was settled: the broker's bank or crypto withdrawal that paid it out, or a payout
+    finance recorded with its reference; otherwise not paid yet."""
+    return Case(When(status="paid", paid_via_withdrawal__isnull=False, then=F("paid_via_withdrawal__method")),
+                When(status="paid", then=Value("recorded")),
+                default=Value("unpaid"), output_field=CharField())
+
+
 @register
 class Commissions(Dataset):
     key, en, ar, module, entity = "commissions", "Commissions", "العمولات", "M06", "commission"
@@ -491,12 +524,19 @@ class Commissions(Dataset):
         Col("investor", "Referred investor", "المستثمر المحال", field="investment__user__email", category="personal",
             link=("investor", "investment__user_id")),
         Col("property", "Property", "العقار", field="property_name", link=("property_slug", "property_slug")),
+        # M06-T: the transaction that produced it — the purchase, and whether it was the purchase itself (the
+        # full price or the down payment) or a later installment of its plan
+        Col("purchase", "Purchase", "عملية الشراء", type="ref", link=("investment", "investment_id"),
+            value=lambda o: _purchase_ref(o.investment_id)),
+        Col("tranche", "Earned on", "مستحقة على", type="status", annot=_commission_tranche(),
+            choices={"purchase": ("The purchase (price or down payment)", "الشراء (الثمن أو الدفعة المقدمة)"),
+                     "installment": ("An installment", "قسط"), "other": ("Not recorded", "غير مسجّل")}),
         Col("basis", "Basis (USD)", "أساس الاحتساب (دولار)", type="money", field="gross", agg="sum"),
         Col("rate", "Rate %", "النسبة %", type="percent", field="rate_applied"),
         Col("commission", "Commission (USD)", "العمولة (دولار)", type="money", field="commission", agg="sum",
             total_within="currency"),
         # C15: the currency of the wallet entry that paid it (the platform's wallets are USD).
-        Col("currency", "Currency", "العملة", default=False,
+        Col("currency", "Currency", "العملة",
             annot=Coalesce(NullIf(F("balance_transaction__currency"), Value("")), Value("USD"),
                            output_field=CharField())),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(BrokerCommission, "status")),
@@ -505,17 +545,21 @@ class Commissions(Dataset):
         Col("remaining", "Remaining (USD)", "المتبقي (دولار)", type="money", agg="sum",
             annot=ExpressionWrapper(F("commission") - F("paid_amount"), output_field=MONEY)),
         Col("paid_at", "Paid", "تاريخ الدفع", type="datetime", field="paid_at"),
-        Col("payout", "Paid via", "طريقة الدفع", type="ref", value=lambda o: (
+        # the withdrawal that paid it (opens it), or the transfer reference finance recorded
+        Col("payout", "Payout reference", "مرجع الصرف", type="ref", value=lambda o: (
             o.paid_via_withdrawal.reference if o.paid_via_withdrawal_id else o.payout_reference),
             link=("withdrawal", "paid_via_withdrawal_id")),
-        Col("bank", "Bank account used", "الحساب البنكي المستخدم", field="paid_via_withdrawal__destination_label",
+        Col("settlement", "Settled by", "طريقة التسوية", type="status", annot=_commission_settlement(),
+            choices={"bank": ("Bank withdrawal", "سحب بنكي"), "crypto": ("Crypto withdrawal", "سحب كريبتو"),
+                     "recorded": ("Payout recorded by finance", "صرف سجّلته المالية"),
+                     "unpaid": ("Not paid yet", "لم تُصرف بعد")}),
+        # M06-C5: the account the payout went to — a bank account, or a crypto wallet for a crypto withdrawal
+        Col("bank", "Paid to (account)", "الحساب المحوَّل إليه", field="paid_via_withdrawal__destination_label",
             category="bank", default=False),
         Col("legacy", "Legacy record", "سجل قديم", type="bool", field="is_legacy", default=False),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerCommission, "status")),
-               Filter("broker", "Broker", "الوسيط", "choice", field="broker_id", choices=lambda: {
-                   str(b.pk): (b.contact_name, b.contact_name)
-                   for b in BrokerProfile.objects.all()})]
+               Filter("broker", "Broker", "الوسيط", "choice", field="broker_id", choices=_broker_choices)]
 
     def base_queryset(self):
         return BrokerCommission.objects.select_related("broker", "investment__user", "paid_via_withdrawal")
@@ -533,21 +577,26 @@ class Referrals(Dataset):
     columns = [
         Col("broker", "Broker", "الوسيط", field="referred_by_broker__contact_name", category="personal",
             link=("broker", "referred_by_broker_id")),
+        Col("name", "Name", "الاسم", field="full_name", category="personal", link=("investor", "user_id")),
         Col("investor", "Referred investor", "المستثمر المحال", field="user__email", category="personal",
             link=("investor", "user_id")),
         Col("joined", "Registered", "تاريخ التسجيل", type="datetime", field="user__date_joined"),
-        Col("kyc", "Verification", "التحقق", type="status", field="user__kyc__status"),
+        # as the investors register: no verification record yet reads "Not started"
+        Col("kyc", "Verification", "التحقق", type="status", choices=KYC_CHOICES,
+            annot=Coalesce(F("user__kyc__status"), Value("not_started"), output_field=CharField())),
+        # what resulted: the purchases from the offering they made (as "units sold" and R-11 count them)
         Col("properties", "Properties bought", "العقارات المشتراة", type="int",
-            annot=sub_count(Investment, "user", "property", on="user_id", q=PRIMARY)),
-        Col("purchases", "Purchases", "عمليات الشراء", type="int", annot=sub_count(Investment, "user", on="user_id", q=PRIMARY)),
+            annot=sub_count(Investment, "user", "property", on="user_id", q=offering_purchase())),
+        Col("property_names", "Property names", "أسماء العقارات",
+            annot=_invested_names("user_id", offering_purchase()), localize=_names_ar),
+        Col("purchases", "Purchases", "عمليات الشراء", type="int",
+            annot=sub_count(Investment, "user", on="user_id", q=offering_purchase())),
         Col("invested", "Invested (USD)", "المستثمر (دولار)", type="money", agg="sum",
-            annot=sub_sum(Investment, "user", _HELD_VALUE, on="user_id", q=PRIMARY)),
+            annot=sub_sum(Investment, "user", _HELD_VALUE, on="user_id", q=offering_purchase())),
         Col("commission", "Commission (USD)", "العمولة (دولار)", type="money", agg="sum",
             annot=sub_sum(BrokerCommission, "investment__user", "commission", on="user_id")),
     ]
-    filters = [Filter("broker", "Broker", "الوسيط", "choice", field="referred_by_broker_id", choices=lambda: {
-        str(b.pk): (b.contact_name, b.contact_name)
-        for b in BrokerProfile.objects.all()})]
+    filters = [Filter("broker", "Broker", "الوسيط", "choice", field="referred_by_broker_id", choices=_broker_choices)]
 
     def base_queryset(self):
         return Profile.objects.filter(referred_by_broker__isnull=False).select_related("user", "user__kyc", "referred_by_broker")
@@ -555,7 +604,8 @@ class Referrals(Dataset):
 
 @register
 class BrokerLeads(Dataset):
-    key, en, ar, module, entity = "broker_leads", "Broker leads", "عملاء الوسطاء المحتملون", "M06", "lead"
+    key, en, ar, module, entity = ("broker_leads", "Broker referrals (properties & clients)",
+                                   "إحالات الوسطاء (عقارات وعملاء)", "M06", "lead")
     date_field = "created_at"
     party_field = "broker__user"
     test_field = "broker__user__is_test"
@@ -566,10 +616,22 @@ class BrokerLeads(Dataset):
         Col("name", "Name", "الاسم", field="name", category="personal"),
         Col("email", "Email", "البريد الإلكتروني", type="email", field="email", category="personal"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(BrokerLead, "status")),
-        Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
-        Col("date", "Created", "تاريخ الإنشاء", type="datetime", field="created_at"),
+        Col("property", "Property", "العقار", field="property__name", field_ar="property__name_ar",
+            link=("property", "property_id")),
+        Col("date", "Referred on", "تاريخ الإحالة", type="datetime", field="created_at"),
+        Col("authorization", "Owner authorization", "تفويض المالك", type="status", field="authorization",
+            choices=choices_of(BrokerLead, "authorization"), default=False),
+        # M06-C2: what a referred property produced once listed — units sold from its offering and their value
+        Col("units_sold", "Units sold", "الوحدات المباعة", type="int", agg="sum",
+            annot=sub_sum(Investment, "property", "token_amount", out=IntegerField(), on="property_id",
+                          q=SOLD & Q(user__is_test=False))),
+        Col("sales", "Sales (USD)", "المبيعات (دولار)", type="money", agg="sum",
+            annot=sub_sum(Investment, "property", "amount_invested", on="property_id",
+                          q=SOLD & Q(user__is_test=False))),
     ]
-    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerLead, "status"))]
+    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerLead, "status")),
+               Filter("kind", "Type", "النوع", "multi", field="kind", choices=choices_of(BrokerLead, "kind")),
+               Filter("broker", "Broker", "الوسيط", "choice", field="broker_id", choices=_broker_choices)]
 
     def base_queryset(self):
         return BrokerLead.objects.select_related("broker", "property")

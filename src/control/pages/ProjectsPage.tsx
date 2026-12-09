@@ -35,7 +35,7 @@ export interface ControlProject {
   is_test: boolean;
   developer: string | null;
   developer_brand: string | null;
-  properties: { id: string; slug: string; name: string }[];
+  properties: { id: string; slug: string; name: string; name_ar?: string }[];
 }
 
 const STATUSES: [string, string, string][] = [
@@ -52,10 +52,13 @@ export function useProjects() {
   });
 }
 
+/** A developer by its company name — or, with none on record, its contact name, then its reference. */
+const devLabel = (r: Record<string, unknown>) => String(r.company || r.contact || r.ref || "");
+
 function useDevelopers() {
   return useQuery({
     queryKey: ["control", "developer-names"],
-    queryFn: () => capi<QueryResult>("/datasets/developers/query/", { body: { page_size: 500, include_test: true, columns: ["company"], sort: "company" } }),
+    queryFn: () => capi<QueryResult>("/datasets/developers/query/", { body: { page_size: 500, include_test: true, columns: ["ref", "company", "contact"], sort: "company" } }),
     staleTime: 5 * 60_000,
   });
 }
@@ -74,7 +77,7 @@ export default function ProjectsPage() {
 
   const devName = useMemo(() => {
     const m = new Map<string, string>();
-    for (const r of devs.data?.rows ?? []) if (r.company) m.set(r._id, String(r.company));
+    for (const r of devs.data?.rows ?? []) m.set(r._id, devLabel(r));
     return m;
   }, [devs.data]);
   const statusLabel = (p: ControlProject) => {
@@ -244,11 +247,11 @@ export default function ProjectsPage() {
                           {p.properties.slice(0, 6).map((x) => (
                             <Link
                               key={x.id}
-                              to={recordPath("property", x.slug || x.id)}
+                              to={recordPath("property", x.id)}
                               onClick={(e) => e.stopPropagation()}
                               className="max-w-[12rem] truncate rounded-md border border-cc-mist-200 bg-white px-1.5 py-0.5 text-[11px] text-cc-green-700 hover:border-cc-green-500"
                             >
-                              {x.name}
+                              {(lang === "ar" && x.name_ar) || x.name}
                             </Link>
                           ))}
                           {p.properties.length > 6 && <span className="px-1 text-[11px] text-cc-mist-400">+{p.properties.length - 6}</span>}
@@ -280,7 +283,7 @@ export default function ProjectsPage() {
         </>
       )}
 
-      {editing && <ProjectDialog project={editing === "new" ? null : editing} developers={devs.data?.rows.map((r) => ({ id: r._id, name: String(r.company ?? "") })) ?? []} onClose={() => setEditing(null)} />}
+      {editing && <ProjectDialog project={editing === "new" ? null : editing} developers={devs.data?.rows.map((r) => ({ id: r._id, name: devLabel(r) })) ?? []} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -388,7 +391,7 @@ function ProjectDialog({ project, developers, onClose }: { project: ControlProje
                 <SelectItem value="_none">{L("— None —", "— بدون —")}</SelectItem>
                 {developers.map((d) => (
                   <SelectItem key={d.id} value={d.id}>
-                    {d.name || d.id.slice(0, 8)}
+                    {d.name}
                   </SelectItem>
                 ))}
               </SelectContent>

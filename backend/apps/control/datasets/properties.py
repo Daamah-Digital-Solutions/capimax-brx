@@ -18,7 +18,7 @@ from apps.wallets.models import OwnershipToken
 
 from .base import Col, Dataset, Filter, register
 from .helpers import ZERO, choices_of, ref_col, sub_count, sub_sum
-from .parties import PRIMARY, SOLD
+from .parties import PERSON, PRIMARY, SOLD, offering_purchase
 
 
 # A8: the register's sales figures count REAL investors only, like every KPI (test accounts are
@@ -116,7 +116,7 @@ class Properties(Dataset):
         Col("sales", "Primary sales (USD)", "المبيعات الأولية (دولار)", type="money", agg="sum",
             annot=sub_sum(Investment, "property", "amount_invested", q=SOLD & REAL)),
         Col("buyers", "Unique buyers", "المشترون (بدون تكرار)", type="int",
-            annot=sub_count(Investment, "property", "user", q=PRIMARY & REAL),
+            annot=sub_count(Investment, "property", "user", q=offering_purchase() & PERSON),
             drill=lambda p: ("investors", {"pin": {"bought_property_id": str(p.pk)}})),
         Col("holders", "Current holders", "الحائزون حالياً", type="int",
             annot=sub_count(OwnershipToken, "property_id", "wallet__user", on="slug", status="active",
@@ -401,6 +401,13 @@ class Contracts(Dataset):
         return TokenMetadata.objects.exclude(deployed_contract_address="").select_related("property", "control_check")
 
 
+from apps.properties.models import AssetType  # noqa: E402
+
+from .helpers import AR as _AR  # noqa: E402
+
+ASSET_TYPES = {v: (str(lbl), _AR.get(v, str(lbl))) for v, lbl in AssetType.choices}
+
+
 @register
 class ListingRequests(Dataset):
     key, en, ar, module, entity = "listing_requests", "Listing requests", "طلبات إدراج العقارات", "M05", "listing"
@@ -413,7 +420,7 @@ class ListingRequests(Dataset):
         Col("name", "Property", "العقار", field="name"),
         Col("submitter", "Submitted by", "مقدم الطلب", field="submitter__email", category="personal",
             link=("owner_user", "submitter_id")),
-        Col("type", "Type", "النوع", field="property_type"),
+        Col("type", "Type", "النوع", field="property_type", choices=ASSET_TYPES),
         Col("country", "Country", "الدولة", type="country", field="country"),
         Col("city", "City", "المدينة", field="city"),
         Col("value", "Value (USD)", "القيمة (دولار)", type="money", field="property_value_usd", agg="sum"),

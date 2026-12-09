@@ -34,7 +34,7 @@ interface ArchiveJob {
 const STATUS: Record<string, { en: string; ar: string; icon: typeof Archive; tone: string }> = {
   archived: { en: "Copy kept at Capimax", ar: "نسخة محفوظة لدى كابيماكس", icon: CheckCircle2, tone: "text-cc-green-600 bg-cc-green-50" },
   provider_only: { en: "Only at Sumsub", ar: "لدى Sumsub فقط", icon: CloudOff, tone: "text-cc-ink-700 bg-cc-mist-100" },
-  failed: { en: "Archiving failed", ar: "تعذرت الأرشفة", icon: TriangleAlert, tone: "text-cc-red-600 bg-cc-red-100" },
+  failed: { en: "Retrieval failed", ar: "تعذّر الاسترجاع", icon: TriangleAlert, tone: "text-cc-red-600 bg-cc-red-100" },
 };
 
 /** M03-S5: how long verification documents are kept, which sources are archived, and running it. */

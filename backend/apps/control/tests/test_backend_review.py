@@ -381,7 +381,9 @@ class PlanSplitSoldTests(TestCase):
         row = res["rows"][0]
         self.p.refresh_from_db()
         self.assertEqual((row["sold"], row["test_units"], row["remaining"]), (10, 3, self.p.token_supply - 13))
-        self.assertEqual((str(row["sales"]), row["buyers"]), ("100.00", 1))   # the split buyer is not a primary buyer
+        # the part buyer's 4 units are in "sold" and their $40 in "sales", so they are one of the buyers — as R-11
+        # counts them (a part split off a plan already handed over whole is not: test_m04_followup)
+        self.assertEqual((str(row["sales"]), row["buyers"]), ("100.00", 2))
 
 
 class SmallFixTests(TestCase):

@@ -1,10 +1,11 @@
 """Parties: investors, developers, owners, brokers, liquidity providers, partners (M02, M05, M06, M08)."""
 from __future__ import annotations
 
-from django.db.models import CharField, DecimalField, Exists, F, IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models import (CharField, DecimalField, Exists, ExpressionWrapper, F, IntegerField, OuterRef, Q, Subquery,
+                              Value)
 from django.db.models.functions import Coalesce, NullIf
 
-from apps.broker.models import BrokerCommission, BrokerProfile
+from apps.broker.models import BrokerCommission, BrokerLead, BrokerProfile
 from apps.control.models import ArchivedDocument, Project, PropertyOwnerLink
 from apps.properties.models import Property
 from apps.core.models import Profile, User
@@ -25,6 +26,21 @@ PRIMARY = Q(payment_status="completed") & ~Q(payment_method__in=list(RESALE_PAYM
 # every completed purchase except resales. A partial plan sale (plan_split) carries its share of
 # the original primary purchase (the original is reduced by the same), so it stays in.
 SOLD = Q(payment_status="completed") & ~Q(payment_method__in=list(RESALE_PAYMENT_METHODS))
+# a person counted as an investor: never a test, demo or staff account (as the investors list, P-03)
+PERSON = Q(user__is_test=False, user__is_staff=False, user__is_superuser=False)
+
+
+def _zero_if_none(path):
+    """A wallet figure: no wallet record yet reads $0.00 (nothing is in it), never a blank."""
+    return Coalesce(F(path), Value(0, output_field=DecimalField(max_digits=20, decimal_places=2)))
+
+
+def offering_purchase():
+    """A purchase of the offering's own units — the purchases R-11 and "units sold" count: completed, not
+    a resale, gift or transfer, and not a part split off a plan someone had already taken over whole."""
+    from .transactions import _resold_part
+
+    return SOLD & ~_resold_part()
 # What a purchase stood at for its buyer: frozen when they handed the whole plan over (a later holder
 # selling part of it reduces the plan's own row, which is bookkeeping, not what the first buyer put in).
 _HELD_VALUE = Coalesce(F("closed_value"), F("amount_invested"))
@@ -251,27 +267,62 @@ def _country():
     return Coalesce(NullIf(F("kyc__country"), Value("")), NullIf(F("profile__country"), Value("")), Value(""))
 
 
+def _bought_from(path):
+    """The investors a developer's / owner's "unique investors" counts: a completed primary purchase
+    of one of its properties."""
+    def hook(qs, party_id):
+        return qs.filter(Exists(Investment.objects.filter(offering_purchase(), user=OuterRef("pk"),
+                                                          **{path: party_id})))
+    return hook
+
+
+def _party_names(model):
+    def names(pk):
+        row = model.objects.filter(pk=pk).values_list("company_name", "contact_name").first()
+        if not row:
+            return None
+        name = row[0] or row[1] or ""
+        return (name, name)
+    return names
+
+
 def _bought_property(qs, property_id):
     """The investors a property's "unique buyers" counts: a completed primary purchase of it."""
-    return qs.filter(Exists(Investment.objects.filter(PRIMARY, user=OuterRef("pk"), property_id=property_id)))
+    return qs.filter(Exists(Investment.objects.filter(offering_purchase(), user=OuterRef("pk"),
+                                                      property_id=property_id)))
 
 
 
-def _invested_names():
+def _invested_names(user_ref="pk", q=None):
+    """The names of the properties a user bought, one entry per property. `user_ref`: the row's path to
+    the user; `q`: which purchases count (default: any completed one)."""
     from django.contrib.postgres.aggregates import StringAgg
 
-    return Subquery(Investment.objects.filter(user=OuterRef("pk"), payment_status="completed").order_by()
-                    .values("user").annotate(_n=StringAgg("property__name", delimiter=" · ", distinct=True,
-                                                          ordering="property__name")).values("_n")[:1],
+    from django.db.models.functions import Concat
+
+    # one entry per property — "name␟slug" — read back in the reader's language by _names_ar
+    bought = Investment.objects.filter(user=OuterRef(OuterRef(user_ref)), property=OuterRef("pk"))
+    bought = bought.filter(q) if q is not None else bought.filter(payment_status="completed")
+    mine = Exists(bought)
+    return Subquery(Property.objects.filter(mine).order_by().annotate(_one=Value(1))
+                    .values("_one").annotate(_n=StringAgg(Concat("name", Value(_SEP), "slug", output_field=CharField()), delimiter=" · ",
+                                                          ordering=("name", "slug"))).values("_n")[:1],
                     output_field=CharField())
 
 
+_SEP = "\u241f"
+
+
 def _names_ar(text, lang):
-    """The property names in Arabic for an Arabic reader (each name as the property has it)."""
-    if lang != "ar" or not text:
+    """The property names in the reader's language — each property by its own record (two properties
+    with the same English name stay two, each with its own Arabic name)."""
+    if not text:
         return text
-    names = dict(Property.objects.filter(name__in=text.split(" · ")).values_list("name", "name_ar"))
-    return " · ".join(names.get(n) or n for n in text.split(" · "))
+    pairs = [(e.split(_SEP) + [""])[:2] for e in text.split(" · ")]
+    if lang != "ar":
+        return " · ".join(n for n, _s in pairs)
+    ar = dict(Property.objects.filter(slug__in=[s for _n, s in pairs]).values_list("slug", "name_ar"))
+    return " · ".join(ar.get(s) or n for n, s in pairs)
 
 
 def _no_documents_filter(user_path, party_type):
@@ -300,8 +351,14 @@ def _kyc_filter(qs, v):
 @register
 class Investors(Dataset):
     key, en, ar, module, entity = "investors", "Investors", "المستثمرون", "M02", "investor"
-    pin_hooks = {"bought_property_id": _bought_property}
-    pin_labels = {"bought_property_id": ("Bought units in", "اشتروا وحدات في", lambda v: property_names(pk=v))}
+    pin_hooks = {"bought_property_id": _bought_property,
+                 "bought_developer_id": _bought_from("property__developer_account_id"),
+                 "bought_owner_id": _bought_from("property__owner_links__owner_id")}
+    pin_labels = {"bought_property_id": ("Bought units in", "اشتروا وحدات في", lambda v: property_names(pk=v)),
+                  "bought_developer_id": ("Bought from the properties of", "اشتروا من عقارات",
+                                          lambda v: _party_names(DeveloperProfile)(v)),
+                  "bought_owner_id": ("Bought from the properties of", "اشتروا من عقارات",
+                                      lambda v: _party_names(OwnerProfile)(v))}
     description_en = "Every investor account: identity, verification, activity and balances."
     description_ar = "كل حسابات المستثمرين: الهوية والتحقق والنشاط والأرصدة."
     date_field = "date_joined"
@@ -381,10 +438,11 @@ class Investors(Dataset):
             default=False, annot=sub_sum(DistributionPayout, "user", "share_amount_usd", credited=False),
             description_en="The investor's share of returns already declared but not yet credited to the wallet.",
             description_ar="حصة المستثمر من عوائد أُعلنت ولم تُضف إلى المحفظة بعد."),
+        # no wallet record yet = nothing in it: $0.00, never a blank
         Col("balance", "Wallet available (USD)", "المتاح في المحفظة (دولار)", type="money", agg="sum",
-            field="balance__current_balance"),
+            annot=_zero_if_none("balance__current_balance")),
         Col("reserved", "Reserved for withdrawals (USD)", "محجوز لطلبات السحب (دولار)", type="money",
-            field="balance__reserved", default=False),
+            annot=_zero_if_none("balance__reserved"), default=False),
         Col("last_login", "Last sign-in", "آخر دخول", type="datetime", field="last_login", default=False),
         Col("is_test", "Test account", "حساب تجريبي", type="bool", field="is_test", default=False),
     ]
@@ -473,10 +531,14 @@ def _kyb_party(model, key, en, ar, module, entity, extra_cols=(), date="applied_
     return register(_DS)
 
 
-def _money_cols(prop_path):
-    """C9 — a developer's / owner's money picture: what was sold of their properties and collected
-    from investors, what the platform credited to them (owner payable), what they withdrew and the
-    balance they hold now. `prop_path` = the path from a property to this party."""
+def _money_cols(prop_path, shared=False, pin=""):
+    """C9 / M05-C2 — a developer's / owner's picture: units offered, sold and remaining of their
+    properties, the unique investors who bought them, what was sold and collected, what the platform
+    credited to them (owner payable), what they withdrew and the balance they hold now — with the
+    property register's own definitions (a test account's purchase is never a sale; units offered =
+    sold + held by test accounts + remaining). `prop_path` = the path from a property to this party.
+    `shared`: a property can have several owners, so its figures are shown for each of them and are
+    not added up across owners."""
     from django.db.models import Case, When
 
     from apps.control.models import PlatformLedgerEntry
@@ -487,17 +549,48 @@ def _money_cols(prop_path):
     upfront = Case(When(is_installment=True, then=Coalesce(F("down_payment_amount"), Value(0, output_field=money))),
                    default=F("amount_invested"), output_field=money)
     on_prop = f"property__{prop_path}"
+    real = Q(user__is_test=False)                  # as the property register: test buyers are not sales
+    each = None if shared else "sum"               # a co-owned property counts once for each owner
+    note_en = " A property owned jointly counts in full for each of its owners." if shared else ""
+    note_ar = " العقار المملوك لأكثر من مالك يُحسب كاملاً لكل مالك." if shared else ""
+    supply = sub_sum(Property, prop_path, "token_supply", out=IntegerField())
+    sold = sub_sum(Investment, on_prop, "token_amount", out=IntegerField(), q=SOLD & real)
+    sold_all = sub_sum(Investment, on_prop, "token_amount", out=IntegerField(), q=SOLD)   # incl. test accounts
+    test = sub_sum(Investment, on_prop, "token_amount", out=IntegerField(), q=SOLD & ~real)
     return [
-        Col("sales", "Sales of its properties (USD)", "مبيعات عقاراته (دولار)", type="money", agg="sum",
-            annot=sub_sum(Investment, on_prop, "amount_invested", q=SOLD),
-            description_en="Units sold from the offering of its properties (resales left out), at their price.",
-            description_ar="الوحدات المباعة من طرح عقاراته (دون إعادة البيع) بسعرها."),
-        Col("units_sold", "Units sold", "الوحدات المباعة", type="int", agg="sum",
-            annot=sub_sum(Investment, on_prop, "token_amount", out=IntegerField(), q=SOLD)),
-        Col("collected_upfront", "Collected at purchase (USD)", "المحصل عند الشراء (دولار)", type="money", agg="sum",
-            annot=sub_sum(Investment, on_prop, upfront, q=SOLD), default=False),   # a split part keeps its share
+        Col("supply", "Units offered", "الوحدات المطروحة", type="int", agg=each, annot=supply,
+            description_en="Units offered across its properties." + note_en,
+            description_ar="الوحدات المطروحة في كل عقاراته." + note_ar),
+        Col("units_sold", "Units sold", "الوحدات المباعة", type="int", agg=each, annot=sold,
+            description_en="Units sold from the offering of its properties (resales and test accounts left out)."
+                           + note_en,
+            description_ar="الوحدات المباعة من طرح عقاراته (دون إعادة البيع وحسابات الاختبار)." + note_ar),
+        # shown, as in the property register, so units offered = sold + held by test accounts + remaining
+        Col("test_units", "Units held by test accounts", "وحدات لدى حسابات الاختبار", type="int", agg=each,
+            annot=test,
+            description_en="Units of its properties bought by the platform's test and demo accounts — not counted "
+                           "as sold, so units offered = sold + held by test accounts + remaining." + note_en,
+            description_ar="وحدات من عقاراته اشترتها حسابات الاختبار والعرض بالمنصة — لا تُحسب مبيعات، لذا "
+                           "الوحدات المطروحة = المباعة + لدى حسابات الاختبار + المتبقية." + note_ar),
+        Col("remaining", "Units remaining", "الوحدات المتبقية", type="int", agg=each, annot=supply - sold_all,
+            description_en="Units offered − units sold − units held by test accounts, as in the property register."
+                           + note_en,
+            description_ar="الوحدات المطروحة − المباعة − وحدات حسابات الاختبار، كما في سجل العقارات." + note_ar),
+        Col("investors", "Unique investors", "المستثمرون (بدون تكرار)", type="int",
+            annot=sub_count(Investment, on_prop, "user", q=offering_purchase() & PERSON),
+            drill=lambda o: ("investors", {"pin": {pin: str(o.pk)}}),
+            description_en="Investors who bought from the offering of any of its properties, each counted once.",
+            description_ar="المستثمرون الذين اشتروا من طرح أي من عقاراته، كل مستثمر مرة واحدة."),
+        Col("sales", "Sales of its properties (USD)", "مبيعات عقاراته (دولار)", type="money", agg=each,
+            annot=sub_sum(Investment, on_prop, "amount_invested", q=SOLD & real),
+            description_en="Units sold from the offering of its properties (resales and test accounts left out), "
+                           "at their price." + note_en,
+            description_ar="الوحدات المباعة من طرح عقاراته (دون إعادة البيع وحسابات الاختبار) بسعرها." + note_ar),
+        Col("collected_upfront", "Collected at purchase (USD)", "المحصل عند الشراء (دولار)", type="money", agg=each,
+            annot=sub_sum(Investment, on_prop, upfront, q=SOLD & real), default=False),   # a split part keeps its share
         Col("collected_installments", "Installments collected (USD)", "الأقساط المحصلة (دولار)", type="money",
-            agg="sum", annot=sub_sum(InstallmentPayment, f"plan__{on_prop}", "amount", status="paid"), default=False),
+            agg=each, annot=sub_sum(InstallmentPayment, f"plan__{on_prop}", "amount", status="paid",
+                                    plan__investor__is_test=False), default=False),
         Col("credited", "Credited to it (USD)", "المضاف لحسابه (دولار)", type="money", agg="sum",
             annot=sub_sum(PlatformLedgerEntry, "party", "amount_usd", on="user_id", book="payable",
                           category="owner_payable"),
@@ -506,7 +599,7 @@ def _money_cols(prop_path):
         Col("paid_out", "Withdrawn (USD)", "المسحوب (دولار)", type="money", agg="sum",
             annot=sub_sum(Withdrawal, "user", "amount", on="user_id", status="completed")),
         Col("wallet_balance", "Wallet balance now (USD)", "رصيد المحفظة الآن (دولار)", type="money", agg="sum",
-            field="user__balance__current_balance"),
+            annot=_zero_if_none("user__balance__current_balance")),
     ]
 
 
@@ -515,12 +608,12 @@ _kyb_party(DeveloperProfile, "developers", "Developers", "المطورون", "M0
         Project, "developer")),
     Col("properties", "Properties", "العقارات", type="int", annot=sub_count(
         Property, "developer_account")),
-    *_money_cols("developer_account"),
+    *_money_cols("developer_account", pin="bought_developer_id"),
 ])
 _kyb_party(OwnerProfile, "owners", "Owners", "الملاك", "M05", "owner", extra_cols=[
     Col("properties", "Properties", "العقارات", type="int", annot=sub_count(
         PropertyOwnerLink, "owner")),
-    *_money_cols("owner_links__owner"),
+    *_money_cols("owner_links__owner", shared=True, pin="bought_owner_id"),
 ])
 # D16 — liquidity providers: what they registered vs the money they really hold and used, the
 # units they hold, the fee share they earned, and where their money goes (bank masked, wallets).
@@ -620,12 +713,30 @@ class Brokers(Dataset):
         Col("rate", "Commission rate %", "نسبة العمولة %", type="percent", field="commission_rate"),
         Col("license", "Licence no.", "رقم الترخيص", field="license_number", default=False),
         Col("license_expiry", "Licence expiry", "انتهاء الترخيص", type="date", field="license_expiry", default=False),
-        Col("referrals", "Referred investors", "المستثمرون المحالون", type="int",
-            annot=sub_count(Profile, "referred_by_broker")),
+        # M06-C1: the broker's referrals, split between the investors and the properties they brought
+        Col("referrals", "Referred investors", "المستثمرون المحالون", type="int", agg="sum",
+            annot=sub_count(Profile, "referred_by_broker"),
+            drill=lambda b: ("referrals", {"filters": {"broker": str(b.pk)}}),
+            description_en="Investors who registered through the broker's code or link.",
+            description_ar="المستثمرون الذين سجلوا عبر كود الوسيط أو رابطه."),
+        Col("referred_properties", "Referred properties", "العقارات المحالة", type="int", agg="sum",
+            annot=sub_count(BrokerLead, "broker", kind="property"),
+            drill=lambda b: ("broker_leads", {"filters": {"broker": str(b.pk), "kind": ["property"]}}),
+            description_en="Properties the broker brought to the platform, whatever their status.",
+            description_ar="العقارات التي قدّمها الوسيط للمنصة، أياً كانت حالتها."),
         Col("commissions", "Commissions (USD)", "العمولات (دولار)", type="money", agg="sum",
-            annot=sub_sum(BrokerCommission, "broker", "commission")),
+            annot=sub_sum(BrokerCommission, "broker", "commission"),
+            drill=lambda b: ("commissions", {"filters": {"broker": str(b.pk)}})),
         Col("paid", "Paid (USD)", "المدفوع (دولار)", type="money", agg="sum",
-            annot=sub_sum(BrokerCommission, "broker", "paid_amount")),
+            annot=sub_sum(BrokerCommission, "broker", "paid_amount"),
+            drill=lambda b: ("commissions", {"filters": {"broker": str(b.pk), "status": ["paid"]}})),
+        Col("commission_remaining", "Not paid yet (USD)", "لم يُصرف بعد (دولار)", type="money", agg="sum",
+            annot=ExpressionWrapper(sub_sum(BrokerCommission, "broker", "commission")
+                                    - sub_sum(BrokerCommission, "broker", "paid_amount"),
+                                    output_field=DecimalField(max_digits=20, decimal_places=2)),
+            drill=lambda b: ("commissions", {"filters": {"broker": str(b.pk), "status": ["accrued", "approved"]}}),
+            description_en="Commissions accrued or approved and not yet paid out.",
+            description_ar="العمولات المستحقة أو المعتمدة التي لم تُصرف بعد."),
         Col("applied", "Applied", "تاريخ الطلب", type="datetime", field="applied_at"),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerProfile, "status")),

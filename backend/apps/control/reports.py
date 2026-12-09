@@ -82,6 +82,10 @@ PDF_COLUMNS = {
                                  "duplicate", "handled"),
     ("R-33", "exceptions"): ("ref", "detected", "kind", "party", "property", "amount", "status", "assignee",
                              "age_days"),
+    ("R-36", "referrals"): ("broker", "name", "investor", "joined", "kyc", "property_names", "purchases",
+                            "invested", "commission"),
+    ("R-39", "referrals"): ("name", "investor", "joined", "kyc", "property_names", "purchases", "invested",
+                            "commission"),
     ("R-37", "commissions"): ("ref", "date", "broker", "investor", "property", "commission", "status",
                               "paid_amount", "remaining"),
     ("R-39", "commissions"): ("ref", "date", "investor", "property", "commission", "status", "paid_amount",
@@ -238,7 +242,7 @@ LIBRARY: list[Report] = [
            (Section("purchases", "Purchases", "المشتريات", columns=C(
                "ref", "date", "investor", "channel", "units", "unit_price", "value", "fees", "paid", "remaining",
                "owned", "status"), params={"filters": {"status": ["completed"]}}, pin=lambda p: {"property_id": p.pk}),
-            Section("holdings", "Current holders", "الحائزون الحاليون", pin=lambda p: {"property_id": p.slug},
+            Section("holdings", "Current holders", "الحائزون الحاليون", pin=lambda p: {"held_units_of": p.slug},
                     use_period=False)),
            subject="property", kind="statement"),
     Report("R-13", "properties", "Price & valuation history", "سجل الأسعار والتقييم",
@@ -375,8 +379,12 @@ LIBRARY: list[Report] = [
                     measures=(("v", "sum", "amount", MONEY, "Net (USD)", "الصافي (دولار)"),
                               ("n", "count", None, COUNT, "Entries", "القيود"))),)),
     # ------------------------------------------------------------ brokers (4)
-    Report("R-36", "brokers", "Referrals", "الإحالات", "Investors referred by brokers and what they invested.",
-           "المستثمرون المحالون من الوسطاء وما استثمروه.", (Section("referrals"),)),
+    Report("R-36", "brokers", "Referrals", "الإحالات",
+           "Investors referred by brokers and what they invested; properties brought by brokers and what they sold.",
+           "المستثمرون المحالون من الوسطاء وما استثمروه، والعقارات التي قدّمها الوسطاء وما بيع منها.",
+           (Section("referrals", "Referred investors", "المستثمرون المحالون"),
+            Section("broker_leads", "Referred properties", "العقارات المحالة", columns=("broker", "name", "status", "property", "date", "units_sold", "sales"),
+                    params={"filters": {"kind": ["property"]}}))),
     Report("R-37", "brokers", "Commissions accrued & paid", "العمولات المستحقة والمدفوعة",
            "Every commission with its status, approval and payout.", "كل عمولة مع حالتها واعتمادها وصرفها.",
            (Section("commissions"),
@@ -395,6 +403,9 @@ LIBRARY: list[Report] = [
            "One broker: referrals, commissions and payouts.", "وسيط واحد: الإحالات والعمولات والصرف.",
            (Section("referrals", "Referred investors", "المستثمرون المحالون", pin=lambda b: {"referred_by_broker_id": b.pk},
                     use_period=False),
+            Section("broker_leads", "Referred properties", "العقارات المحالة",
+                    columns=("name", "status", "property", "date", "units_sold", "sales"),
+                    params={"filters": {"kind": ["property"]}}, pin=lambda b: {"broker_id": b.pk}, use_period=False),
             Section("commissions", "Commissions", "العمولات", pin=lambda b: {"broker_id": b.pk}),
             Section("withdrawals", "Payouts", "المدفوعات", pin=lambda b: {"user_id": b.user_id})),
            subject="broker", kind="statement"),
@@ -426,14 +437,15 @@ LIBRARY: list[Report] = [
             Section("pending_certificates", "Pending", "المعلقة", use_period=False))),
     # ------------------------------------------------------------ compliance & audit (4)
     Report("R-44", "compliance", "Missing & expired documents", "المستندات الناقصة والمنتهية",
-           "Current documents expired or expiring within the warning period (archiving settings), documents that "
-           "could not be archived, and approved investors, companies, providers and brokers with no document archived.",
-           "المستندات الحالية المنتهية أو التي تنتهي خلال فترة التنبيه (إعدادات الأرشفة)، والمستندات التي تعذرت "
-           "أرشفتها، والمستثمرون والشركات والمزودون والوسطاء المعتمدون بلا مستندات مؤرشفة.",
+           "Current documents expired or expiring within the warning period (archiving settings), documents whose "
+           "copy could not be retrieved, and approved investors, companies, providers and brokers with no document "
+           "archived.",
+           "المستندات الحالية المنتهية أو التي تنتهي خلال فترة التنبيه (إعدادات الأرشفة)، والمستندات التي تعذّر "
+           "استرجاع نسختها، والمستثمرون والشركات والمزودون والوسطاء المعتمدون بلا مستندات مؤرشفة.",
            (Section("documents", "Expired or expiring", "منتهية أو قاربت",
                     params={"filters": {"expiring": True, "current": True}},
                     use_period=False),
-            Section("documents", "Archiving failed", "تعذرت أرشفتها",
+            Section("documents", "Retrieval failed", "تعذّر الاسترجاع",
                     params={"filters": {"archive": ["failed"]}}, use_period=False),
             Section("investors", "Verified, no document archived", "متحقق منهم بلا مستند مؤرشف",
                     columns=C("ref", "name", "email", "kyc", "kyc_approved"),

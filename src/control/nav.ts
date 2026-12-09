@@ -302,21 +302,21 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     tabs: [t("documents", "documents", undefined, undefined, { filters: { archive: ["archived"] } }, "documents")],
   },
   "M03-S4": {
-    intro_en: "Documents that are missing, expired, about to expire, or could not be archived.",
-    intro_ar: "المستندات الناقصة أو المنتهية أو التي توشك على الانتهاء أو التي تعذرت أرشفتها.",
+    intro_en: "Documents that are missing, expired, about to expire, or whose copy could not be retrieved.",
+    intro_ar: "المستندات الناقصة أو المنتهية أو التي توشك على الانتهاء أو التي تعذّر استرجاع نسختها.",
     tabs: [
       // the party's current document only — an expired copy already replaced needs nothing
       t("expired", "documents", "Expired", "منتهية", { filters: { expired: true, current: true } }, "documents"),
       t("expiring", "documents", "Expiring soon", "تنتهي قريباً", { filters: { expiring: true, current: true } }, "documents"),
-      t("failed", "documents", "Archiving failed", "تعذرت أرشفتها", { filters: { archive: ["failed"] } }, "documents"),
+      t("failed", "documents", "Retrieval failed", "تعذّر الاسترجاع", { filters: { archive: ["failed"] } }, "documents"),
       t("sumsub", "documents", "Only at Sumsub", "متاحة لدى Sumsub فقط", { filters: { archive: ["provider_only"] } }, "documents"),
-      t("no_docs", "investors", "Investors without documents", "مستثمرون بلا مستندات", { filters: { no_documents: true }, columns: ["ref", "name", "email", "residence", "nationality", "kyc", "kyc_approved", "joined"] }),
+      t("no_docs", "investors", "Verified investors without documents", "مستثمرون متحقق منهم بلا مستندات", { filters: { kyc: ["approved"], no_documents: true }, columns: ["ref", "name", "email", "residence", "nationality", "kyc", "kyc_approved", "joined"] }),
       // M03-C6: every kind of party, not investors only
-      t("no_docs_dev", "developers", "Developers without documents", "مطورون بلا مستندات", { filters: { no_documents: true } }),
-      t("no_docs_owner", "owners", "Owners without documents", "ملاك بلا مستندات", { filters: { no_documents: true } }),
-      t("no_docs_broker", "brokers", "Brokers without documents", "وسطاء بلا مستندات", { filters: { no_documents: true } }),
-      t("no_docs_lp", "lps", "Liquidity providers without documents", "مزودو سيولة بلا مستندات", { filters: { no_documents: true } }),
-      t("no_docs_partner", "partners", "Partners without documents", "شركاء بلا مستندات", { filters: { no_documents: true } }),
+      t("no_docs_dev", "developers", "Approved developers without documents", "مطورون معتمدون بلا مستندات", { filters: { status: ["approved"], no_documents: true } }),
+      t("no_docs_owner", "owners", "Approved owners without documents", "ملاك معتمدون بلا مستندات", { filters: { status: ["approved"], no_documents: true } }),
+      t("no_docs_broker", "brokers", "Approved brokers without documents", "وسطاء معتمدون بلا مستندات", { filters: { status: ["approved"], no_documents: true } }),
+      t("no_docs_lp", "lps", "Approved liquidity providers without documents", "مزودو سيولة معتمدون بلا مستندات", { filters: { status: ["approved"], no_documents: true } }),
+      t("no_docs_partner", "partners", "Approved partners without documents", "شركاء معتمدون بلا مستندات", { filters: { status: ["approved"], no_documents: true } }),
       t("no_expiry", "documents", "No expiry date", "بلا تاريخ انتهاء", { dq: "document_no_expiry" }, "documents"),
     ],
   },
@@ -342,9 +342,16 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
   "M05-S6": { intro_en: "Every listing request and its status.", intro_ar: "كل طلبات الإدراج وحالاتها.", tabs: [t("listing_requests", "listing_requests")] },
   "M06-S1": { intro_en: "Brokers with referral codes, referrals and commissions.", intro_ar: "الوسطاء برموز الإحالة والإحالات والعمولات.", tabs: [t("brokers", "brokers")] },
   "M06-S3": {
-    intro_en: "Investors referred by brokers, and broker leads per property.",
-    intro_ar: "المستثمرون المحالون من الوسطاء، وعملاء الوسطاء المحتملون لكل عقار.",
-    tabs: [t("referrals", "referrals", "Referred investors", "المستثمرون المحالون"), t("leads", "broker_leads", "Leads by property", "العملاء المحتملون حسب العقار")],
+    intro_en: "Each referral and what resulted: the investors brokers referred with the purchases they made, and the properties brokers brought with their status and sales.",
+    intro_ar: "كل إحالة وما نتج عنها: المستثمرون الذين أحالهم الوسطاء وعمليات الشراء التي قاموا بها، والعقارات التي قدّمها الوسطاء بحالتها ومبيعاتها.",
+    tabs: [
+      t("referrals", "referrals", "Referred investors", "المستثمرون المحالون"),
+      t("properties", "broker_leads", "Referred properties", "العقارات المحالة", { filters: { kind: ["property"] } }),
+      t("invitations", "broker_leads", "Client invitations", "دعوات العملاء", {
+        filters: { kind: ["client"] },
+        columns: ["broker", "name", "email", "status", "date"],
+      }),
+    ],
   },
   "M06-S4": {
     intro_en: "Commission per transaction: basis, rate, value and status — accrued → approved → paid, with what remains at each stage.",
@@ -361,7 +368,10 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     intro_ar: "العمولات المعتمدة بانتظار الصرف والمصروفة بتاريخها والحساب المستخدم ومرجع التحويل.",
     tabs: [
       t("awaiting", "commissions", "Awaiting payout", "بانتظار الصرف", { filters: { status: ["approved"] } }),
-      t("paid", "commissions", "Paid", "مصروفة", { filters: { status: ["paid"] }, columns: ["ref", "broker", "property", "commission", "paid_amount", "paid_at", "payout"] }),
+      t("paid", "commissions", "Paid", "مصروفة", {
+        filters: { status: ["paid"] },
+        columns: ["ref", "broker", "property", "purchase", "commission", "paid_amount", "paid_at", "settlement", "payout", "bank"],
+      }),
     ],
   },
   "M07-S2": {
