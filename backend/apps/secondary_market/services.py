@@ -297,7 +297,7 @@ def purchase_listing(*, buyer_user, listing_id, expected_cash=None, expected_fee
             to_wallet = lp_accounting.book_sale(
                 seller=listing.seller, property_slug=listing.property_id,
                 units=listing.token_amount, proceeds=listing.net_amount, market="secondary",
-                reference=f"secondary listing {listing.pk}",
+                reference=f"secondary listing {listing.pk}", source=("secondary_market.secondarymarketlisting", str(listing.pk)),
             )
             if to_wallet > 0:
                 credit_user_balance(
@@ -408,12 +408,12 @@ def _settle_seller(listing, lp_accounting) -> None:
         lp_accounting.book_sale(
             seller=listing.seller, property_slug=listing.property_id, units=lp_units,
             proceeds=split["lp_value"], market="secondary",
-            reference=f"secondary listing {listing.pk}",
+            reference=f"secondary listing {listing.pk}", source=("secondary_market.secondarymarketlisting", str(listing.pk)),
         )
         lp_accounting.book_fee_share(
             user=listing.seller, amount=split["lp_share"],
             note=f"Share of the buyer's fee on {lp_units} {listing.token_symbol} "
-                 f"(secondary listing {listing.pk})",
+                 f"(secondary listing {listing.pk})", source=("secondary_market.secondarymarketlisting", str(listing.pk)),
         )
     to_wallet = split["total"] - split["lp_value"] - split["seller_fee"]
     if to_wallet > 0:
@@ -1007,6 +1007,7 @@ def buy_plan_part(*, buyer_user, listing_id, units, expected_cash=None, expected
                 seller=listing.seller, property_slug=listing.property_id, units=units,
                 proceeds=figures["cash"], market="secondary",
                 reference=f"secondary listing {deal_id}",
+                source=("secondary_market.secondarymarketlisting", str(deal_id)),
             ) if not new_terms else Decimal("0")
             if new_terms:
                 if lp_units:
@@ -1014,11 +1015,13 @@ def buy_plan_part(*, buyer_user, listing_id, units, expected_cash=None, expected
                         seller=listing.seller, property_slug=listing.property_id, units=lp_units,
                         proceeds=split["lp_value"], market="secondary",
                         reference=f"secondary listing {deal_id}",
+                        source=("secondary_market.secondarymarketlisting", str(deal_id)),
                     )
                     lp_accounting.book_fee_share(
                         user=listing.seller, amount=lp_share,
                         note=f"Share of the buyer's fee on {lp_units} {listing.token_symbol} "
                              f"(secondary listing {deal_id})",
+                        source=("secondary_market.secondarymarketlisting", str(deal_id)),
                     )
                 to_wallet = split["total"] - split["lp_value"] - seller_fee
             if to_wallet > 0:

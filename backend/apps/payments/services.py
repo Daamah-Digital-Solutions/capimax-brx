@@ -171,6 +171,7 @@ def _try_credit_lp_deposit(deposit) -> bool:
         status=LPTransaction.TxStatus.COMPLETED,
         processed_at=timezone.now(),
         notes="Wallet top-up",
+        source_type="wallets.deposit", source_id=str(deposit.pk),
     )
     return True
 

@@ -153,6 +153,8 @@ LOCAL_SOURCES = (
     ("owner.OwnerKYBDocument", "file", "owner", "owner.user", "document_type", "status"),
     ("developer.DeveloperKYBDocument", "file", "developer", "developer.user", "document_type", "status"),
     ("lp.LPKYBDocument", "file", "lp", "lp.user", "document_type", "status"),
+    # M08-C1: files a provider uploaded itself (signed agreements …) — not the shared templates
+    ("lp.LPDocument", "file", "lp", "user", "document_type", ""),
     ("partners.PartnerKYBDocument", "file", "partner", "partner.user", "document_type", "status"),
     ("roles.RoleApplicationDocument", "file", "investor", "application.user", "kind", "application.status"),
 )
@@ -294,7 +296,10 @@ def run_archive(*, sumsub=True, local=True) -> dict:
                 if model is None or spec[1] not in {f.name for f in model._meta.fields}:
                     continue
                 counts = {}
-                for obj in model.objects.exclude(**{spec[1]: ""}).exclude(**{f"{spec[1]}__isnull": True}).iterator():
+                objs = model.objects.exclude(**{spec[1]: ""}).exclude(**{f"{spec[1]}__isnull": True})
+                if spec[0] == "lp.LPDocument":
+                    objs = objs.filter(is_template=False)
+                for obj in objs.iterator():
                     r = archive_local(obj, spec)
                     counts[r] = counts.get(r, 0) + 1
                 out["local"][spec[0]] = counts

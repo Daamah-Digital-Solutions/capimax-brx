@@ -47,7 +47,7 @@ def _open_holdings(lp, property_slug, listed_as=None):
 
 
 def book_sale(*, seller, property_slug: str, units: int, proceeds, market: str,
-              reference: str = "") -> Decimal:
+              reference: str = "", source: tuple | None = None) -> Decimal:
     """
     Book the LP units among `units` sold for `proceeds` (what the seller receives) on `market`
     ("lp" or "secondary"). Returns the part of `proceeds` left for the seller's user wallet (all
@@ -106,10 +106,10 @@ def book_sale(*, seller, property_slug: str, units: int, proceeds, market: str,
     note = f"Sale of {lp_units} {symbol} ({reference})" if reference else f"Sale of {lp_units} {symbol}"
     if gain > 0:
         # The cost comes back as the sale, the profit over it as earnings; together = share.
-        _ledger(lp, "sale", cost, note, now)
-        _ledger(lp, "earning", gain, f"Profit on the sale of {lp_units} {symbol}", now)
+        _ledger(lp, "sale", cost, note, now, source)
+        _ledger(lp, "earning", gain, f"Profit on the sale of {lp_units} {symbol}", now, source)
     else:
-        _ledger(lp, "sale", share, f"{note}; loss of {-gain}" if gain < 0 else note, now)
+        _ledger(lp, "sale", share, f"{note}; loss of {-gain}" if gain < 0 else note, now, source)
     return proceeds - share
 
 
@@ -126,7 +126,7 @@ def lp_units_held(user, property_slug: str, *, exclude_listed_lp: bool = True) -
     )
 
 
-def book_fee_share(*, user, amount, note: str) -> Decimal:
+def book_fee_share(*, user, amount, note: str, source: tuple | None = None) -> Decimal:
     """
     Pay the LP's share of a deal's fees into its LP balance as earnings (2026-11 fee schedule,
     apps/secondary_market/fees.py). Runs inside the deal's settlement, so it is booked once per
@@ -144,11 +144,13 @@ def book_fee_share(*, user, amount, note: str) -> Decimal:
     LPTransaction.objects.create(
         lp=lp, tx_type="fee_share", amount=amount, currency="USD",
         status=LPTransaction.TxStatus.COMPLETED, notes=note[:500], processed_at=timezone.now(),
+        **_source(source),
     )
     return amount
 
 
-def book_distribution(*, user, property_slug: str, earning_units: int, amount, label: str) -> Decimal:
+def book_distribution(*, user, property_slug: str, earning_units: int, amount, label: str,
+                      source: tuple | None = None) -> Decimal:
     """
     Pay the LP units' share of a distribution `amount` (earned by `earning_units` of the user's
     units) to the LP balance as earnings. Returns the part left for the user wallet.
@@ -172,7 +174,7 @@ def book_distribution(*, user, property_slug: str, earning_units: int, amount, l
     lp.current_balance = Decimal(lp.current_balance) + share
     lp.total_earnings = Decimal(lp.total_earnings) + share
     lp.save(update_fields=["current_balance", "total_earnings", "updated_at"])
-    _ledger(lp, "earning", share, f"Rental return on {lp_units} units: {label}", timezone.now())
+    _ledger(lp, "earning", share, f"Rental return on {lp_units} units: {label}", timezone.now(), source)
     return amount - share
 
 
@@ -221,8 +223,16 @@ def value_now(holding: LPHolding, prices: dict) -> Decimal:
     return _cents(Decimal(holding.token_amount) * Decimal(price))
 
 
-def _ledger(lp, tx_type: str, amount, notes: str, when) -> None:
+def _source(source) -> dict:
+    """The record that produced an entry, as LPTransaction fields — ("<app>.<model>", id) or None."""
+    if not source:
+        return {}
+    return {"source_type": str(source[0])[:64], "source_id": str(source[1])[:64]}
+
+
+def _ledger(lp, tx_type: str, amount, notes: str, when, source=None) -> None:
     LPTransaction.objects.create(
         lp=lp, tx_type=tx_type, amount=_cents(amount), currency="USD",
         status=LPTransaction.TxStatus.COMPLETED, notes=notes[:500], processed_at=when,
+        **_source(source),
     )

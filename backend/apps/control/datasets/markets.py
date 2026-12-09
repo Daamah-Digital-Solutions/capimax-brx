@@ -2,13 +2,13 @@
 referrals & commissions, support (M06, M07, M08, M11, M12)."""
 from __future__ import annotations
 
-from django.db.models import (BooleanField, Case, CharField, DateField, DecimalField, ExpressionWrapper, F, Func, IntegerField, Q,
-                              Value, When)
-from django.db.models.functions import Cast, Coalesce, Now, NullIf
+from django.db.models import (BooleanField, Case, CharField, DateField, DecimalField, ExpressionWrapper, F, Func, IntegerField,
+                              OuterRef, Q, Subquery, Value, When)
+from django.db.models.functions import Cast, Coalesce, Now, NullIf, Round
 from django.utils import timezone
 
 from apps.broker.models import BrokerCommission, BrokerLead, BrokerProfile
-from apps.control.refs import ref
+from apps.control.refs import ref, ref_for
 from apps.certificates.models import Certificate
 from apps.core.models import Profile
 from apps.distributions.models import Distribution, DistributionPayout
@@ -22,9 +22,56 @@ from apps.transfers.models import Beneficiary, EstateClaim, UnitTransfer
 
 from .base import Col, Dataset, Filter, register
 from .helpers import choices_of, hours_between, lp_name, property_names, ref_col, sub_count, sub_sum
-from .parties import _HELD_VALUE, KYC_CHOICES, PRIMARY, SOLD, _invested_names, _names_ar, offering_purchase
+from .parties import (_HELD_VALUE, KYC_CHOICES, LP_HOLDING_OPEN, PRIMARY, SOLD, _invested_names, _names_ar,
+                      lp_tx_test_source, offering_purchase)
 
 MONEY = DecimalField(max_digits=20, decimal_places=2)
+
+
+def _test_slugs():
+    """Test properties, as the liquidity market references them (by slug)."""
+    return Property.objects.filter(is_test=True).values("slug")
+
+
+def _lp_label(v):
+    lp = LiquidityProvider.objects.filter(pk=v).first()
+    if lp is None:
+        return ""
+    name = lp.company_name or ref(lp)
+    return (name, name)
+
+
+def _lp_open_filter(qs, v):
+    """A pending request: listed and still valid, waiting for a provider to buy (the platform never holds a
+    request half-way — a provider's purchase completes it in one step)."""
+    cond = Q(status__in=["listed", "pending"]) & (Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()))
+    return qs.filter(cond) if v in (True, "true", "1") else qs.exclude(cond)
+
+
+def _lp_closed_filter(qs, v):
+    """Closed without a sale: cancelled, expired — or listed but past its validity, not yet closed by the
+    clean-up (close_stale_lp_requests)."""
+    cond = Q(status__in=["cancelled", "expired"]) | (Q(status__in=["listed", "pending"]) & Q(expires_at__lte=timezone.now()))
+    return qs.filter(cond) if v in (True, "true", "1") else qs.exclude(cond)
+
+
+LP_TX_TYPES = {"deposit": ("Deposit", "إيداع"), "withdrawal": ("Withdrawal", "سحب"),
+               "purchase": ("Purchase", "شراء"), "sale": ("Sale", "بيع"),
+               "earning": ("Earnings", "أرباح"), "earnings": ("Earnings", "أرباح"),
+               "fee_share": ("Fee share", "حصة الرسوم")}
+# An open position is worth its units at today's unit price; a sold one what it sold for (apps/lp/accounting.value_now).
+_PRICE_NOW = Subquery(Property.objects.filter(slug=OuterRef("property_id")).values("token_price")[:1])
+# Part of an installment plan: the installments the provider took over with these units (the request's share,
+# in proportion to the units still in this position).
+LP_TAKEN_OVER = Case(
+    When(listing__isnull=False, listing__token_amount__gt=0, then=Round(ExpressionWrapper(
+        Coalesce(F("listing__assumed_principal"), Value(0, output_field=MONEY)) * F("token_amount")
+        / F("listing__token_amount"), output_field=MONEY), 2)),
+    default=Value(0, output_field=MONEY), output_field=MONEY)
+LP_POSITION_VALUE = Case(
+    When(status="sold", then=F("current_value")),
+    default=Coalesce(ExpressionWrapper(F("token_amount") * _PRICE_NOW, output_field=MONEY), F("current_value")),
+    output_field=MONEY)
 
 
 def _seller_units_now():
@@ -166,9 +213,12 @@ class LPDeals(Dataset):
     key, en, ar, module, entity = "lp_deals", "Liquidity market requests", "طلبات سوق السيولة", "M08", "lp_deal"
     date_field = "listed_at"
     party_field = "seller"
-    test_field = "seller__is_test"
+    # one rule across the liquidity market: a test seller, a test provider or a test property is test data
+    test_field = staticmethod(lambda: Q(seller__is_test=True) | Q(lp__user__is_test=True)
+                              | Q(property_id__in=_test_slugs()))
     default_sort = "-listed_at"
     search_fields = ("seller__email", "lp__company_name", "property_name", "settlement_tx_hash")
+    pin_labels = {"lp_id": ("Liquidity provider", "مزود السيولة", lambda v: _lp_label(v))}
     columns = [
         ref_col("lp_deal"),
         Col("listed", "Requested", "تاريخ الطلب", type="datetime", field="listed_at"),
@@ -177,10 +227,27 @@ class LPDeals(Dataset):
         Col("property", "Property", "العقار", field="property_name", link=("property_slug", "property_id")),
         Col("units", "Units", "الوحدات", type="int", field="token_amount", agg="sum"),
         Col("unit_price", "Unit price (USD)", "سعر الوحدة (دولار)", type="money", field="unit_price"),
-        Col("value", "Value (USD)", "القيمة (دولار)", type="money", field="total_value", agg="sum"),
+        # D20, as on the secondary market: the full value of the units; the cash beside it
+        Col("value", "Value (USD)", "القيمة (دولار)", type="money", agg="sum",
+            annot=ExpressionWrapper(F("token_amount") * F("unit_price"), output_field=MONEY),
+            description_en="Full value of the units (units × price). For a part of an installment plan it includes the "
+                           "installments the provider takes over; the cash is in 'Paid for the units'.",
+            description_ar="القيمة الكاملة للوحدات (الوحدات × السعر). لجزء من خطة تقسيط تشمل الأقساط التي يتحملها "
+                           "المزود؛ والنقد في عمود «المدفوع مقابل الوحدات»."),
+        Col("cash", "Paid for the units (USD)", "المدفوع مقابل الوحدات (دولار)", type="money", field="total_value",
+            agg="sum", description_en="Cash the provider pays for the units, before the seller's fee.",
+            description_ar="النقد الذي يدفعه المزود مقابل الوحدات قبل رسوم البائع."),
+        Col("assumed", "Installments taken over (USD)", "الأقساط المنتقلة (دولار)", type="money", agg="sum",
+            default=False, field="assumed_principal"),
         Col("fee", "Seller fee (USD)", "رسوم البائع (دولار)", type="money", field="platform_fee_amount", agg="sum"),
-        Col("lp_share", "LP's fee share (USD)", "حصة مزود السيولة (دولار)", type="money", field="lp_fee_share_amount",
-            agg="sum", default=False),
+        Col("lp_share", "Of which the provider's share (USD)", "منها حصة المزود (دولار)", type="money",
+            field="lp_fee_share_amount", agg="sum",
+            description_en="The part of the seller's fee paid to the provider that bought.",
+            description_ar="الجزء من رسوم البائع الذي يُدفع للمزود المشتري."),
+        Col("platform_fee", "Of which the platform's (USD)", "منها للمنصة (دولار)", type="money", agg="sum", default=False,
+            annot=ExpressionWrapper(F("platform_fee_amount") - F("lp_fee_share_amount"), output_field=MONEY)),
+        Col("net", "Paid to the seller (USD)", "المدفوع للبائع (دولار)", type="money", field="net_amount", agg="sum",
+            default=False),
         Col("pricing", "Pricing", "التسعير", type="status", field="pricing", choices=choices_of(LPMarketListing, "pricing"),
             default=False),
         Col("seller_units_now", "Seller's units now", "وحدات البائع الآن", type="int", default=False,
@@ -190,10 +257,18 @@ class LPDeals(Dataset):
         Col("offered_units", "Units first offered", "الوحدات المعروضة أصلاً", type="int", default=False,
             field="offered_units", **OFFERED_UNITS),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(LPMarketListing, "status")),
+        Col("expires", "Offer valid until", "صلاحية العرض حتى", type="datetime", field="expires_at", default=False),
         Col("completed", "Executed", "تاريخ التنفيذ", type="datetime", field="completed_at"),
+        Col("time_to_deal", "Time to execution (hours)", "زمن التنفيذ (ساعات)", type="number", agg="avg",
+            default=False, annot=hours_between("listed_at", "completed_at"),
+            description_en="Hours from the request to its execution by a provider.",
+            description_ar="الساعات من تقديم الطلب حتى تنفيذه من مزود."),
         Col("tx", "Settlement tx", "معاملة التسوية", type="hash", field="settlement_tx_hash", default=False),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(LPMarketListing, "status")),
+               Filter("open", "Pending — waiting for a provider", "معلقة — بانتظار مزود", "bool", apply=_lp_open_filter),
+               Filter("closed", "Closed without a sale (cancelled, expired or lapsed)",
+                      "مغلقة دون بيع (ملغاة أو منتهية أو انقضت صلاحيتها)", "bool", apply=_lp_closed_filter),
                Filter("completed", "Completed between", "تاريخ الإتمام بين", "daterange", field="completed_at"),
                Filter("partial", "Partial exits", "الخروج الجزئي", "bool", apply=_partial),
                Filter("lp", "Liquidity provider", "مزود السيولة", "choice", field="lp_id", choices=lambda: {
@@ -206,6 +281,12 @@ class LPDeals(Dataset):
 
 # Entries that take money out of a provider's account (everything else adds to it).
 LP_OUT = ["withdrawal", "purchase"]
+# The entries a provider's balance is made of: the completed ones, and a withdrawal that took the money when it
+# was requested and is not paid out yet (a failed one gave it back).
+LP_COUNTED = Q(status="completed") | Q(tx_type="withdrawal", balance_debited=True, status__in=["pending", "processing"])
+# What produced an entry → the profile it opens
+LP_SOURCE_ENTITY = {"lp.lpmarketlisting": "lp_deal", "secondary_market.secondarymarketlisting": "secondary_deal",
+                    "wallets.deposit": "deposit", "distributions.distribution": "distribution"}
 
 
 @register
@@ -213,14 +294,16 @@ class LPTransactions(Dataset):
     key, en, ar, module, entity = "lp_transactions", "Liquidity provider account entries", "حركات حسابات مزودي السيولة", "M08", "lp_tx"
     date_field = "created_at"
     party_field = "lp__user"
-    test_field = "lp__user__is_test"
+    # a test provider's entries, and those produced by a test deal (the deal's own rule)
+    test_field = staticmethod(lambda: Q(lp__user__is_test=True) | lp_tx_test_source())
     default_sort = "-created_at"
     search_fields = ("lp__company_name", "bank_reference", "crypto_tx_hash")
+    pin_labels = {"lp_id": ("Liquidity provider", "مزود السيولة", lambda v: _lp_label(v))}
     columns = [
         ref_col("lp_tx"),
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
         Col("lp", "Liquidity provider", "مزود السيولة", annot=lp_name("lp__"), link=("lp", "lp_id")),
-        Col("type", "Type", "النوع", type="status", field="tx_type"),
+        Col("type", "Type", "النوع", type="status", field="tx_type", choices=LP_TX_TYPES),
         # D6: money in and money out are never added together — each has its own total, and the
         # net is in minus out.
         Col("direction", "Direction", "الاتجاه", type="status", annot=Case(
@@ -236,16 +319,32 @@ class LPTransactions(Dataset):
             description_en="Money in less money out.", description_ar="الوارد ناقص الصادر."),
         Col("currency", "Currency", "العملة", field="currency"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(LPTransaction, "status")),
+        # C4: the record behind each entry — the deal of a purchase, sale, profit or fee share, the deposit of a
+        # top-up, the distribution of a rental return
+        Col("source", "Source record", "السجل المصدر", type="ref",
+            value=lambda o: ref_for(o.source_type, o.source_id) if o.source_type and o.source_id else "",
+            link=(lambda o: LP_SOURCE_ENTITY.get(o.source_type), "source_id"),
+            description_en="The deal, deposit or distribution that produced the entry (a withdrawal is its own record).",
+            description_ar="الصفقة أو الإيداع أو التوزيع الذي أنشأ القيد (السحب سجلٌّ قائم بذاته)."),
         Col("method", "Method", "الطريقة", field="withdrawal_method"),
         Col("destination", "Account used", "الحساب المستخدم", field="destination_label", category="bank",
             default=False),
-        Col("reference", "Bank reference", "المرجع البنكي", field="bank_reference", category="bank"),
+        Col("reference", "Payment reference", "مرجع الدفع", category="bank",
+            annot=Coalesce(NullIf(F("bank_reference"), Value("")), NullIf(F("crypto_tx_hash"), Value("")), Value(""),
+                           output_field=CharField()),
+            description_en="The bank transfer reference, or the crypto transaction of a crypto payout.",
+            description_ar="مرجع التحويل البنكي، أو معاملة الكريبتو للسحب بالكريبتو."),
         Col("hash", "Crypto tx", "معاملة الكريبتو", type="hash", field="crypto_tx_hash", default=False),
         Col("processed", "Executed", "تاريخ التنفيذ", type="datetime", field="processed_at"),
+        Col("notes", "Description", "الوصف", field="notes", default=False),
     ]
     filters = [Filter("type", "Type", "النوع", "multi", field="tx_type", choices=lambda: {
-        s: (s.replace("_", " "), s.replace("_", " ")) for s in LPTransaction.objects.order_by().values_list("tx_type", flat=True).distinct()}),
+        s: LP_TX_TYPES.get(s, (s.replace("_", " "), s.replace("_", " ")))
+        for s in LPTransaction.objects.order_by().values_list("tx_type", flat=True).distinct()}),
         Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(LPTransaction, "status")),
+        Filter("counted", "In the balance (completed, or a withdrawal holding the money)",
+               "ضمن الرصيد (مكتملة، أو سحب يحجز المبلغ)", "bool",
+               apply=lambda qs, v: qs.filter(LP_COUNTED) if v in (True, "true", "1") else qs.exclude(LP_COUNTED)),
         # D8: a withdrawal that took the money from the balance at request and is not paid yet.
         Filter("held", "Withdrawal holding money (not paid yet)", "سحب يحجز المبلغ (لم يُدفع بعد)", "bool",
                apply=lambda qs, v: qs.filter(tx_type="withdrawal", balance_debited=True,
@@ -263,20 +362,42 @@ class LPPositions(Dataset):
     key, en, ar, module, entity = "lp_positions", "Liquidity provider positions", "مراكز مزودي السيولة", "M08", "lp_position"
     date_field = "purchase_date"
     party_field = "lp__user"
-    test_field = "lp__user__is_test"
+    test_field = staticmethod(lambda: Q(lp__user__is_test=True) | Q(property_id__in=_test_slugs()))
     default_sort = "-purchase_date"
+    pin_labels = {"lp_id": ("Liquidity provider", "مزود السيولة", lambda v: _lp_label(v))}
     columns = [
         Col("lp", "Liquidity provider", "مزود السيولة", annot=lp_name("lp__"), link=("lp", "lp_id")),
         Col("property", "Property", "العقار", field="property_name", link=("property_slug", "property_id")),
         Col("units", "Units", "الوحدات", type="int", field="token_amount", agg="sum"),
-        Col("cost", "Purchase price (USD)", "سعر الشراء (دولار)", type="money", field="purchase_price", agg="sum"),
-        Col("value", "Current value (USD)", "القيمة الحالية (دولار)", type="money", field="current_value", agg="sum"),
+        Col("cost", "Purchase price (USD)", "سعر الشراء (دولار)", type="money", field="purchase_price", agg="sum",
+            description_en="Cash paid for the units.", description_ar="النقد المدفوع مقابل الوحدات."),
+        Col("taken_over", "Installments taken over (USD)", "الأقساط المنتقلة (دولار)", type="money", agg="sum",
+            annot=LP_TAKEN_OVER, default=False,
+            description_en="For part of an installment plan: the installments the provider took over with the units.",
+            description_ar="لجزء من خطة تقسيط: الأقساط التي تحملها المزود مع الوحدات."),
+        Col("value", "Value now (USD)", "القيمة الآن (دولار)", type="money", agg="sum", annot=LP_POSITION_VALUE,
+            description_en="An open position: its units at today's unit price. A sold one: what it sold for.",
+            description_ar="المركز المفتوح: وحداته بسعر الوحدة اليوم. المركز المباع: ما بيع به."),
+        Col("gain", "Gain / loss (USD)", "الربح / الخسارة (دولار)", type="money", agg="sum", default=False,
+            annot=Case(
+                # sold units of a plan: the sale value is the cash only — the next buyer took over what was still
+                # owed, which is not recorded on the position — so no gain is stated rather than a wrong one
+                When(Q(status="sold") & Q(listing__assumed_principal__gt=0), then=Value(None, output_field=MONEY)),
+                default=ExpressionWrapper(LP_POSITION_VALUE - F("purchase_price") - LP_TAKEN_OVER, output_field=MONEY),
+                output_field=MONEY),
+            description_en="Value now (or sale value) less what the units cost: the cash paid and, for part of an "
+                           "installment plan, the installments taken over. Not stated for sold units of a plan.",
+            description_ar="القيمة الآن (أو قيمة البيع) ناقص تكلفة الوحدات: النقد المدفوع، ولجزء من خطة تقسيط الأقساط "
+                           "المنتقلة. لا يُذكر للوحدات المباعة من خطة."),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(LPHolding, "status")),
         Col("bought", "Bought", "تاريخ الشراء", type="datetime", field="purchase_date"),
         Col("sold", "Sold", "تاريخ البيع", type="datetime", field="sold_at"),
         Col("deal", "Source request", "الطلب المصدر", type="ref", value=lambda o: ref(o.listing) if o.listing_id else "", link=("lp_deal", "listing_id")),
     ]
-    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(LPHolding, "status"))]
+    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(LPHolding, "status")),
+               Filter("open", "Open positions (held or offered)", "المراكز المفتوحة (محتفظ بها أو معروضة)", "bool",
+                      apply=lambda qs, v: qs.filter(status__in=LP_HOLDING_OPEN) if v in (True, "true", "1")
+                      else qs.exclude(status__in=LP_HOLDING_OPEN))]
 
     def base_queryset(self):
         return LPHolding.objects.select_related("lp", "listing")

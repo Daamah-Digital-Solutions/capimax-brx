@@ -184,6 +184,7 @@ def _build_and_credit_payouts(dist: Distribution):
             to_wallet = book_distribution(
                 user=user, property_slug=dist.property_id, earning_units=earning[h.id],
                 amount=payout.share_amount_usd, label=label,
+                source=("distributions.distribution", str(dist.pk)),
             )
             if to_wallet > 0:
                 credit_user_balance(

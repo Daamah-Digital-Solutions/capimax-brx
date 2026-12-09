@@ -30,7 +30,8 @@ SCREENS = {
     "secondary": ("M07-S1", "Secondary market dashboard", "لوحة السوق الثانوي",
                   ["K-19", "K-20", "K-37", "K-38", "K-21"]),
     "secondary_analytics": ("M07-S4", "Trading analytics", "تحليلات التداول", ["K-19", "K-20", "K-21"]),
-    "lp_market": ("M08-S1", "Liquidity market dashboard", "لوحة سوق السيولة", ["K-22", "K-23", "K-24", "K-19"]),
+    # the liquidity market's own figures — kept apart from the secondary market's
+    "lp_market": ("M08-S1", "Liquidity market dashboard", "لوحة سوق السيولة", ["K-22", "K-39", "K-40", "K-23"]),
 }
 
 
@@ -251,6 +252,7 @@ def lp_counts(grant):
             ("active_lps", "Active providers", "المزودون النشطون", {"filters": {"active": True}}, "count", None),
             ("approved_lps", "Approved providers", "المزودون المعتمدون", {"filters": {"status": ["approved"]}}, "count", None),
             ("lp_units", "Units held by providers", "الوحدات لدى المزودين", {}, "sum", "units"),
+            ("lp_committed", "Committed liquidity (USD)", "السيولة الملتزم بها (دولار)", {}, "sum", "committed"),
             ("lp_used", "Paid for units (USD)", "المدفوع مقابل الوحدات (دولار)", {}, "sum", "used"),
             ("lp_fee_share", "Fee share earned (USD)", "حصة الرسوم المكتسبة (دولار)", {}, "sum", "fee_share")):
         m = {"fn": fn, "as": "v"} if col is None else {"fn": fn, "column": col, "as": "v"}
@@ -481,10 +483,15 @@ def _build(screen: str, grant, period=None, compare=None):
         C.append(chart(grant, "lp_balances", "Available liquidity by provider", "السيولة المتاحة حسب المزود", "bar",
                        "lps", "provider", [("v", "sum", "balance", "money", "Available (USD)", "المتاح (دولار)")],
                        {}, top=10))
-        C.append(chart(grant, "lp_requests_by_status", "Requests listed in the period by status",
-                       "الطلبات المدرجة في الفترة حسب الحالة", "donut", "lp_deals", "status",
+        C.append(chart(grant, "lp_requests_by_status", "Requests received in the period by status",
+                       "الطلبات الواردة في الفترة حسب الحالة", "donut", "lp_deals", "status",
                        [("n", "count", None, "count", "Requests", "الطلبات"),
-                        ("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)")], {}, period))
+                        ("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)"),
+                        ("u", "sum", "units", "count", "Units", "الوحدات"),
+                        ("f", "sum", "fee", "money", "Seller fees (USD)", "رسوم البائعين (دولار)")], {}, period))
+        C.append(chart(grant, "lp_execution_time", "Average time to execution by month (hours)",
+                       "متوسط زمن التنفيذ شهرياً (ساعات)", "line", "lp_deals", "period:month@completed",
+                       [("h", "avg", "time_to_deal", "hours", "Hours", "ساعات")], done, fill=trend))
         C.append(chart(grant, "lp_by_provider", "Purchases by provider in the period", "المشتريات حسب المزود خلال الفترة",
                        "bar", "lp_deals", "lp",
                        [("v", "sum", "value", "money", "Value (USD)", "القيمة (دولار)"),
@@ -492,7 +499,7 @@ def _build(screen: str, grant, period=None, compare=None):
                        {"filters": {"status": ["completed"], "completed": period}}, top=10))
         C.append(chart(grant, "lp_positions", "Provider positions by status (now)", "مراكز المزودين حسب الحالة (الآن)",
                        "donut", "lp_positions", "status",
-                       [("v", "sum", "value", "money", "Current value (USD)", "القيمة الحالية (دولار)"),
+                       [("v", "sum", "value", "money", "Value now (USD)", "القيمة الآن (دولار)"),
                         ("u", "sum", "units", "count", "Units", "الوحدات")]))
     elif screen == "revenue":
         rev = {"filters": {"book": ["revenue"]}}

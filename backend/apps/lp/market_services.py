@@ -456,12 +456,13 @@ def purchase_listing(*, buyer_user, listing_id) -> dict:
             status=LPTransaction.TxStatus.COMPLETED,
             notes=f"LP-market purchase of listing {listing.pk}",
             processed_at=timezone.now(),
+            source_type="lp.lpmarketlisting", source_id=str(listing.pk),
         )
         # A reselling LP's LP units are paid back to its LP balance; the rest to the wallet.
         to_wallet = lp_accounting.book_sale(
             seller=listing.seller, property_slug=listing.property_id,
             units=listing.token_amount, proceeds=listing.net_amount, market="lp",
-            reference=f"LP market listing {listing.pk}",
+            reference=f"LP market listing {listing.pk}", source=("lp.lpmarketlisting", str(listing.pk)),
         )
         if to_wallet > 0:
             credit_user_balance(
@@ -531,7 +532,7 @@ def purchase_listing(*, buyer_user, listing_id) -> dict:
         lp_accounting.book_fee_share(
             user=lp.user, amount=listing.lp_fee_share_amount,
             note=f"Share of the seller's fee on {listing.token_amount} {listing.token_symbol} "
-                 f"(LP market listing {listing.pk})",
+                 f"(LP market listing {listing.pk})", source=("lp.lpmarketlisting", str(listing.pk)),
         )
         now = timezone.now()
         listing.status = LPMarketListing.Status.COMPLETED
@@ -724,10 +725,12 @@ def _purchase_plan_part(listing: LPMarketListing, buyer_user) -> dict:
         status=LPTransaction.TxStatus.COMPLETED,
         notes=f"LP-market purchase of installment-plan units, listing {listing.pk}",
         processed_at=timezone.now(),
+        source_type="lp.lpmarketlisting", source_id=str(listing.pk),
     )
     to_wallet = lp_accounting.book_sale(
         seller=listing.seller, property_slug=listing.property_id, units=units,
         proceeds=q["net"], market="lp", reference=f"LP market listing {listing.pk}",
+        source=("lp.lpmarketlisting", str(listing.pk)),
     )
     if to_wallet > 0:
         credit_user_balance(
@@ -755,7 +758,7 @@ def _purchase_plan_part(listing: LPMarketListing, buyer_user) -> dict:
         lp_accounting.book_fee_share(
             user=lp.user, amount=q["lp_share"],
             note=f"Share of the seller's fee on {units} {listing.token_symbol} "
-                 f"(LP market listing {listing.pk})",
+                 f"(LP market listing {listing.pk})", source=("lp.lpmarketlisting", str(listing.pk)),
         )
     now = timezone.now()
     listing.status = LPMarketListing.Status.COMPLETED

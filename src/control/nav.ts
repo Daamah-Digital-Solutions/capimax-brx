@@ -386,14 +386,16 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
   },
   "M08-S2": { intro_en: "Liquidity providers with status, documents and balances.", intro_ar: "مزودو السيولة بالحالة والمستندات والأرصدة.", tabs: [t("lps", "lps")] },
   "M08-S5": {
-    intro_en: "Requests to the liquidity market: incoming, executed and pending.",
-    intro_ar: "طلبات سوق السيولة: الواردة والمنفذة والمعلقة.",
+    intro_en:
+      "Exit requests to the liquidity market. Incoming: every request received, newest first. Pending: listed and still valid, waiting for a provider. Executed: bought by a provider. Closed: cancelled, expired or past its validity without a sale.",
+    intro_ar:
+      "طلبات التخارج في سوق السيولة. الواردة: كل طلب ورد، الأحدث أولاً. المعلقة: معروضة وسارية بانتظار مزود. المنفذة: اشتراها مزود. المغلقة: أُلغيت أو انتهت أو انقضت صلاحيتها دون بيع.",
     tabs: [
-      t("incoming", "lp_deals", "Incoming", "واردة", { filters: { status: ["listed"] } }),
-      t("pending", "lp_deals", "Pending", "معلقة", { filters: { status: ["pending"] } }),
-      t("executed", "lp_deals", "Executed", "منفذة", { filters: { status: ["completed"] } }),
-      t("all", "lp_deals", "All", "الكل"),
-      t("positions", "lp_positions", "Open positions", "المراكز المفتوحة"),
+      t("incoming", "lp_deals", "Incoming", "الواردة"),
+      t("pending", "lp_deals", "Pending", "المعلقة", { filters: { open: true } }),
+      t("executed", "lp_deals", "Executed", "المنفذة", { filters: { status: ["completed"] } }),
+      t("closed", "lp_deals", "Closed without a sale", "المغلقة دون بيع", { filters: { closed: true } }),
+      t("positions", "lp_positions", "Open positions", "المراكز المفتوحة", { filters: { open: true } }),
     ],
   },
   "M09-S2": {

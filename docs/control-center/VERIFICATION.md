@@ -893,6 +893,167 @@ test does not touch this code, passed alone, and passed in the full re-run. Type
 
 ---
 
+### M08 — Liquidity providers & liquidity market (proposal p. 11; browser, AR, 2026-12-09)
+Gap review against the proposal: 16 points. Each was checked against the code before fixing. All fixed.
+1. **Separate from the secondary market (C5).** The M08-S1 dashboard carried the secondary trading value
+   (K-19) and the primary purchases' settlement time (K-24). It now shows:
+   - executed requests (K-22);
+   - **pending requests (K-39, new)**;
+   - **liquidity-market fees with the providers' share (K-40, new)**;
+   - available liquidity (K-23);
+   - committed liquidity, among the at-a-glance figures;
+   - the status donut, which also gives units and fees;
+   - a new monthly chart of the average time to execution.
+2. **"Pending" was never written.** A provider's purchase completes a request in one step, so the
+   Pending tab was always empty. The tabs now read:
+   - **Incoming:** every request, newest first.
+   - **Pending:** listed and still valid, waiting for a provider.
+   - **Executed:** bought by a provider.
+   - **Closed without a sale:** cancelled or expired.
+   - **Open positions:** open positions only.
+
+   Each is defined on the screen. K-39, the Pending tab and R-53's pending section use the same filter.
+3. **Committed liquidity (C2).** It did not exist; the column of that key held the registered amount.
+   Now there are three, each defined:
+   - **registered:** what the provider stated at registration;
+   - **available:** the balance in its account;
+   - **committed:** the purchase price of the units it still holds.
+
+   The same three appear in R-26 and R-44.
+4. **Position value.** It was the purchase price, never updated. It is now the units at today's unit
+   price for an open position, and what it sold for once sold, as the provider's own app shows it. A
+   gain column was added.
+5. **Fee share earned.** It summed only the liquidity-market requests. It now sums the provider's
+   completed fee-share entries, so the share of the buyer's fee on secondary resales is counted too.
+6. **One test-data rule.** Requests: a test seller, a test provider or a test property. Positions: a
+   test provider or a test property. The providers register's figures leave out the same records their
+   drill-downs leave out.
+7. **Every register figure opens its records:**
+   - committed, units and positions value → open positions;
+   - paid for units and deals → executed requests;
+   - fee share → fee-share entries;
+   - balance → the entries counted in the balance.
+8. **The source of each entry (C4, T)** — data-foundation change, `LPTransaction.source_type/source_id`,
+   migrations lp 0012 (columns) + 0013 (backfill). Each entry now names what produced it:
+
+   | Entry | Source |
+   |---|---|
+   | purchase, sale, profit, fee share | its LP-market or secondary deal |
+   | top-up | its deposit |
+   | rental return | its distribution |
+   | withdrawal | itself |
+
+   It is set where the entry is written. Older entries are linked from their notes only where certain:
+   - the deal id in the note;
+   - a profit entry written with its sale;
+   - a top-up matched to the only deposit of that user, amount and minute.
+
+   Anything else stays blank and is never guessed; locally the 3 seeded demo entries stay blank. The
+   statement shows a "Source record" column that opens the deal, deposit or distribution, and a
+   "Payment reference" column (bank reference or crypto transaction).
+9. **The statement reconciles (C4).** The balance takes a withdrawal's money when it is requested; the
+   statement counted only completed entries, so it disagreed whenever a withdrawal was open. The
+   balances and "Account movements" now use the same rows: completed entries, plus a withdrawal holding
+   the money (a failed one gave it back).
+10. **What the provider sold (C3).** The profile and R-25 show four sections:
+    - exit requests it bought;
+    - sold on the liquidity market;
+    - sold on the secondary market;
+    - bought on the secondary market.
+
+    Each shows the counterparty, price, value, fees, status and settlement transaction.
+11. **Trace (T).** The request's profile shows:
+    - the provider entries it produced;
+    - the provider's position;
+    - the provider's and the seller's holding of the property now;
+    - the plan's installments for a plan part;
+    - the wallet entries and chain transactions.
+
+    A secondary deal's profile also shows the entries of a reselling provider.
+12. **Market report (D).** The new R-53 "Liquidity market report" has four sections:
+    - by status: requests, units, value, seller fees and providers' share;
+    - executed, by provider, with hours to execution (one decimal);
+    - pending;
+    - all requests.
+13. **Provider data (C1).** Added: business type, registration number, tax ID, business address and
+    source of funds; the bank's country, currency, routing code and address, the intermediary SWIFT
+    and the beneficiary address. Also chain wallets and transactions sections. The provider's own
+    uploaded files (not the shared templates) are archived with its documents.
+14. **Plan part value.** It now reads as units × price, as on the secondary market, with the cash and
+    the installments taken over beside it.
+
+Tests: `test_m08_review.py` (11 tests at this point); `test_backend_review.LPScreenTests` updated for the corrected
+definitions (registered key; fee share from the entries). Mutation check: 14 mutants, all caught (two
+first survived because of the test data, and the tests were tightened).
+
+Browser (AR):
+- the dashboard shows only liquidity-market figures;
+- S5 shows the five tabs and their definitions;
+- the provider profile shows all the new sections;
+- the R-25 PDF prints the balances, each movement with its source deal, and the requests bought with
+  their settlement transaction;
+- the R-53 PDF prints by status, by provider and pending.
+
+For the local provider `lpbuyer@example.com` the statement correctly notes that its entries do not add
+up to its balance: the local balance was set directly, with no deposit entry.
+
+### Independent review of M08 — findings and what was done (2026-12-09)
+Confirmed correct:
+- **Source links.** Every writer of a provider entry sets its source. Withdrawals and the demo seed are
+  left blank by design. The backfill patterns match every note format in the history, and safe
+  migrations are in place.
+- **Statement.** The statement's balances and "Account movements" read the same rows.
+- **Pending.** K-39, the Pending tab and R-53 use one filter.
+- **Drill-downs.** The register figures agree with their drill-downs.
+- **Links and columns.** Every source link resolves, and every report column exists.
+
+Fixed:
+1. **Older partial plan sales.** Before a part's fill had its own id in the note, a provider's entries
+   were noted under the offer the part was taken from. The backfill now names the part completed at
+   that moment (exactly one), or the offer itself when the offer is what completed then. Otherwise the
+   entry stays blank.
+2. **A provider's part of an installment plan.** Its purchase price is the cash paid, so the
+   installments it took over read as profit. A new "Installments taken over" column (its share, pro
+   rata to the units in the position) now counts in the gain. Committed liquidity says it counts the
+   cash paid only.
+3. **Fee share follows the test rule of the deal that produced it.** This applies to the figure and to
+   the entries list, so the figure and its records agree.
+4. **A request whose validity passed** but which the clean-up job had not closed yet appeared in no
+   status tab. It now reads as "Closed without a sale" (a new `closed` filter), never as pending.
+5. **The provider profile lists its user's bank accounts.**
+6. **Arabic wording.** "السحب سجلٌّ قائم بذاته".
+
+Kept as designed, and noted:
+- A profile's or statement's sections show the party's records with test data included, as for the
+  other parties (M05). The figures at the top of the profile are live-only.
+- An uploaded provider file reads "pending review" until staff review it in the archive. That is what
+  it is.
+- An old-style withdrawal (from before the balance was taken at request) is dated at its request.
+
+Tests: 5 more in `test_m08_review.py` (16 in all). Mutation check: 6 mutants, all caught.
+
+Second independent review of these fixes. It confirmed:
+- the two halves of a split position each keep their share of the installments taken over;
+- the test rule matches each deal's own rule;
+- the request tabs cover every request exactly once;
+- the bank accounts on the profile are masked by role.
+
+Two points were fixed:
+1. **Backfill timing.** The old code wrote the entry before the transfer and set the part's
+   completion time after it, possibly minutes later. The fills of one offer ran one at a time (the
+   offer was locked). So the entry belongs to the first part (or the rest of the offer, sold whole) to
+   complete at or after it, within the time one fill can take. A ±30 s window could pick the
+   neighbouring part.
+2. **Gain on sold plan units.** For units of a plan the provider sold on, the sale value is the cash
+   only; the next buyer took over the installments still owed. No gain is stated there rather than a
+   wrong one.
+
+Also: a rental return from a test property is test data, and the column now reads "Gain / loss".
+Tests: 2 more (18 in all with LPScreenTests). Mutation check: 5 mutants, all caught. Full run before
+this round: 863 tests OK. Final full run on the final code (12 apps): **864 tests OK**. Browser check after
+the last restart (AR): the provider profile lists its registered bank accounts; the Closed tab carries
+the new definition. **M08 signed off.**
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

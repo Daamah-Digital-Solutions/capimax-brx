@@ -679,25 +679,68 @@ def _masked_bank(field):
     return lambda o: mask_value(getattr(o, field), "bank") if getattr(o, field, None) else ""
 
 
+def lp_tx_test_source():
+    """Provider entries produced by a deal that is test data, by that deal's own rule (an LP-market request:
+    a test seller, provider or property; a secondary deal: a test seller; a distribution: a test property)."""
+    from django.db.models.functions import Cast
+
+    from apps.lp.models import LPMarketListing
+    from apps.secondary_market.models import SecondaryMarketListing
+
+    tests = Property.objects.filter(is_test=True).values("slug")
+    lp = (LPMarketListing.objects.filter(Q(seller__is_test=True) | Q(lp__user__is_test=True) | Q(property_id__in=tests))
+          .annotate(_s=Cast("pk", CharField())).values("_s"))
+    sm = SecondaryMarketListing.objects.filter(seller__is_test=True).annotate(_s=Cast("pk", CharField())).values("_s")
+    dist = DistributionPayout.distribution.field.related_model.objects.filter(property_id__in=tests).annotate(
+        _s=Cast("pk", CharField())).values("_s")
+    return (Q(source_type="lp.lpmarketlisting", source_id__in=lp)
+            | Q(source_type="secondary_market.secondarymarketlisting", source_id__in=sm)
+            | Q(source_type="distributions.distribution", source_id__in=dist))
+
+
 def _lp_cols():
-    from apps.lp.models import LPHolding, LPMarketListing
+    from apps.lp.models import LPHolding, LPMarketListing, LPTransaction
+    test_deal = (Q(seller__is_test=True) | Q(property_id__in=Property.objects.filter(is_test=True).values("slug")))
+    live_holding = ~Q(property_id__in=Property.objects.filter(is_test=True).values("slug"))
     bought = {"status": "completed"}
+    done = lambda o: {"pin": {"lp_id": str(o.pk)}, "filters": {"status": ["completed"]}}
+    open_pos = lambda o: ("lp_positions", {"pin": {"lp_id": str(o.pk)}, "filters": {"open": True}})
     return [
-        Col("committed", "Registered liquidity (USD)", "السيولة المسجلة (دولار)", type="money", field="investment_amount",
+        Col("registered", "Registered liquidity (USD)", "السيولة المسجلة (دولار)", type="money", field="investment_amount",
             agg="sum", description_en="The amount the provider stated when registering — a stated intention, not money "
             "received.", description_ar="المبلغ الذي ذكره المزود عند التسجيل — نية معلنة وليس أموالاً مستلمة."),
-        Col("balance", "Available balance (USD)", "الرصيد المتاح (دولار)", type="money", field="current_balance", agg="sum"),
+        Col("balance", "Available balance (USD)", "الرصيد المتاح (دولار)", type="money", field="current_balance", agg="sum",
+            drill=lambda o: ("lp_transactions", {"pin": {"lp_id": str(o.pk)}, "filters": {"counted": True}}),
+            description_en="Money in the provider's account now, free to buy units (a withdrawal not paid out yet "
+                           "has already left it).",
+            description_ar="الأموال في حساب المزود الآن والمتاحة لشراء الوحدات (السحب الذي لم يُصرف بعد خرج منها)."),
+        Col("committed", "Committed liquidity (USD)", "السيولة الملتزم بها (دولار)", type="money", agg="sum",
+            annot=sub_sum(LPHolding, "lp", "purchase_price", q=live_holding, status__in=LP_HOLDING_OPEN),
+            drill=open_pos,
+            description_en="Cash the provider paid for the units it still holds. For part of an installment plan, the "
+                           "installments it took over are paid through that plan and are not counted here.",
+            description_ar="النقد الذي دفعه المزود مقابل الوحدات التي ما زال يملكها. لجزء من خطة تقسيط، تُدفع الأقساط "
+                           "التي تحملها عبر تلك الخطة ولا تُحتسب هنا."),
         Col("used", "Paid for units (USD)", "المدفوع مقابل الوحدات (دولار)", type="money", agg="sum",
-            annot=sub_sum(LPMarketListing, "lp", "total_value", **bought)),
+            annot=sub_sum(LPMarketListing, "lp", "total_value", q=~test_deal, **bought),
+            drill=lambda o: ("lp_deals", done(o))),
         Col("deals", "Units bought (deals)", "صفقات الشراء", type="int", agg="sum",
-            annot=sub_count(LPMarketListing, "lp", **bought)),
+            annot=sub_count(LPMarketListing, "lp", q=~test_deal, **bought),
+            drill=lambda o: ("lp_deals", done(o))),
         Col("units", "Units held now", "الوحدات المملوكة الآن", type="int", agg="sum",
-            annot=sub_sum(LPHolding, "lp", "token_amount", out=IntegerField(),
-                          status__in=LP_HOLDING_OPEN)),
-        Col("positions_value", "Positions value (USD)", "قيمة المراكز (دولار)", type="money", agg="sum",
-            annot=sub_sum(LPHolding, "lp", "current_value", status__in=LP_HOLDING_OPEN)),
+            annot=sub_sum(LPHolding, "lp", "token_amount", out=IntegerField(), q=live_holding,
+                          status__in=LP_HOLDING_OPEN), drill=open_pos),
+        Col("positions_value", "Positions value now (USD)", "قيمة المراكز الآن (دولار)", type="money", agg="sum",
+            annot=_lp_open_value(), drill=open_pos,
+            description_en="The units held now at today's unit price.",
+            description_ar="الوحدات المملوكة الآن بسعر الوحدة اليوم."),
         Col("fee_share", "Fee share earned (USD)", "حصة الرسوم المكتسبة (دولار)", type="money", agg="sum",
-            annot=sub_sum(LPMarketListing, "lp", "lp_fee_share_amount", **bought)),
+            annot=sub_sum(LPTransaction, "lp", "amount", q=~lp_tx_test_source(), tx_type="fee_share",
+                          status="completed"),
+            drill=lambda o: ("lp_transactions", {"pin": {"lp_id": str(o.pk)},
+                                                 "filters": {"type": ["fee_share"], "status": ["completed"]}}),
+            description_en="The provider's share of deal fees, on the liquidity market and on the secondary market.",
+            description_ar="حصة المزود من رسوم الصفقات في سوق السيولة والسوق الثانوي."),
         Col("active", "Active", "نشط", type="bool", annot=_lp_active(),
             description_en="Approved and holding money or units now.",
             description_ar="معتمد ولديه رصيد أو وحدات الآن."),
@@ -707,18 +750,50 @@ def _lp_cols():
             agg="sum", default=False),
         Col("earnings", "Earnings (USD)", "الأرباح (دولار)", type="money", field="total_earnings", agg="sum",
             default=False),
+        # C1: the provider's business data
+        Col("business_type", "Business type", "نوع النشاط", field="business_type", default=False),
+        Col("registration_no", "Registration no.", "رقم السجل", field="business_registration_number",
+            category="personal", default=False),
+        Col("tax_id", "Tax ID", "الرقم الضريبي", field="tax_id", category="personal", default=False),
+        Col("business_address", "Business address", "عنوان المنشأة", field="business_address", category="personal",
+            default=False),
+        Col("source_of_funds", "Source of funds", "مصدر الأموال", field="source_of_funds", default=False),
+        # C1: the bank account its money is paid to (masked) and its wallets
         Col("bank", "Bank", "البنك", field="bank_name", category="bank", default=False),
         Col("bank_holder", "Account holder", "صاحب الحساب", field="bank_account_holder", category="bank", default=False),
         Col("bank_iban", "IBAN", "IBAN", value=_masked_bank("bank_iban"), category="bank", default=False),
         Col("bank_number", "Account no.", "رقم الحساب", value=_masked_bank("bank_account_number"), category="bank",
             default=False),
         Col("bank_swift", "SWIFT", "SWIFT", field="bank_swift", category="bank", default=False),
+        Col("bank_country", "Bank country", "دولة البنك", field="bank_country", category="bank", default=False),
+        Col("bank_currency", "Account currency", "عملة الحساب", field="bank_currency", category="bank", default=False),
+        Col("bank_routing", "Routing code", "رمز التوجيه", field="bank_routing_code", category="bank", default=False),
+        Col("bank_address", "Bank address", "عنوان البنك", field="bank_address", category="bank", default=False),
+        Col("bank_intermediary", "Intermediary SWIFT", "SWIFT الوسيط", field="bank_intermediary_swift", category="bank",
+            default=False),
+        Col("beneficiary_address", "Beneficiary address", "عنوان المستفيد", field="beneficiary_address",
+            category="bank", default=False),
         Col("crypto_wallet", "Payout crypto wallet", "محفظة الكريبتو للسحب", type="hash", field="crypto_wallet_address",
             default=False),
         Col("crypto_network", "Crypto network", "شبكة الكريبتو", field="crypto_network", default=False),
         Col("custody_wallet", "Platform wallet", "محفظة المنصة", type="hash", field="user__wallet__wallet_address",
             default=False),
     ]
+
+
+def _lp_open_value():
+    """The units a provider holds now at today's unit price (a test property left out)."""
+    from django.db.models import Sum
+
+    from apps.lp.models import LPHolding
+
+    money = DecimalField(max_digits=20, decimal_places=2)
+    price = Subquery(Property.objects.filter(slug=OuterRef("property_id")).values("token_price")[:1])
+    qs = (LPHolding.objects.filter(lp=OuterRef("pk"), status__in=LP_HOLDING_OPEN)
+          .exclude(property_id__in=Property.objects.filter(is_test=True).values("slug")).order_by()
+          .annotate(_v=Coalesce(ExpressionWrapper(F("token_amount") * price, output_field=money), F("current_value")))
+          .values("lp").annotate(_s=Sum("_v")).values("_s"))
+    return Coalesce(Subquery(qs, output_field=money), Value(0, output_field=money))
 
 
 _kyb_party(LiquidityProvider, "lps", "Liquidity providers", "مزودو السيولة", "M08", "lp",

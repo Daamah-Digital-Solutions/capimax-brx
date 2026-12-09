@@ -1677,7 +1677,7 @@ class LPScreenTests(TestCase):
         from rest_framework.test import APIClient
 
         from apps.control import dashboard
-        from apps.lp.models import KYBStatus, LiquidityProvider, LPHolding, LPMarketListing, LPStatus
+        from apps.lp.models import KYBStatus, LiquidityProvider, LPHolding, LPMarketListing, LPStatus, LPTransaction
 
         from .helpers import investor
 
@@ -1696,8 +1696,10 @@ class LPScreenTests(TestCase):
                                  purchase_price=Decimal("950"), current_value=Decimal("1000"))
         LPHolding.objects.create(lp=lp, property_id="p", property_name="P", token_symbol="P", token_amount=7,
                                  purchase_price=Decimal("1"), current_value=Decimal("1"), status="sold")
+        # M08: the fee share earned is what reached its account (on either market)
+        LPTransaction.objects.create(lp=lp, tx_type="fee_share", amount=Decimal("4.75"), status="completed")
         gm = grant_for(staff("gm16@ex.com", "general_manager"))
-        cols = ["committed", "balance", "used", "deals", "units", "positions_value", "fee_share", "active", "bank_iban"]
+        cols = ["registered", "balance", "used", "deals", "units", "positions_value", "fee_share", "active", "bank_iban"]
         res = ds_base.query(_ds("lps"), {"columns": cols}, gm)
         rows = {r["_id"]: r for r in res["rows"]}
         r = rows[str(lp.pk)]

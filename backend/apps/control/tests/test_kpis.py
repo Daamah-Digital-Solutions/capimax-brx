@@ -56,9 +56,9 @@ class KpiTests(TestCase):
         cls.period = {"from": today.replace(day=1).isoformat(), "to": today.isoformat()}
 
     def test_all_kpis_compute_and_match_their_drill_down(self):
-        self.assertEqual(len(kpis.KPIS), 38)
+        self.assertEqual(len(kpis.KPIS), 40)
         # K-37 / K-38 (M07) sit with the secondary-market figures, so the list is not in code order
-        self.assertEqual(sorted(k.code for k in kpis.KPIS), [f"K-{i:02d}" for i in range(1, 39)])
+        self.assertEqual(sorted(k.code for k in kpis.KPIS), [f"K-{i:02d}" for i in range(1, 41)])
         for k in kpis.KPIS:
             with self.subTest(kpi=k.code):
                 r = kpis.compute(k, self.g, self.period, "previous")

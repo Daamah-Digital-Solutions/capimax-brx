@@ -666,7 +666,7 @@ def render_row(ds, obj, cols):
             if callable(entity):   # the record type depends on the row (e.g. a document's party)
                 entity = entity(obj)
             lid = _raw_value(Col(key="_", en="", ar="", field=path), obj) if path != "pk" else obj.pk
-            if lid not in (None, ""):
+            if entity and lid not in (None, ""):
                 links[c.key] = {"entity": entity, "id": str(lid)}
     row["_links"] = links
     if drills:

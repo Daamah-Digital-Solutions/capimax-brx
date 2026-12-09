@@ -70,12 +70,12 @@ PDF_COLUMNS = {
                                   "seller_units_after"),
     ("R-23", "lp_deals"): ("ref", "completed", "seller", "lp", "property", "units", "unit_price", "value",
                            "seller_units_after"),
-    ("R-24", "lp_transactions"): ("ref", "date", "lp", "type", "money_in", "money_out", "currency", "status",
+    ("R-24", "lp_transactions"): ("ref", "date", "lp", "type", "money_in", "money_out", "status", "source",
                                   "reference"),
-    ("R-25", "lp_transactions"): ("ref", "date", "type", "money_in", "money_out", "currency", "status", "method",
+    ("R-25", "lp_transactions"): ("ref", "date", "type", "money_in", "money_out", "status", "source", "method",
                                   "reference"),
-    ("R-25", "lp_deals"): ("ref", "listed", "seller", "property", "units", "unit_price", "value", "fee", "status"),
-    ("R-25", "lp_positions"): ("property", "units", "cost", "value", "status", "bought", "sold", "deal"),
+    ("R-25", "lp_positions"): ("property", "units", "cost", "value", "gain", "status", "bought", "deal"),
+    ("R-53", "lp_deals"): ("ref", "listed", "lp", "property", "units", "value", "fee", "lp_share", "status"),
     ("R-29", "deposits"): ("ref", "date", "party", "method", "amount", "reference", "account", "status",
                            "credited_at"),
     ("R-30", "withdrawals"): ("ref", "date", "party", "amount", "currency", "method", "destination", "status",
@@ -103,7 +103,7 @@ PDF_COLUMNS = {
                              "wallet_balance"),
     ("R-44", "owners"): ("company", "country", "status", "kyb", "properties", "sales", "credited", "paid_out",
                          "wallet_balance"),
-    ("R-44", "lps"): ("company", "country", "status", "kyb", "committed", "balance", "used", "units",
+    ("R-44", "lps"): ("company", "country", "status", "kyb", "registered", "balance", "committed", "units",
                       "positions_value"),
     ("R-44", "brokers"): ("name", "email", "status", "code", "rate", "referrals", "commissions", "paid", "applied"),
 }
@@ -341,15 +341,45 @@ LIBRARY: list[Report] = [
            "Deposits, withdrawals and settlements of liquidity providers.", "إيداعات وسحوبات وتسويات مزودي السيولة.",
            (Section("lp_transactions"),)),
     Report("R-25", "markets", "Provider account statement", "كشف حساب مزود السيولة",
-           "One liquidity provider: money movements, deals and positions.", "مزود سيولة واحد: حركة الأموال والصفقات والمراكز.",
-           (Section("lp_transactions", "Account movements", "حركة الحساب", pin=lambda o: {"lp_id": o.pk}),
-            Section("lp_deals", "Deals", "الصفقات", pin=lambda o: {"lp_id": o.pk}),
-            Section("lp_positions", "Positions", "المراكز", pin=lambda o: {"lp_id": o.pk}, use_period=False)),
+           "One liquidity provider: opening and closing balance, every movement of its account with the record behind "
+           "it, the exit requests it bought, what it sold, and its open positions.",
+           "مزود سيولة واحد: الرصيد الافتتاحي والختامي، وكل حركة في حسابه مع السجل المصدر لها، وطلبات التخارج التي "
+           "اشتراها، وما باعه، ومراكزه المفتوحة.",
+           (Section("lp_transactions", "Account movements", "حركة الحساب", pin=lambda o: {"lp_id": o.pk},
+                    params={"filters": {"counted": True}, "sort": "created_at"}),
+            Section("lp_deals", "Exit requests it bought", "طلبات التخارج التي اشتراها", pin=lambda o: {"lp_id": o.pk},
+                    params={"filters": {"status": ["completed"]}}, period_filter="completed",
+                    columns=C("ref", "completed", "seller", "property", "units", "unit_price", "value", "cash", "fee",
+                              "lp_share", "tx"),
+                    pdf=("ref", "completed", "seller", "property", "units", "unit_price", "value", "lp_share", "tx")),
+            Section("lp_deals", "Sold on the liquidity market", "المباع في سوق السيولة",
+                    pin=lambda o: {"seller_id": o.user_id}, params={"filters": {"status": ["completed"]}},
+                    period_filter="completed",
+                    columns=C("ref", "completed", "lp", "property", "units", "unit_price", "value", "cash", "fee", "net",
+                              "tx"),
+                    pdf=("ref", "completed", "lp", "property", "units", "unit_price", "value", "fee", "tx")),
+            Section("secondary_deals", "Sold on the secondary market", "المباع في السوق الثانوي",
+                    pin=lambda o: {"seller_id": o.user_id}, params={"filters": {"status": ["completed"]}},
+                    period_filter="completed",
+                    columns=C("ref", "completed", "buyer", "property", "units", "unit_price", "value", "seller_cash",
+                              "seller_fee", "tx"),
+                    pdf=("ref", "completed", "buyer", "property", "units", "unit_price", "value", "seller_fee", "tx")),
+            Section("secondary_deals", "Bought on the secondary market", "المشترى من السوق الثانوي",
+                    pin=lambda o: {"buyer_id": o.user_id}, params={"filters": {"status": ["completed"]}},
+                    period_filter="completed",
+                    columns=C("ref", "completed", "seller", "property", "units", "unit_price", "value", "seller_cash",
+                              "buyer_fee", "tx"),
+                    pdf=("ref", "completed", "seller", "property", "units", "unit_price", "value", "buyer_fee", "tx")),
+            Section("lp_positions", "Open positions", "المراكز المفتوحة", pin=lambda o: {"lp_id": o.pk},
+                    params={"filters": {"open": True}}, use_period=False)),
            subject="lp", kind="statement"),
     Report("R-26", "markets", "Available & committed liquidity", "السيولة المتاحة والملتزم بها",
-           "Each provider's committed amount and available balance now.", "المبلغ الملتزم به والرصيد المتاح لكل مزود الآن.",
-           (Section("lps", columns=C("ref", "company", "status", "committed", "balance", "deposited", "withdrawn",
-                                     "earnings"), params={"sort": "-balance"}, use_period=False),)),
+           "Each provider now: the liquidity it registered, the money available in its account, and the money "
+           "committed to the units it holds.",
+           "كل مزود الآن: السيولة التي سجلها، والأموال المتاحة في حسابه، والأموال الملتزم بها في الوحدات التي يملكها.",
+           (Section("lps", columns=C("ref", "company", "status", "registered", "balance", "committed",
+                                     "positions_value", "deposited", "withdrawn"),
+                    params={"sort": "-balance"}, use_period=False),)),
     # ------------------------------------------------------------ finance (9)
     Report("R-27", "finance", "Client money balances", "أرصدة أموال العملاء",
            "Every client wallet with available and reserved balance now.", "كل محفظة عميل مع الرصيد المتاح والمحجوز الآن.",
@@ -522,6 +552,31 @@ LIBRARY: list[Report] = [
       for code, kind, who_en, who_ar, prop_pin in (
           ("R-51", "developer", "Developer", "مطور", lambda o: {"developer_account_id": o.pk}),
           ("R-52", "owner", "Owner", "مالك", lambda o: {"owner_links__owner_id": o.pk}))),
+    # ------------------------------------------------------------ M08-D: the liquidity market report
+    Report("R-53", "markets", "Liquidity market report", "تقرير سوق السيولة",
+           "Every exit request to liquidity providers in the period — received, pending, executed and closed — with "
+           "units, value, fees and the providers' share, by status and by provider.",
+           "كل طلبات التخارج لمزودي السيولة خلال الفترة — الواردة والمعلقة والمنفذة والمغلقة — بالوحدات والقيمة "
+           "والرسوم وحصة المزودين، حسب الحالة وحسب المزود.",
+           (Section("lp_deals", "By status", "حسب الحالة", group_by=("status",),
+                    measures=(("n", "count", None, COUNT, "Requests", "الطلبات"),
+                              ("u", "sum", "units", COUNT, "Units", "الوحدات"),
+                              ("v", "sum", "value", MONEY, "Value (USD)", "القيمة (دولار)"),
+                              ("f", "sum", "fee", MONEY, "Seller fees (USD)", "رسوم البائعين (دولار)"),
+                              ("s", "sum", "lp_share", MONEY, "Providers' share (USD)", "حصة المزودين (دولار)"))),
+            Section("lp_deals", "Executed, by provider", "المنفذة حسب المزود", group_by=("lp",),
+                    params={"filters": {"status": ["completed"]}}, period_filter="completed",
+                    measures=(("n", "count", None, COUNT, "Requests", "الطلبات"),
+                              ("u", "sum", "units", COUNT, "Units", "الوحدات"),
+                              ("v", "sum", "value", MONEY, "Value (USD)", "القيمة (دولار)"),
+                              ("s", "sum", "lp_share", MONEY, "Fee share (USD)", "حصة الرسوم (دولار)"),
+                              ("h", "avg", "time_to_deal", "hours", "Hours to execution", "ساعات التنفيذ"))),
+            Section("lp_deals", "Pending — waiting for a provider", "المعلقة — بانتظار مزود",
+                    params={"filters": {"open": True}}, use_period=False,
+                    columns=C("ref", "listed", "seller", "property", "units", "unit_price", "value", "expires")),
+            Section("lp_deals", "All requests", "كل الطلبات",
+                    columns=C("ref", "listed", "seller", "lp", "property", "units", "unit_price", "value", "cash", "fee",
+                              "lp_share", "status", "completed", "time_to_deal", "tx")))),
 ]
 
 BY_CODE = {r.code: r for r in LIBRARY}
@@ -583,6 +638,12 @@ def run_section(section: Section, grant, period, subject=None, page=1, page_size
                                                           if k not in ("group_by", "measures")}}
     if section.group_by:
         res = ds_base.group(ds, params, grant)
+        # an average time reads to one decimal ("2.5" hours), as on screen — not the engine's four
+        timed = [m[0] for m in section.measures if m[3] in ("hours", "days")]
+        for row in [*res["groups"], res["totals"]] if timed else ():
+            for k in timed:
+                if row.get(k) not in (None, ""):
+                    row[k] = str(round(float(row[k]), 1))
         head.update({"by": res["by"], "groups": res["groups"], "totals": {} if section.no_totals else res["totals"],
                      "series": [{"key": m[0], "fn": m[1], "column": m[2], "unit": m[3], "en": m[4], "ar": m[5]}
                                 for m in section.measures],
@@ -806,12 +867,15 @@ def statement_balances(report: Report, subject, period) -> dict | None:
     if report.subject == "lp":
         from apps.lp.models import LPTransaction
 
-        from .datasets.markets import LP_OUT
+        from .datasets.markets import LP_COUNTED, LP_OUT
 
-        qs = LPTransaction.objects.filter(lp=subject, status="completed")
+        # the entries its balance is made of: the completed ones, and a withdrawal that took the money when it
+        # was requested and is not paid out yet — the same rows as the statement's "Account movements"
+        qs = LPTransaction.objects.filter(LP_COUNTED, lp=subject)
         out_q, date = _Q(tx_type__in=LP_OUT), "created_at"
         now = subject.current_balance
-        src = ("The provider's completed account entries.", "قيود حساب المزود المكتملة.")
+        src = ("The provider's account entries: completed, and withdrawals holding the money until paid out.",
+               "قيود حساب المزود: المكتملة، والسحوبات التي تحجز المبلغ حتى صرفه.")
     else:
         from apps.wallets.models import BalanceTransaction, UserBalance
 

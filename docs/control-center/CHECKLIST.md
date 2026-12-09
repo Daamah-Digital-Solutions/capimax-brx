@@ -160,18 +160,18 @@ Capabilities:
 - [x] M07-D Download: deals statement by property, period, status
 
 ## M08 — Liquidity providers & liquidity market (5 screens)
-- [ ] M08-S1 Liquidity market dashboard
-- [ ] M08-S2 Providers register
-- [ ] M08-S3 Provider profile
-- [ ] M08-S4 Provider account statement
-- [ ] M08-S5 Incoming, executed and pending requests
-- [ ] M08-C1 Data, documents, status, bank accounts, linked wallets
-- [ ] M08-C2 Registered, available and committed liquidity
-- [ ] M08-C3 Exit requests it handled, properties and units it bought or sold, counterparty, price, value, fees, settlement status
-- [ ] M08-C4 Account statement: opening & closing balance, deposits, withdrawals, paid & received, open positions, reference of each entry
-- [ ] M08-C5 Market level: active providers, incoming/executed/pending requests, units, value, fees
-- [ ] M08-T Trace: exit request → provider that executed it → payment entry → units transferred
-- [ ] M08-D Download: account statement per provider; market report
+- [x] M08-S1 Liquidity market dashboard
+- [x] M08-S2 Providers register
+- [x] M08-S3 Provider profile
+- [x] M08-S4 Provider account statement
+- [x] M08-S5 Incoming, executed and pending requests
+- [x] M08-C1 Data, documents, status, bank accounts, linked wallets
+- [x] M08-C2 Registered, available and committed liquidity
+- [x] M08-C3 Exit requests it handled, properties and units it bought or sold, counterparty, price, value, fees, settlement status
+- [x] M08-C4 Account statement: opening & closing balance, deposits, withdrawals, paid & received, open positions, reference of each entry
+- [x] M08-C5 Market level: active providers, incoming/executed/pending requests, units, value, fees
+- [x] M08-T Trace: exit request → provider that executed it → payment entry → units transferred
+- [x] M08-D Download: account statement per provider; market report
 
 ## M09 — Banks, payments & financial reconciliation (9 screens)
 - [ ] M09-S1 Platform bank accounts

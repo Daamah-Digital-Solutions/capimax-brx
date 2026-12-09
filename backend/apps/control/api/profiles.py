@@ -153,9 +153,18 @@ RELATED = {
         ("documents", "documents", lambda b: {"party_user_id": b.user_id}),
     ],
     "lp": [
+        # M08-C3: the exit requests it bought, and what it sold — on the liquidity market and the secondary market
         ("deals", "lp_deals", lambda o: {"lp_id": o.pk}),
+        ("lp_sold", "lp_deals", lambda o: {"seller_id": o.user_id}),
+        ("sales", "secondary_deals", lambda o: {"seller_id": o.user_id}),
+        ("purchases_secondary", "secondary_deals", lambda o: {"buyer_id": o.user_id}),
         ("positions", "lp_positions", lambda o: {"lp_id": o.pk}),
         ("transactions", "lp_transactions", lambda o: {"lp_id": o.pk}),
+        # M08-C1: its wallets on the chain and their movements
+        ("chain_wallets", "chain_wallets", lambda o: {"user_id": o.user_id}),
+        ("chain_txs", "chain_txs", lambda o: {"wallet__user_id": o.user_id}),
+        # the bank accounts on its user (a reselling provider's own units are paid to that wallet)
+        ("bank_accounts", "bank_accounts", lambda o: {"user_id": o.user_id}),
         ("documents", "documents", lambda o: {"party_user_id": o.user_id}),
     ],
     "plan": [
@@ -193,7 +202,17 @@ RELATED = {
         ("chain_txs", "chain_txs", lambda o: {"wallet_id": o.pk}),
     ],
     "wallet": [("entries", "wallet_entries", lambda o: {"balance_id": o.pk})],
-    "lp_deal": [("positions", "lp_positions", lambda o: {"listing_id": o.pk}), *_trace("lp.lpmarketlisting")],
+    # M08-T: the request → the provider's entries it produced (purchase, fee share; a reselling provider's sale)
+    # → the units moved: the provider's position and both sides' holdings of the property now
+    "lp_deal": [
+        ("lp_entries", "lp_transactions", lambda o: {"source_type": "lp.lpmarketlisting", "source_id": str(o.pk)}),
+        ("positions", "lp_positions", lambda o: {"listing_id": o.pk}),
+        ("lp_holding", "holdings",
+         lambda o: {"wallet__user_id": o.lp.user_id, "property_id": o.property_id} if o.lp_id and o.lp.user_id else None),
+        ("seller_holding", "holdings", lambda o: {"wallet__user_id": o.seller_id, "property_id": o.property_id}),
+        ("plan_installments", "installments", lambda o: {"plan_id": o.plan_id} if o.plan_id else None),
+        *_trace("lp.lpmarketlisting"),
+    ],
     # M07-C6: the deal in the ownership register — what the seller and the buyer hold of the property now;
     # M07-C5: an installment position's plan, whose installments the buyer took over
     "secondary_deal": [
@@ -203,6 +222,9 @@ RELATED = {
         ("plan_installments", "installments", lambda o: {"plan_id": o.plan_id} if o.plan_id else None),
         # a part of a plan: the buyer's share became a plan of its own, split from the seller's
         ("buyer_plan_installments", "installments", _buyer_split_plan),
+        # a reselling provider's units: its sale and its share of the fee, in its account
+        ("lp_entries", "lp_transactions",
+         lambda o: {"source_type": "secondary_market.secondarymarketlisting", "source_id": str(o.pk)}),
         *_trace("secondary_market.secondarymarketlisting"),
     ],
     "transfer": [("certificates", "certificates", lambda o: {"transfer_id": o.pk})],
@@ -220,6 +242,10 @@ SECTION_TITLES = {
     "buyer_holding": ("The buyer's holding of the property now", "حيازة المشتري من العقار الآن"),
     "plan_installments": ("Installments of the plan sold, as they stand now", "أقساط الخطة المباعة كما هي الآن"),
     "buyer_plan_installments": ("The buyer's installments taken from this plan", "أقساط المشتري المنقولة من هذه الخطة"),
+    "deals": ("Exit requests it bought", "طلبات التخارج التي اشتراها"),
+    "lp_sold": ("Sold on the liquidity market", "المباع في سوق السيولة"),
+    "lp_entries": ("Liquidity provider account entries it produced", "قيود حسابات مزودي السيولة الناتجة عنه"),
+    "lp_holding": ("The provider's holding of the property now", "حيازة المزود من العقار الآن"),
     "lp_sales": ("Exit requests — sold or offered to liquidity providers",
                  "طلبات التخارج — المباع أو المعروض لمزودي السيولة"),
     "transfers_sent": ("Transfers & gifts sent", "التحويلات والهدايا المرسلة"),

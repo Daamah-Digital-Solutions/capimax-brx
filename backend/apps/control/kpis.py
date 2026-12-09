@@ -200,6 +200,20 @@ KPIS: list[Kpi] = [
         "Balances approved liquidity providers hold available to buy units, now.",
         "الأرصدة المتاحة لدى مزودي السيولة المعتمدين لشراء الوحدات الآن.", "money",
         Spec("lps", "sum", "balance", {"filters": {"status": ["approved"]}}, mode="stock")),
+    # M08-C5: the liquidity market on its own — requests waiting now, and the fees of those executed
+    Kpi("K-39", "trading", "Pending liquidity requests", "طلبات السيولة المعلقة",
+        "Exit requests listed and still valid, waiting for a liquidity provider to buy, now.",
+        "طلبات التخارج المعروضة والسارية التي تنتظر شراء مزود سيولة الآن.", "count",
+        Spec("lp_deals", params={"filters": {"open": True}}, mode="stock"),
+        extra=Spec("lp_deals", "sum", "value", {"filters": {"open": True}}, mode="stock"),
+        extra_label=("total value", "القيمة الإجمالية")),
+    Kpi("K-40", "trading", "Liquidity market fees", "رسوم سوق السيولة",
+        "Sellers' fees on exit requests executed by liquidity providers in the period; the providers' share of "
+        "them is shown beside.",
+        "رسوم البائعين على طلبات التخارج التي نفذها مزودو السيولة خلال الفترة، وتظهر بجانبها حصة المزودين منها.",
+        "money", Spec("lp_deals", "sum", "fee", {"filters": DONE}, period_filter="completed"),
+        extra=Spec("lp_deals", "sum", "lp_share", {"filters": DONE}, period_filter="completed"),
+        extra_label=("to the providers", "للمزودين")),
     Kpi("K-24", "trading", "Settlement time", "زمن التسوية",
         "Average hours from a completed primary purchase to its units being issued, in the period. Resales and "
         "partial plan sales keep the original issue time and are left out; purchases not issued yet are not averaged.",
