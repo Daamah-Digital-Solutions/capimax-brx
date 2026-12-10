@@ -224,19 +224,19 @@ Capabilities:
 - [x] M11-D Download: contracts register, transactions, reconciliation report, certificates register
 
 ## M12 — After-sales, requests & customer service (6 screens)
-- [ ] M12-S1 Installments & collection
-- [ ] M12-S2 Returns & distributions
-- [ ] M12-S3 Transfers & gifts
-- [ ] M12-S4 Family, beneficiaries & claims
-- [ ] M12-S5 Support requests
-- [ ] M12-S6 Exceptions list
-- [ ] M12-C1 Installments, collection, returns, certificates, unit & balance transfers, gifts, family accounts, beneficiaries, claims
-- [ ] M12-C2 Inventory of each type by status, period, party, property, opening the linked record
-- [ ] M12-C3 Requests & support register: requester, date, status, owner, handling time, linked transaction
-- [ ] M12-C4 Independent exceptions list: confirmed payment not linked to a purchase, overdue installment, unmatched withdrawal, ownership difference, transaction that failed to settle
-- [ ] M12-C5 Assign each exception to an owner; record the action taken and its result
-- [ ] M12-T Trace: "unlinked payment" exception → payment → investor → action & result
-- [ ] M12-D Download: statements of operations, requests, exceptions by status and period
+- [x] M12-S1 Installments & collection
+- [x] M12-S2 Returns & distributions
+- [x] M12-S3 Transfers & gifts
+- [x] M12-S4 Family, beneficiaries & claims
+- [x] M12-S5 Support requests
+- [x] M12-S6 Exceptions list
+- [x] M12-C1 Installments, collection, returns, certificates, unit & balance transfers, gifts, family accounts, beneficiaries, claims
+- [x] M12-C2 Inventory of each type by status, period, party, property, opening the linked record
+- [x] M12-C3 Requests & support register: requester, date, status, owner, handling time, linked transaction
+- [x] M12-C4 Independent exceptions list: confirmed payment not linked to a purchase, overdue installment, unmatched withdrawal, ownership difference, transaction that failed to settle
+- [x] M12-C5 Assign each exception to an owner; record the action taken and its result
+- [x] M12-T Trace: "unlinked payment" exception → payment → investor → action & result
+- [x] M12-D Download: statements of operations, requests, exceptions by status and period
 
 ## M13 — Reports center (5 screens)
 - [ ] M13-S1 Reports library

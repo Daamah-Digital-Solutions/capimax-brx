@@ -34,6 +34,7 @@ CATEGORIES = {
     "ownership": ("Digital ownership", "الملكية الرقمية"),
     "compliance": ("Compliance & audit", "الامتثال والتدقيق"),
     "management": ("Management & funding", "الإدارة والتمويل"),
+    "aftersales": ("After-sales & requests", "ما بعد البيع والطلبات"),
 }
 
 # A statement's subject: entity → (profile dataset, how to read the subject's ids)
@@ -672,6 +673,76 @@ LIBRARY: list[Report] = [
                     use_period=False, no_totals=True,
                     columns=C("property", "record", "onchain", "difference", "matches", "read_at"))),
            subject="wallet", kind="statement"),
+    # ------------------------------------------------------------ after-sales & requests (M12-D)
+    Report("R-55", "aftersales", "Exceptions by status", "الاستثناءات حسب الحالة",
+           "Every exception still open with its owner and age, and those detected in the period with what was done "
+           "and its result.",
+           "كل استثناء ما زال مفتوحاً مع مسؤوله وعمره، وما رُصد خلال الفترة مع الإجراء المتخذ ونتيجته.",
+           (Section("exceptions", "Open now", "المفتوحة الآن", params={"filters": {"open_only": True}},
+                    use_period=False,
+                    pdf=("ref", "detected", "kind", "subject", "party", "amount", "status", "assignee", "age_days")),
+            Section("exceptions", "Detected in the period", "المرصودة خلال الفترة",
+                    columns=C("ref", "detected", "kind", "subject", "party", "property", "amount", "status",
+                              "assignee", "action", "resolution", "resolved", "resolved_by", "age_days"),
+                    pdf=("ref", "detected", "kind", "subject", "party", "status", "assignee", "action",
+                         "resolution")))),
+    Report("R-56", "aftersales", "Requests & support", "الطلبات والدعم",
+           "Requests still open with their owner and how long they have waited, and every request opened in the "
+           "period: requester, status, owner, first response, close date, handling time and linked transaction.",
+           "الطلبات المفتوحة مع مسؤولها ومدة انتظارها، وكل طلب فُتح خلال الفترة: مقدم الطلب والحالة والمسؤول وأول رد "
+           "وتاريخ الإغلاق وزمن المعالجة والمعاملة المرتبطة.",
+           (Section("tickets", "Open now", "المفتوحة الآن", params={"filters": {"open": True}}, use_period=False,
+                    pdf=("reference", "date", "requester", "subject", "priority", "status", "assignee",
+                         "handling_hours", "linked")),
+            Section("tickets", "Opened in the period", "المفتوحة خلال الفترة",
+                    columns=C("reference", "date", "requester", "subject", "category", "priority", "status",
+                              "assignee", "first_response", "first_response_hours", "closed", "handling_hours",
+                              "linked"),
+                    pdf=("reference", "date", "requester", "category", "status", "assignee", "closed",
+                         "handling_hours", "linked")))),
+    Report("R-57", "aftersales", "Transfers & gifts", "التحويلات والهدايا",
+           "Gifts, family and inheritance transfers created in the period — units and wallet amounts apart — with "
+           "their status, and those still waiting to go out.",
+           "الهدايا وتحويلات العائلة والميراث المنشأة خلال الفترة — الوحدات ومبالغ المحافظ كلٌّ على حدة — مع حالتها، "
+           "وما زال ينتظر التسليم.",
+           (Section("transfers", "Units transferred", "تحويلات الوحدات", params={"filters": {"asset": ["units"]}},
+                    pdf=("ref", "date", "kind", "sender", "recipient", "property", "units", "deliver_on", "status")),
+            Section("transfers", "Wallet amounts transferred", "تحويلات مبالغ المحافظ",
+                    params={"filters": {"asset": ["cash"]}},
+                    pdf=("ref", "date", "kind", "sender", "recipient", "amount", "fee", "deliver_on", "status")),
+            Section("transfers", "Waiting to go out", "بانتظار التسليم",
+                    params={"filters": {"status": ["scheduled", "waiting"]}}, use_period=False,
+                    pdf=("ref", "date", "kind", "asset", "sender", "recipient", "property", "deliver_on", "status")))),
+    Report("R-58", "aftersales", "Distributions & payouts", "التوزيعات والمدفوعات للمستثمرين",
+           "Distributions paid in the period per property, and each investor's payout with whether it reached the "
+           "wallet.",
+           "التوزيعات المصروفة خلال الفترة لكل عقار، وحصة كل مستثمر مع ما إذا أضيفت إلى محفظته.",
+           (Section("distributions", "Distributions", "التوزيعات", params={"filters": {"status": ["paid"]}},
+                    pdf=("ref", "property", "period", "type", "pool", "holders", "pay_date", "status")),
+            Section("distribution_payouts", "Payouts to investors", "المدفوعات للمستثمرين",
+                    pdf=("ref", "investor", "distribution", "property", "period", "units", "amount", "credited",
+                         "date")))),
+    Report("R-59", "aftersales", "Family, beneficiaries & inheritance", "العائلة والمستفيدون والميراث",
+           "Inheritance claims submitted in the period with their decision and the transfers they produced, "
+           "beneficiaries named, and family accounts.",
+           "مطالبات الميراث المقدمة خلال الفترة مع قرارها والتحويلات الناتجة عنها، والمستفيدون المسمَّون، "
+           "والحسابات العائلية.",
+           (Section("estate_claims", "Inheritance claims", "مطالبات الميراث",
+                    pdf=("ref", "holder", "claimant", "date_of_death", "status", "decided", "decided_by",
+                         "transfers", "date")),
+            Section("beneficiaries", "Beneficiaries", "المستفيدون", use_period=False,
+                    pdf=("holder", "name", "relationship", "percent", "date", "claimed")),
+            Section("family_accounts", "Family accounts", "الحسابات العائلية", use_period=False,
+                    pdf=("investor", "member", "relationship", "status", "access", "allocation", "transferred",
+                         "transfers")))),
+    Report("R-60", "aftersales", "Installments collected", "الأقساط المحصّلة",
+           "Installments paid in the period, with who paid them, the plan and property, and the amount and fee.",
+           "الأقساط المسددة خلال الفترة، مع من سددها والخطة والعقار والمبلغ والرسوم.",
+           (Section("installments", "Paid in the period", "المسددة خلال الفترة",
+                    params={"filters": {"status": ["paid"]}, "sort": "paid_at"}, period_filter="paid_on",
+                    columns=C("ref", "paid_at", "paid_by", "investor", "property", "plan", "sequence", "due",
+                              "amount", "fee"),
+                    pdf=("ref", "paid_at", "paid_by", "property", "plan", "sequence", "due", "amount", "fee")),)),
 ]
 
 BY_CODE = {r.code: r for r in LIBRARY}

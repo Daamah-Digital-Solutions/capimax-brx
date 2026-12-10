@@ -354,6 +354,19 @@ def held_installments(qs, user_id):
     return qs.filter(q)
 
 
+def _installment_payer():
+    """Who paid an installment: the wallet it was debited from; else the plan's holder, but only when they
+    already held the plan when it was paid — a whole plan handed over later names its new holder, who did
+    not pay it, and the records keep no earlier holder, so then it is left blank rather than guessed."""
+    debit = (BalanceTransaction.objects
+             .filter(source_type="installments.installmentpayment", source_id=Cast(OuterRef("pk"), CharField()),
+                     source__in=("installment", "installment_autodebit"), entry_type="debit")
+             .order_by("created_at").values("balance__user__email")[:1])
+    held = Q(plan__acquired_at__isnull=True) | Q(paid_at__isnull=False, plan__acquired_at__lte=F("paid_at"))
+    return Coalesce(Subquery(debit), Case(When(held, then=F("plan__investor__email")), default=Value(None),
+                                          output_field=CharField()), output_field=CharField())
+
+
 @register
 class Installments(Dataset):
     key, en, ar, module, entity = "installments", "Installments", "الأقساط", "M12", "installment"
@@ -368,7 +381,15 @@ class Installments(Dataset):
     columns = [
         ref_col("installment"),
         Col("investor", "Investor", "المستثمر", field="plan__investor__email", category="personal",
-            link=("investor", "plan__investor_id")),
+            link=("investor", "plan__investor_id"),
+            description_en="Who holds the plan now.", description_ar="من يحمل الخطة الآن."),
+        # M12-S1: a plan handed over later names its new holder, who did not pay the earlier rows
+        Col("paid_by", "Paid by", "سدّده", category="personal",
+            annot=Case(When(paid_at__isnull=False, then=_installment_payer()), default=Value(None),
+                       output_field=CharField()),
+            description_en="The wallet it was paid from, else the plan's holder when it was paid (blank when the "
+                           "records cannot tell).",
+            description_ar="المحفظة التي سُدّد منها، وإلا حامل الخطة وقت السداد (فارغ حين لا تبيّن السجلات ذلك)."),
         Col("property", "Property", "العقار", field="plan__property__name", link=("property", "plan__property_id")),
         Col("plan", "Plan", "الخطة", type="ref", value=lambda o: ref(o.plan),
             link=("plan", "plan_id")),
@@ -795,19 +816,6 @@ def _other(a, b):
     """The party on the other side of a two-party record: `b` when the wallet's owner is `a`, else `a`."""
     return Case(When(**{f"{a}_id": OuterRef("balance__user_id")}, then=F(f"{b}__email")),
                 default=F(f"{a}__email"), output_field=CharField())
-
-
-def _installment_payer():
-    """Who paid an installment: the wallet it was debited from; else the plan's holder, but only when they
-    already held the plan when it was paid — a whole plan handed over later names its new holder, who did
-    not pay it, and the records keep no earlier holder, so then it is left blank rather than guessed."""
-    debit = (BalanceTransaction.objects
-             .filter(source_type="installments.installmentpayment", source_id=Cast(OuterRef("pk"), CharField()),
-                     source__in=("installment", "installment_autodebit"), entry_type="debit")
-             .order_by("created_at").values("balance__user__email")[:1])
-    held = Q(plan__acquired_at__isnull=True) | Q(paid_at__isnull=False, plan__acquired_at__lte=F("paid_at"))
-    return Coalesce(Subquery(debit), Case(When(held, then=F("plan__investor__email")), default=Value(None),
-                                          output_field=CharField()), output_field=CharField())
 
 
 def _entry_counterparty():

@@ -67,9 +67,9 @@ class ReportingApiTests(TestCase):
         r = client(self.fin).get("/api/control/reports/")
         self.assertEqual(r.status_code, 200)
         # the 50 of the proposal, and the statements its downloads ask for: developer / owner (M05-D),
-        # the liquidity market (M08-D) and any wallet (M10-D)
-        self.assertEqual([x["code"] for x in r.json()["reports"]], [f"R-{i:02d}" for i in range(1, 55)])
-        self.assertEqual(len(r.json()["categories"]), 9)
+        # the liquidity market (M08-D), any wallet (M10-D) and the after-sales downloads (M12-D)
+        self.assertEqual([x["code"] for x in r.json()["reports"]], [f"R-{i:02d}" for i in range(1, 61)])
+        self.assertEqual(len(r.json()["categories"]), 10)
         self.assertEqual(client(self.cs).get("/api/control/reports/").status_code, 403)
         self.assertEqual(client(self.cs).post("/api/control/reports/R-11/run/", {}, format="json").status_code, 403)
 

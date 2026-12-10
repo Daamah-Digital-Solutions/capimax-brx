@@ -639,6 +639,7 @@ class ReconException(models.Model):
         BANK_NO_ACCOUNT = "bank_no_account", _("Bank transfer without a platform bank account")
         UNHANDLED_EVENT = "unhandled_event", _("Gateway notification not processed")
         DOUBLE_CHARGE = "double_charge", _("Charged more than once for the same purchase / top-up")
+        TRANSFER_STUCK = "transfer_stuck", _("Transfer not delivered")
 
     class Status(models.TextChoices):
         OPEN = "open", _("Open")

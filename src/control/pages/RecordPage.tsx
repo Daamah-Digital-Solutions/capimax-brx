@@ -15,7 +15,7 @@ import { CellValue } from "../components/Cell";
 import { DataTable } from "../components/DataTable";
 import { Btn, ErrorBox, Loading, PageHeader, SectionTitle, Tabs } from "../components/Page";
 import { PeriodPicker, presetPeriod, type Preset } from "../components/PeriodPicker";
-import { DocumentActions, ExceptionActions } from "../components/RowActions";
+import { DocumentActions, ExceptionActions, TicketActions } from "../components/RowActions";
 import { PropertyLinksPanel } from "../components/PropertyLinks";
 import { useStartJob } from "../useJob";
 import type { ColumnMeta, Drill, Period, QueryParams, Row } from "../types";
@@ -161,6 +161,13 @@ export default function RecordPage() {
             )}
             {p.entity === "document" && <DocumentActions hero row={{ _id: p.id, archive: p.fields.find((f) => f.key === "archive")?.value } as Row} />}
             {p.entity === "exception" && <ExceptionActions hero row={{ _id: p.id, ref: p.ref, status: status?.value } as Row} refresh={() => q.refetch()} />}
+            {p.entity === "ticket" && (
+              <TicketActions
+                hero
+                row={{ _id: p.id, ref: p.ref, status: status?.value, ...Object.fromEntries(p.fields.filter((f) => ["reference", "subject", "assignee", "linked"].includes(f.key)).map((f) => [f.key, f.value])) } as Row}
+                refresh={() => q.refetch()}
+              />
+            )}
           </div>
         </div>
 
@@ -228,7 +235,7 @@ export default function RecordPage() {
               locked={{ pin: current.pin, include_test: true } as QueryParams}
               title={pick(current)}
               compact
-              rowActions={current.dataset === "documents" ? (r) => <DocumentActions row={r} /> : current.dataset === "exceptions" ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} /> : undefined}
+              rowActions={current.dataset === "documents" ? (r) => <DocumentActions row={r} /> : current.dataset === "exceptions" ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} /> : current.dataset === "tickets" ? (r, refresh) => <TicketActions row={r} refresh={refresh} /> : undefined}
             />
           )}
         </div>

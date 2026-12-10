@@ -249,7 +249,7 @@ export interface Tab {
   ar?: string;
   params?: QueryParams;
   /** Row actions available on this tab. */
-  actions?: "documents" | "exceptions";
+  actions?: "documents" | "exceptions" | "tickets";
 }
 
 export interface DataScreen {
@@ -480,6 +480,7 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
       t("plans", "installment_plans", "Plans", "الخطط"),
       t("installments", "installments", "Installments", "الأقساط"),
       t("overdue", "installments", "Overdue", "متأخرة", { filters: { overdue: true } }),
+      t("collected", "installments", "Collected", "المحصّلة", { filters: { status: ["paid"] }, sort: "-paid_at" }),
     ],
   },
   "M12-S2": {
@@ -487,7 +488,17 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
     intro_ar: "التوزيعات لكل عقار وما صُرف لكل مستثمر.",
     tabs: [t("distributions", "distributions", "Distributions", "التوزيعات"), t("payouts", "distribution_payouts", "Payouts", "المدفوعات للمستثمرين"), t("rent", "rent_periods", "Rent collected vs distributed", "الإيجار المحصل مقابل الموزع")],
   },
-  "M12-S3": { intro_en: "Unit and balance transfers and gifts.", intro_ar: "تحويلات الوحدات والأرصدة والهدايا.", tabs: [t("transfers", "transfers")] },
+  "M12-S3": {
+    intro_en: "Unit and balance transfers and gifts, and the certificates they issued.",
+    intro_ar: "تحويلات الوحدات والأرصدة والهدايا، والشهادات الصادرة عنها.",
+    tabs: [
+      t("all", "transfers", "All", "الكل"),
+      t("units", "transfers", "Units", "الوحدات", { filters: { asset: ["units"] } }),
+      t("cash", "transfers", "Wallet amounts", "مبالغ المحافظ", { filters: { asset: ["cash"] } }),
+      t("waiting", "transfers", "Waiting to go out", "بانتظار التسليم", { filters: { status: ["scheduled", "waiting"] } }),
+      t("certificates", "certificates", "Certificates", "الشهادات"),
+    ],
+  },
   "M12-S4": {
     intro_en: "Family accounts, beneficiaries and inheritance claims.",
     intro_ar: "الحسابات العائلية والمستفيدون ومطالبات الإرث.",
@@ -496,7 +507,11 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
   "M12-S5": {
     intro_en: "Requests and support: requester, date, status, owner, handling time and linked transaction.",
     intro_ar: "الطلبات والدعم: مقدم الطلب والتاريخ والحالة والمسؤول ومدة المعالجة والمعاملة المرتبطة.",
-    tabs: [t("open", "tickets", "Open", "مفتوحة", { filters: { open: true } }), t("all", "tickets", "All", "الكل")],
+    tabs: [
+      t("open", "tickets", "Open", "مفتوحة", { filters: { open: true } }, "tickets"),
+      t("unassigned", "tickets", "Without an owner", "بلا مسؤول", { filters: { open: true, assignee: true } }, "tickets"),
+      t("all", "tickets", "All", "الكل", undefined, "tickets"),
+    ],
   },
   "M15-S3": {
     intro_en: "Who did what and when, with the record reference and the values before and after.",

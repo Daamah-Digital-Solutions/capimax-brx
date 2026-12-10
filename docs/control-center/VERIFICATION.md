@@ -1434,6 +1434,136 @@ checked" item when the RPC is down; `test_reporting` checks the shorter "Units h
     with its seven sections.
   - Files: R-40 to R-43 in PDF, Excel and CSV, English and Arabic (24 files).
 
+### M12 — After-sales, requests & customer service (proposal p. 13; 2026-12-10)
+Gap review against the proposal, each point checked against the code before fixing. Result: 2 of 13
+items met (S6, C5), 11 partly. What was done:
+
+1. **Installments & collection (S1, C1).**
+   - New "Paid by" column: the wallet a paid installment was taken from, else the plan's holder when
+     it was paid. It is blank for an unpaid installment and for one paid before the plan changed
+     hands. "Investor" says it is the plan's holder now. Both are personal data.
+   - New "Collected" tab (paid, latest first).
+   - An installment's record opens its gateway payments, wallet entries and exceptions.
+   - New R-60 "Installments collected": paid in the period by the day they were paid, not the due
+     date, with who paid, the plan, property, amount and fee.
+2. **Returns & distributions (S2).**
+   - Cadence reads in words; filters by status, property and cadence.
+   - The investors count leaves test accounts out (the column says so).
+   - Payouts:
+     - each has a reference and links to its distribution;
+     - property filter and search;
+     - test data is a test investor or a test property's distribution, as for distributions;
+     - a payout's record opens the wallet entry that credited it.
+3. **Transfers & gifts (S3).**
+   - Asset and property filters.
+   - New columns: recipient's name (personal), the recipient's deadline, why it was returned, and
+     the plan, family account and estate claim it belongs to.
+   - A cancelled, expired or failed transfer reads "— returned" (its units or amount went back).
+   - Tabs: all, units, wallet amounts, waiting to go out, certificates issued.
+   - A transfer's record adds its wallet entries and exceptions.
+   - Test data: from or to a test account, or units of a test property.
+4. **Family, beneficiaries & claims (S4).**
+   - Claims:
+     - who decided, the decision note and notes (personal);
+     - the estate transfers it produced; search;
+     - "Approved — estate distributed".
+     - A claim's record opens the estate's transfers and the deceased holder's holdings,
+       beneficiaries and certificates.
+   - Beneficiaries show whether the holder's estate was claimed (submitted or approved; a rejected
+     claim does not count).
+   - Family accounts:
+     - count their transfers; search;
+     - a family account's record opens its transfers.
+   - Beneficiaries and family accounts carry a reference that opens their record (found in the browser
+     check: before, their records could not be reached from the list).
+5. **Support requests (S5, C3).**
+   - Register:
+     - first-response hours: until now while there is no reply; blank when closed with no reply;
+     - handling hours; priority, owner and "linked" filters;
+     - tabs: open, without an owner, all.
+   - Requests had no way to be worked from the Control Center (the backend action had no screen).
+     A "Work" dialog now does it on the screen, the requests list and the request's record:
+     - assign or remove the owner;
+     - link the transaction by its reference;
+     - unlink;
+     - mark pending or resolved.
+     Each is recorded in the audit trail; resolving stamps the close time and reopening clears it.
+   - A request's record lists the requester's other requests.
+6. **Exceptions (S6, C4, C5).**
+   - A confirmed payment not linked to a purchase names its payer and property. That is the
+     top-up's owner, the installment plan's holder or the buyer, by the same rule the payment
+     record uses. Before, an installment payment named no one.
+   - A transaction that failed to settle now also covers a gift, family or estate transfer that did
+     not go out, as its own type, "Transfer not delivered" (control 0018). It is raised when the
+     transfer is:
+     - still scheduled a day past its delivery day;
+     - still waiting a day past the recipient's deadline;
+     - failed, with its reason.
+     Before, only market deals stuck in pending were listed. Kept apart from those deals, it does not
+     change the figures signed off in M09 and M11 (K-29, R-33, R-42, M11-S4). A failed transfer is
+     final: once resolved it stays resolved. A late one that is still late comes back.
+   - Overdue installments, unmatched withdrawals and ownership differences were already raised
+     (M09–M11).
+   - C5 was met: assign, start, note, resolve and dismiss, each audited, with the action taken and
+     the result on the exception's record.
+7. **Trace (T).** Unlinked-payment exception → the payment → its purchase and investor → the owner,
+   the action taken and the result.
+8. **Reports (D).** New category "After-sales & requests":
+   - R-55 Exceptions by status (open now; detected in the period, with the action taken and the
+     result in the PDF too);
+   - R-56 Requests & support (open now; opened in the period);
+   - R-57 Transfers & gifts (units; wallet amounts; waiting to go out);
+   - R-58 Distributions & payouts (distributions paid; payouts);
+   - R-59 Family, beneficiaries & inheritance;
+   - R-60 Installments collected.
+
+**Independent review, round 1** (a read-only reviewer, given the code and not this write-up).
+No data leaks; every new link really filters its list (each checked against a random id, 0 of N).
+It found:
+- `test_reporting` still expected 9 report categories (high, a missed test).
+- First-response hours kept growing on a request closed with no reply (medium).
+- "Failed to settle" left transfers that did not go out unlisted (medium).
+- No download of installments collected in a period (medium).
+- Low:
+  - payouts of a test property's distribution, and transfers to a test account, counted as live;
+  - a rejected claim marked the estate "claimed";
+  - the unlinked-payment party repeated the payment record's rule instead of using it;
+  - R-55's PDF left out the action taken.
+- Nits:
+  - R-58 "paid" without a status filter;
+  - a request's owner could not be removed.
+
+All fixed and tested.
+
+**Independent review, round 2** (the round-one fixes):
+- **Medium:**
+  - Stuck transfers were filed with the stuck market deals. That counted them in K-29, R-33, R-42
+    and the M11-S4 tab. They now have their own type.
+  - A failed transfer's exception reopened every night after it was resolved. It now stays resolved.
+- **Low:** its Arabic text kept English words ("failed:", "delivered on", "scheduled", "waiting").
+- **Minor:** a transfer to a test account was live in the exceptions only; a moved comment.
+
+All fixed and tested.
+
+Tests: `test_m12_review.py` (20). `test_reporting` expects R-01 to R-60 and 10 categories.
+- Full run, final: **956 OK** (12 apps).
+- Mutation checks: 16/16 on the first fixes, 8/8 on round one, 7/7 on round two.
+- Type check clean.
+- Browser:
+  - Arabic:
+    - S1 "Collected" with "Paid by", and an installment's record (its 2 wallet entries);
+    - S2 distributions, payouts and rent against distributed;
+    - S3 with its five tabs and "Cancelled — returned", and a transfer's record (2 wallet entries);
+    - S4 and a beneficiary's record (opened from its new reference);
+    - S6 and the trace below.
+  - English: S5 and the "Work" dialog. TKT-0001 was assigned to qa-admin; the toast said "recorded
+    in the audit trail"; the request left "Without an owner" and stayed in "Open".
+  - Trace (T), on a QA case: exception EXC-080BDBDBF273 → payment PAY-585B13142C9A → its purchase
+    INV-44068580E949 and investor qa-investor@example.test → assigned to qa-admin → action and result
+    written → resolved, with the time and who resolved it, and 2 audit entries.
+  - Files: R-55 to R-60 in PDF, Excel and CSV, English and Arabic (36 files). R-60 lists by the day
+    paid (1 row in October including test data).
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1455,3 +1585,9 @@ M06 (2026-12-09, through the platform's own services):
   - client invitation "Sami Invited".
 M10 (2026-12-10, local DB only): control 0015 re-pointed 2 secondary-sale entries (split-seller /
 split-buyer) at their completed part; the on-chain check (read-only, BSC Testnet) stored 13 readings.
+M12 (2026-12-10, local DB only):
+- QA purchase INV-44068580E949: qa-investor@example.test, pending, $100, Marina Bay Tower.
+- Its Stripe payment PAY-585B13142C9A (`pi_QA_M12_TRACE`, succeeded).
+- Its exception EXC-080BDBDBF273: resolved by qa-admin, with its result.
+- TKT-0001 assigned to qa-admin.
+- Migration control 0018 applied.

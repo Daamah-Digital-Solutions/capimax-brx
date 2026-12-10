@@ -27,7 +27,8 @@ ZERO = Decimal("0")
 # the reader's language is applied when they are shown or written to a file.
 # --------------------------------------------------------------------------- #
 _STATUS_AR = {"pending": "معلّق", "processing": "قيد التنفيذ", "approved": "معتمد", "failed": "فاشل",
-              "completed": "مكتمل", "cancelled": "ملغى", "rejected": "مرفوض"}
+              "completed": "مكتمل", "cancelled": "ملغى", "rejected": "مرفوض", "scheduled": "مجدول",
+              "waiting": "بانتظار قبول المستلم"}
 _FIXED_AR = {
     "purchase/top-up settled": "تسوية الشراء أو الشحن",
     "payment confirmed, not settled": "الدفع مؤكد ولم تتم التسوية",
@@ -60,6 +61,8 @@ _PATTERNS_AR = [
     (re.compile(r"^(?P<u>\S+) units \(free (?P<f>\S+)\)$"), lambda m: f"{m['u']} وحدة (منها {m['f']} حرة)"),
     (re.compile(r"^(?P<u>\S+) on-chain$"), lambda m: f"{m['u']} على البلوكشين"),
     (re.compile(r"^(?P<n>\d+) payments confirmed$"), lambda m: f"{m['n']} دفعات مؤكدة"),
+    (re.compile(r"^delivered on (?P<d>\S+)$"), lambda m: f"التسليم في {m['d']}"),
+    (re.compile(r"^failed: (?P<r>.*)$", re.S), lambda m: f"فشل: {m['r']}" if m["r"] else "فشل"),
 ]
 
 
@@ -90,10 +93,10 @@ class _Collector:
         self.unchecked = set()
 
     def add(self, kind, key, *, subject=None, party=None, prop=None, amount=None, expected="", actual="",
-            details=None):
+            details=None, reopen=True, test=False):
         key = f"{kind}:{key}"[:160]
         self.keys.add(key)
-        is_test = bool(getattr(party, "is_test", False) or getattr(prop, "is_test", False))
+        is_test = bool(test or getattr(party, "is_test", False) or getattr(prop, "is_test", False))
         defaults = dict(
             last_run=self.run, still_present=True,
             subject_type=subject._meta.label_lower if subject is not None else "",
@@ -107,7 +110,7 @@ class _Collector:
         if not created:
             for k, v in defaults.items():
                 setattr(obj, k, v)
-            if obj.status == ReconException.Status.RESOLVED:  # it came back
+            if reopen and obj.status == ReconException.Status.RESOLVED:  # it came back
                 obj.status = ReconException.Status.OPEN
                 obj.resolved_at = None
             obj.save()
@@ -124,7 +127,9 @@ def _prop(slug):
 def _gateway(c: _Collector):
     Payment = apps.get_model("payments", "Payment")
     PaymentEvent = apps.get_model("control", "PaymentEvent")
-    for p in Payment.objects.filter(status="succeeded").select_related("investment", "deposit", "installment_payment"):
+    for p in Payment.objects.filter(status="succeeded").select_related(
+            "investment__user", "investment__property", "deposit__user", "installment_payment__plan__investor",
+            "installment_payment__plan__property"):
         c.checked += 1
         inv, dep, ip = p.investment, p.deposit, p.installment_payment
         settled = True
@@ -136,9 +141,9 @@ def _gateway(c: _Collector):
             settled = inv.payment_status == "completed" or bool(inv.refunded_at)
         else:
             settled = False
-        party = (dep.user if dep else inv.user if inv else None)
+        party, prop = _payer_of(p)   # M12-T: whoever paid — the top-up's owner, the plan's holder, the buyer
         if not settled:
-            c.add(K.UNLINKED_PAYMENT, p.pk, subject=p, party=party, amount=p.amount,
+            c.add(K.UNLINKED_PAYMENT, p.pk, subject=p, party=party, prop=prop, amount=p.amount,
                   expected="purchase/top-up settled", actual="payment confirmed, not settled")
         if (p.received_amount is not None and dep is None
                 and p.received_amount < p.amount - _crypto_tolerance(p.amount)):
@@ -321,6 +326,21 @@ def _operations(c: _Collector):
         c.checked += 1
         c.add(K.UNMATCHED_WITHDRAWAL, wd.pk, subject=wd, party=wd.user, amount=wd.amount,
               expected="paid within 3 days", actual=f"{wd.status} since {wd.created_at:%Y-%m-%d}")
+    # M12-C4: a gift, family or estate transfer that did not go out — past its delivery day still scheduled,
+    # past the recipient's deadline still waiting, or failed (its units or amount went back to the sender)
+    UnitTransfer = apps.get_model("transfers", "UnitTransfer")
+    stuck = (Q(status="scheduled", deliver_on__lt=today - TRANSFER_GRACE)
+             | Q(status="waiting", expires_at__lt=now - TRANSFER_GRACE) | Q(status="failed"))
+    for t in UnitTransfer.objects.filter(stuck).select_related("sender", "recipient"):
+        c.checked += 1
+        actual = (f"failed: {t.closed_reason}"[:120] if t.status == "failed"
+                  else f"{t.status} since {t.deliver_on:%Y-%m-%d}")
+        c.add(K.TRANSFER_STUCK, t.pk, subject=t, party=t.sender, prop=_prop(t.property_slug),
+              amount=t.amount or None, expected=f"delivered on {t.deliver_on:%Y-%m-%d}", actual=actual,
+              details={"kind": t.kind, "asset": t.asset, "status": t.status},
+              # a failed transfer is final: once resolved it stays resolved (still shown as present)
+              reopen=t.status != "failed",
+              test=bool(t.recipient_id and t.recipient.is_test))
     for label, slug_field in (("secondary_market.SecondaryMarketListing", "property_id"),
                               ("lp.LPMarketListing", "property_id")):
         M = apps.get_model(label)
@@ -379,6 +399,7 @@ def _held_units(token) -> int:
 
 
 CONTRACT_RECHECK_SECONDS = 2   # a purchase is minted a moment before its holding is saved
+TRANSFER_GRACE = timedelta(days=1)   # the delivery run is daily: a day late is stuck, not just waiting
 
 
 def _contract_supply(c: _Collector, token, supply: int, rec=None, pending=None):
@@ -614,7 +635,8 @@ OWNED = {
                                      K.UNHANDLED_EVENT, K.DOUBLE_CHARGE},
     ReconciliationRun.Kind.BANK: {K.BANK_UNMATCHED, K.BANK_MISSING, K.BANK_NO_ACCOUNT},
     ReconciliationRun.Kind.LEDGER: {K.LEDGER_DIFF},
-    ReconciliationRun.Kind.OPERATIONS: {K.OVERDUE_INSTALLMENT, K.UNMATCHED_WITHDRAWAL, K.SETTLEMENT_FAILED},
+    ReconciliationRun.Kind.OPERATIONS: {K.OVERDUE_INSTALLMENT, K.UNMATCHED_WITHDRAWAL, K.SETTLEMENT_FAILED,
+                                        K.TRANSFER_STUCK},
     ReconciliationRun.Kind.CERTIFICATES: {K.PENDING_CERTIFICATE},
     ReconciliationRun.Kind.ONCHAIN: {K.OWNERSHIP_DIFF},
 }

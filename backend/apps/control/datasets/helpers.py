@@ -72,7 +72,7 @@ AR = {
     "duplicate_event": "إشعار دفع مكرر", "ledger_diff": "رصيد المحفظة يختلف عن قيودها",
     "overdue_installment": "قسط متأخر", "ownership_diff": "فرق في الملكية",
     "pending_certificate": "استثمار مكتمل بدون شهادة", "reversed_payment": "دفعة معكوسة / مستردة",
-    "settlement_failed": "تعذرت تسوية العملية", "unlinked_payment": "دفعة مؤكدة غير مربوطة بعملية شراء",
+    "settlement_failed": "تعذرت تسوية العملية", "transfer_stuck": "تحويل لم يُسلَّم", "unlinked_payment": "دفعة مؤكدة غير مربوطة بعملية شراء",
     "unmatched_withdrawal": "سحب غير مطابق",
     # audit & approvals
     "approve": "اعتماد", "reject": "رفض", "create": "إنشاء", "update": "تعديل", "delete": "حذف",

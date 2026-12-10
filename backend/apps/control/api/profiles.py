@@ -261,7 +261,19 @@ RELATED = {
         *_trace("secondary_market.secondarymarketlisting"),
     ],
     "transfer": [("certificates", "certificates", lambda o: {"transfer_id": o.pk}),
-                 ("chain_txs", "chain_txs", lambda o: {"source_type": "transfers.unittransfer", "source_id": str(o.pk)})],
+                 *_trace("transfers.unittransfer")],
+    # M12-C2: each after-sales record opens what it is linked to
+    "installment": [("payments", "payments", lambda o: {"installment_payment_id": o.pk}),
+                    *_trace("installments.installmentpayment", chain=False)],
+    "payout": [*_trace("distributions.distributionpayout", chain=False)],
+    "claim": [("estate_transfers", "transfers", lambda o: {"estate_claim_id": o.pk}),
+              ("holder_holdings", "holdings", lambda o: {"wallet__user_id": o.holder_id}),
+              ("holder_beneficiaries", "beneficiaries", lambda o: {"holder_id": o.holder_id}),
+              ("holder_certificates", "certificates", lambda o: {"user_id": o.holder_id})],
+    "family": [("transfers", "transfers", lambda o: {"family_account_id": o.pk})],
+    "beneficiary": [("holder_beneficiaries", "beneficiaries", lambda o: {"holder_id": o.holder_id}),
+                    ("holder_claims", "estate_claims", lambda o: {"holder_id": o.holder_id})],
+    "ticket": [("requester_tickets", "tickets", lambda o: {"user_id": o.user_id})],
 }
 
 
@@ -282,6 +294,13 @@ def _certificate_issue(cert):
 
 
 SECTION_TITLES = {
+    # M12
+    "estate_transfers": ("Transfers of the estate", "تحويلات التركة"),
+    "holder_holdings": ("The holder's units", "وحدات الحائز"),
+    "holder_beneficiaries": ("The holder's beneficiaries", "مستفيدو الحائز"),
+    "holder_certificates": ("The holder's certificates", "شهادات الحائز"),
+    "holder_claims": ("Inheritance claims on the holder", "مطالبات الميراث على الحائز"),
+    "requester_tickets": ("The requester's requests", "طلبات مقدم الطلب"),
     # M11-T
     "holder_chain_txs": ("Blockchain movements of these units (buyer's wallet)", "حركات هذه الوحدات على البلوكشين (محفظة المشتري)"),
     "issue_txs": ("The transaction that issued its units", "المعاملة التي أصدرت وحداتها"),

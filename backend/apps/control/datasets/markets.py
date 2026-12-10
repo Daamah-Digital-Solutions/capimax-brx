@@ -2,7 +2,7 @@
 referrals & commissions, support (M06, M07, M08, M11, M12)."""
 from __future__ import annotations
 
-from django.db.models import (BooleanField, Case, CharField, DateField, DecimalField, ExpressionWrapper, F, Func, IntegerField,
+from django.db.models import (BooleanField, Case, CharField, DateField, DateTimeField, DecimalField, Exists, ExpressionWrapper, F, Func, IntegerField,
                               OuterRef, Q, Subquery, Value, When)
 from django.db.models.functions import Cast, Coalesce, Now, NullIf, Round
 from django.utils import timezone
@@ -406,6 +406,23 @@ class LPPositions(Dataset):
         return LPHolding.objects.select_related("lp", "listing")
 
 
+def _slug_choices():
+    return {p.slug: (p.name, p.name_ar or p.name) for p in Property.objects.only("slug", "name", "name_ar")}
+
+
+# the cadences staff can declare (distributions admin) — older free text shows as written
+DIST_TYPES = {"monthly": ("Monthly", "شهرية"), "quarterly": ("Quarterly", "ربع سنوية"),
+              "semi-annual": ("Semi-annual", "نصف سنوية"), "annual": ("Annual", "سنوية"),
+              "special": ("Special / one-off", "استثنائية / لمرة واحدة")}
+# M12: a transfer that did not go out returned its units or amount to the sender
+TRANSFER_STATUS = {**choices_of(UnitTransfer, "status"),
+                   "cancelled": ("Cancelled — returned", "ملغى — أُعيد للمرسل"),
+                   "expired": ("Expired — returned", "منتهي — أُعيد للمرسل"),
+                   "failed": ("Failed — returned", "فشل — أُعيد للمرسل")}
+CLAIM_STATUS = {**choices_of(EstateClaim, "status"),
+                "approved": ("Approved — estate distributed", "معتمدة — وُزّعت التركة")}
+
+
 @register
 class Distributions(Dataset):
     key, en, ar, module, entity = "distributions", "Distributions", "التوزيعات", "M12", "distribution"
@@ -419,14 +436,19 @@ class Distributions(Dataset):
         ref_col("distribution"),
         Col("property", "Property", "العقار", field="property_name", link=("property_slug", "property_id")),
         Col("period", "Period", "الفترة", field="period_label"),
-        Col("type", "Cadence", "الدورية", field="dist_type"),
+        Col("type", "Cadence", "الدورية", type="status", field="dist_type", choices=DIST_TYPES),
         Col("pool", "Amount (USD)", "المبلغ (دولار)", type="money", field="pool_amount_usd", agg="sum"),
-        Col("holders", "Investors", "المستثمرون", type="int", annot=sub_count(DistributionPayout, "distribution")),
+        Col("holders", "Investors", "المستثمرون", type="int",
+            annot=sub_count(DistributionPayout, "distribution", user__is_test=False),
+            description_en="Investors paid (test accounts left out).",
+            description_ar="المستثمرون الذين صُرف لهم (دون حسابات الاختبار)."),
         Col("pay_date", "Pay date", "تاريخ الصرف", type="date", field="pay_date"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Distribution, "status")),
         Col("declared_by", "Declared by", "أقرها", field="declared_by__email", category="personal", default=False),
     ]
-    filters = [Filter("property", "Property", "العقار", "text", field="property_name")]
+    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(Distribution, "status")),
+               Filter("property", "Property", "العقار", "choice", field="property_id", choices=_slug_choices),
+               Filter("type", "Cadence", "الدورية", "multi", field="dist_type", choices=DIST_TYPES)]
 
     def base_queryset(self):
         return Distribution.objects.select_related("declared_by")
@@ -437,10 +459,16 @@ class DistributionPayouts(Dataset):
     key, en, ar, module, entity = "distribution_payouts", "Distribution payouts", "توزيعات المستثمرين", "M12", "payout"
     date_field = "created_at"
     party_field = "user"
-    test_field = "user__is_test"
+    # a payout is test data when its investor or its distribution's property is (as the distributions list)
+    test_field = staticmethod(lambda: Q(user__is_test=True)
+                              | Q(distribution__property_id__in=Property.objects.filter(is_test=True).values("slug")))
     default_sort = "-created_at"
+    search_fields = ("user__email", "distribution__property_name", "distribution__period_label")
     columns = [
+        ref_col("payout"),
         Col("investor", "Investor", "المستثمر", field="user__email", category="personal", link=("investor", "user_id")),
+        Col("distribution", "Distribution", "التوزيع", type="ref", value=lambda o: ref(o.distribution),
+            link=("distribution", "distribution_id")),
         Col("property", "Property", "العقار", field="distribution__property_name",
             link=("property_slug", "distribution__property_id")),
         Col("period", "Period", "الفترة", field="distribution__period_label"),
@@ -450,7 +478,9 @@ class DistributionPayouts(Dataset):
         Col("credited", "Credited", "تمت الإضافة", type="bool", field="credited"),
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
     ]
-    filters = [Filter("credited", "Credited to wallets", "أضيفت للمحافظ", "bool", field="credited")]
+    filters = [Filter("credited", "Credited to wallets", "أضيفت للمحافظ", "bool", field="credited"),
+               Filter("property", "Property", "العقار", "choice", field="distribution__property_id",
+                      choices=_slug_choices)]
 
     def base_queryset(self):
         return DistributionPayout.objects.select_related("user", "distribution")
@@ -461,7 +491,9 @@ class Transfers(Dataset):
     key, en, ar, module, entity = "transfers", "Transfers & gifts", "التحويلات والهدايا", "M12", "transfer"
     date_field = "created_at"
     party_field = ("sender", "recipient")
-    test_field = "sender__is_test"
+    # test data: from or to a test account, or units of a test property
+    test_field = staticmethod(lambda: Q(sender__is_test=True) | Q(recipient__is_test=True)
+                              | Q(property_slug__in=Property.objects.filter(is_test=True).values("slug")))
     default_sort = "-created_at"
     search_fields = ("reference", "sender__email", "recipient_email", "property_name", "tx_hash")
     columns = [
@@ -472,29 +504,43 @@ class Transfers(Dataset):
         Col("sender", "Sender", "المرسل", field="sender__email", category="personal", link=("investor", "sender_id")),
         Col("recipient", "Recipient", "المستلم", field="recipient_email", category="personal",
             link=("investor", "recipient_id")),
+        Col("recipient_name", "Recipient name", "اسم المستلم", field="recipient_name", category="personal",
+            default=False),
         Col("property", "Property", "العقار", field="property_name", link=("property_slug", "property_slug")),
         Col("units", "Units", "الوحدات", type="int", field="units", agg="sum"),
         Col("amount", "Value (USD)", "القيمة (دولار)", type="money", field="amount", agg="sum"),
         Col("fee", "Fee (USD)", "الرسوم (دولار)", type="money", field="fee_amount", agg="sum", default=False),
         Col("deliver_on", "Delivery date", "تاريخ التسليم", type="date", field="deliver_on"),
-        Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(UnitTransfer, "status")),
+        Col("status", "Status", "الحالة", type="status", field="status", choices=TRANSFER_STATUS),
         Col("delivered", "Delivered", "تم التسليم", type="datetime", field="delivered_at", default=False),
+        Col("expires", "Recipient must accept by", "آخر موعد لقبول المستلم", type="datetime", field="expires_at",
+            default=False),
+        Col("closed_reason", "Why it was returned", "سبب الإرجاع", field="closed_reason", default=False),
+        Col("plan", "Installment plan", "خطة التقسيط", type="ref", default=False,
+            value=lambda o: ref(o.plan) if o.plan_id else None, link=("plan", "plan_id")),
+        Col("family", "Family account", "الحساب العائلي", type="ref", default=False,
+            value=lambda o: ref(o.family_account) if o.family_account_id else None, link=("family", "family_account_id")),
+        Col("claim", "Inheritance claim", "مطالبة الميراث", type="ref", default=False,
+            value=lambda o: ref(o.estate_claim) if o.estate_claim_id else None, link=("claim", "estate_claim_id")),
         Col("tx", "Blockchain tx", "معاملة البلوكشين", type="hash", field="tx_hash", default=False),
     ]
     filters = [Filter("kind", "Type", "النوع", "multi", field="kind", choices=choices_of(UnitTransfer, "kind")),
-               Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(UnitTransfer, "status"))]
+               Filter("asset", "Asset", "الأصل", "multi", field="asset", choices=choices_of(UnitTransfer, "asset")),
+               Filter("status", "Status", "الحالة", "multi", field="status", choices=TRANSFER_STATUS),
+               Filter("property", "Property", "العقار", "choice", field="property_slug", choices=_slug_choices)]
 
     def base_queryset(self):
-        return UnitTransfer.objects.select_related("sender", "recipient")
+        return UnitTransfer.objects.select_related("sender", "recipient", "plan", "family_account", "estate_claim")
 
 
 @register
 class EstateClaims(Dataset):
     key, en, ar, module, entity = "estate_claims", "Inheritance claims", "مطالبات الميراث", "M12", "claim"
     date_field = "created_at"
-    party_field = "holder"
+    party_field = ("holder", "claimant")
     test_field = "holder__is_test"
     default_sort = "-created_at"
+    search_fields = ("holder__email", "claimant__email")
     columns = [
         ref_col("claim"),
         Col("holder", "Deceased holder", "الحائز المتوفى", field="holder__email", category="personal",
@@ -503,14 +549,19 @@ class EstateClaims(Dataset):
             link=("investor", "claimant_id")),
         Col("certificate", "Death certificate no.", "رقم شهادة الوفاة", field="certificate_number", category="id_documents"),
         Col("date_of_death", "Date of death", "تاريخ الوفاة", type="date", field="date_of_death", category="personal"),
-        Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(EstateClaim, "status")),
+        Col("status", "Status", "الحالة", type="status", field="status", choices=CLAIM_STATUS),
         Col("decided", "Decided", "تاريخ القرار", type="datetime", field="decided_at"),
+        Col("decided_by", "Decided by", "صاحب القرار", field="decided_by__email", category="personal"),
+        Col("decision", "Decision note", "ملاحظة القرار", field="decision_note", category="personal", default=False),
+        Col("notes", "Claimant's notes", "ملاحظات المطالب", field="notes", category="personal", default=False),
+        Col("transfers", "Estate transfers", "تحويلات التركة", type="int",
+            annot=sub_count(UnitTransfer, "estate_claim")),
         Col("date", "Submitted", "تاريخ التقديم", type="datetime", field="created_at"),
     ]
-    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(EstateClaim, "status"))]
+    filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=CLAIM_STATUS)]
 
     def base_queryset(self):
-        return EstateClaim.objects.select_related("holder", "claimant")
+        return EstateClaim.objects.select_related("holder", "claimant", "decided_by")
 
 
 @register
@@ -520,15 +571,22 @@ class Beneficiaries(Dataset):
     party_field = "holder"
     test_field = "holder__is_test"
     default_sort = "-created_at"
+    search_fields = ("holder__email", "full_name", "email")
     columns = [
+        ref_col("beneficiary"),
         Col("holder", "Investor", "المستثمر", field="holder__email", category="personal", link=("investor", "holder_id")),
         Col("name", "Beneficiary", "المستفيد", field="full_name", category="personal"),
         Col("email", "Email", "البريد الإلكتروني", type="email", field="email", category="personal"),
         Col("relationship", "Relationship", "صلة القرابة", field="relationship"),
         Col("percent", "Share %", "النسبة %", type="percent", field="percent"),
         Col("date", "Added", "تاريخ الإضافة", type="datetime", field="created_at"),
+        Col("claimed", "Holder's estate claimed", "طُولب بتركة الحائز", type="bool",
+            annot=Exists(EstateClaim.objects.filter(holder_id=OuterRef("holder_id")).exclude(status="rejected")),
+            description_en="A claim on the holder's estate is submitted or approved (a rejected one does not count).",
+            description_ar="قُدّمت مطالبة بتركة الحائز أو اعتُمدت (المرفوضة لا تُحتسب)."),
     ]
-    filters = []
+    filters = [Filter("claimed", "Holder's estate claimed", "طُولب بتركة الحائز", "bool",
+                      apply=lambda qs, v: qs.filter(_a_claimed=v in (True, "true", "1")))]
 
     def base_queryset(self):
         return Beneficiary.objects.select_related("holder")
@@ -541,7 +599,9 @@ class FamilyAccounts(Dataset):
     party_field = "investor"
     test_field = "investor__is_test"
     default_sort = "-created_at"
+    search_fields = ("investor__email", "member_name", "member_email")
     columns = [
+        ref_col("family"),
         Col("investor", "Investor", "المستثمر", field="investor__email", category="personal", link=("investor", "investor_id")),
         Col("member", "Member", "العضو", field="member_name", category="personal"),
         Col("member_email", "Member email", "بريد العضو", type="email", field="member_email", category="personal"),
@@ -550,6 +610,7 @@ class FamilyAccounts(Dataset):
         Col("access", "Access", "الصلاحية", type="status", field="access_level", choices=choices_of(FamilyAccount, "access_level")),
         Col("allocation", "Returns allocated %", "نسبة العوائد المخصصة %", type="percent", field="allocated_returns_percent"),
         Col("transferred", "Transferred (USD)", "المحول (دولار)", type="money", field="total_transferred", agg="sum"),
+        Col("transfers", "Transfers", "التحويلات", type="int", annot=sub_count(UnitTransfer, "family_account")),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(FamilyAccount, "status"))]
 
@@ -803,6 +864,12 @@ class Tickets(Dataset):
         Col("assignee", "Owner", "المسؤول", field="assignee__email"),
         Col("first_response", "First response", "أول رد", type="datetime", field="first_response_at", default=False),
         Col("closed", "Closed", "تاريخ الإغلاق", type="datetime", field="closed_at"),
+        Col("first_response_hours", "First response (hours)", "أول رد (ساعات)", type="number", default=False,
+            annot=hours_between("created_at", Coalesce(F("first_response_at"), Case(
+                When(closed_at__isnull=True, then=Now()), default=Value(None), output_field=DateTimeField()))),
+            description_en="From the request to staff's first reply (no reply yet: until now; closed with no reply: "
+                           "blank).",
+            description_ar="من تقديم الطلب حتى أول رد من الموظفين (بلا رد بعد: حتى الآن؛ أُغلق بلا رد: فارغ)."),
         Col("handling_hours", "Handling time (hours)", "زمن المعالجة (ساعات)", type="number",
             annot=hours_between("created_at", Coalesce(F("closed_at"), Now())),
             description_en="From the request to its close (still open: until now).",
@@ -813,8 +880,14 @@ class Tickets(Dataset):
                Filter("open", "Open requests", "الطلبات المفتوحة", "bool", apply=lambda qs, v: qs.filter(
                    status__in=("open", "pending")) if v in (True, "true", "1") else qs),
                Filter("category", "Category", "التصنيف", "multi", field="category", choices=choices_of(SupportTicket, "category")),
+               Filter("priority", "Priority", "الأولوية", "multi", field="priority",
+                      choices=choices_of(SupportTicket, "priority")),
+               Filter("owner", "Owner", "المسؤول", "choice", field="assignee_id", choices=lambda: _staff()),
                Filter("assignee", "Unassigned", "بدون مسؤول", "bool",
-                      apply=lambda qs, v: qs.filter(assignee__isnull=True) if v in (True, "true", "1") else qs)]
+                      apply=lambda qs, v: qs.filter(assignee__isnull=True) if v in (True, "true", "1") else qs),
+               Filter("linked", "Linked to a transaction", "مرتبط بمعاملة", "bool",
+                      apply=lambda qs, v: qs.exclude(linked_type="") if v in (True, "true", "1")
+                      else qs.filter(linked_type=""))]
 
     def base_queryset(self):
         from django.db.models.functions import Concat
@@ -823,3 +896,8 @@ class Tickets(Dataset):
             _src=Case(When(linked_type="", then=Value(None)),
                       default=Concat("linked_type", Value(":"), "linked_id"), output_field=CharField()))
 
+
+def _staff():
+    from .control import _staff_choices
+
+    return _staff_choices()

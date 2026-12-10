@@ -5,7 +5,7 @@ import { useControl } from "../ControlContext";
 import { decodeParams } from "../drill";
 import { DATA_SCREENS, PICKERS, screenByCode } from "../nav";
 import { DataTable, useDatasetMeta } from "../components/DataTable";
-import { DocumentActions, ExceptionActions } from "../components/RowActions";
+import { DocumentActions, ExceptionActions, TicketActions } from "../components/RowActions";
 import { BtnLink, PageHeader, Tabs } from "../components/Page";
 
 /** A module screen that lists records (one or several tabs). */
@@ -41,7 +41,15 @@ export default function ScreenPage() {
         dataset={current.dataset}
         initial={current.params}
         title=""
-        rowActions={current.actions === "documents" ? (r, refresh) => <DocumentActions row={r} refresh={refresh} /> : current.actions === "exceptions" ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} /> : undefined}
+        rowActions={
+          current.actions === "documents"
+            ? (r, refresh) => <DocumentActions row={r} refresh={refresh} />
+            : current.actions === "exceptions"
+              ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} />
+              : current.actions === "tickets"
+                ? (r, refresh) => <TicketActions row={r} refresh={refresh} />
+                : undefined
+        }
       />
     </div>
   );
@@ -84,7 +92,9 @@ export function DataPage() {
             ? (r, refresh) => <DocumentActions row={r} refresh={refresh} />
             : dataset === "exceptions"
               ? (r, refresh) => <ExceptionActions row={r} refresh={refresh} />
-              : undefined
+              : dataset === "tickets"
+                ? (r, refresh) => <TicketActions row={r} refresh={refresh} />
+                : undefined
         }
       />
     </div>
