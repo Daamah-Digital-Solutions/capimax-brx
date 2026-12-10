@@ -256,6 +256,17 @@ function Balances({ b }: { b: NonNullable<RunResult["balances"]> }) {
           </div>
         ))}
       </div>
+      {b.available_now != null && (
+        // M10-C1: the wallet now — what its owner can use and what pending withdrawals hold
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {([[L("Reserved for withdrawals at opening", "المحجوز لطلبات السحب في البداية"), b.reserved_opening], [L("Reserved for withdrawals at closing", "المحجوز لطلبات السحب في النهاية"), b.reserved_closing], [L("Available now", "المتاح حالياً"), b.available_now], [L("Reserved for withdrawals now", "المحجوز لطلبات السحب حالياً"), b.reserved_now]] as [string, string | undefined][]).map(([label, v]) => (
+            <div key={label} className="cc-card flex items-center justify-between gap-3 px-4 py-3">
+              <span className="text-[12px] font-medium text-cc-mist-500">{label}</span>
+              <span className="cc-num text-[16px] font-bold text-cc-ink-900" dir="ltr">{fmtMoney(v)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-3 text-[11.5px] text-cc-mist-500">
         <span>{L("From", "المصدر")}: {lang === "ar" ? b.source_ar : b.source_en}</span>
         {b.whole_account && <span className="font-medium text-cc-ink-800">{L("Balances are for the whole account — not narrowed by the filters.", "الأرصدة للحساب كاملاً — لا تتأثر بعوامل التصفية.")}</span>}

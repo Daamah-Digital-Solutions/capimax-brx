@@ -202,9 +202,15 @@ RELATED = {
     ],
     "chain_wallet": [
         ("holdings", "holdings", lambda o: {"wallet_id": o.pk}),
+        ("chain_reads", "chain_reads", lambda o: {"wallet_id": o.pk}),
         ("chain_txs", "chain_txs", lambda o: {"wallet_id": o.pk}),
     ],
-    "wallet": [("entries", "wallet_entries", lambda o: {"balance_id": o.pk})],
+    # M10-C4/C5: the wallet's money entries, and apart from them its owner's digital side — the units held,
+    # the same units as read on the blockchain, and the chain transactions of its blockchain wallet
+    "wallet": [("entries", "wallet_entries", lambda o: {"balance_id": o.pk}),
+               ("holdings", "holdings", lambda o: {"wallet__user_id": o.user_id}),
+               ("chain_reads", "chain_reads", lambda o: {"wallet__user_id": o.user_id}),
+               ("chain_txs", "chain_txs", lambda o: {"wallet__user_id": o.user_id})],
     # M08-T: the request → the provider's entries it produced (purchase, fee share; a reselling provider's sale)
     # → the units moved: the provider's position and both sides' holdings of the property now
     "lp_deal": [

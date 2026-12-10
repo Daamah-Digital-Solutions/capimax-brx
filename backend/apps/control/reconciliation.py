@@ -221,7 +221,8 @@ def _ledger(c: _Collector):
     BalanceTransaction = apps.get_model("wallets", "BalanceTransaction")
     sums = dict(
         (row["balance_id"], (row["cr"] or ZERO) - (row["dr"] or ZERO))
-        for row in BalanceTransaction.objects.values("balance_id").annotate(
+        # posted entries, as the wallet statement adds them up (a reversed entry never moved the balance)
+        for row in BalanceTransaction.objects.filter(status="posted").values("balance_id").annotate(
             cr=Sum("amount", filter=Q(entry_type="credit")), dr=Sum("amount", filter=Q(entry_type="debit")))
     )
     for b in UserBalance.objects.select_related("user"):
@@ -377,19 +378,99 @@ def _onchain(c: _Collector):
     contracts = {t.property.slug: t.deployed_contract_address for t in tokens}
     for t in tokens:
         _contract_state(t)
+    from .models import ChainBalanceRead
+
+    # a contract no longer deployed is not read any more: its old readings go
+    ChainBalanceRead.objects.exclude(property_slug__in=list(contracts)).delete()
+
+    def keep(wallet, slug, record, free, onchain, ok):
+        if not record and not onchain:   # nothing on either side: no row
+            ChainBalanceRead.objects.filter(wallet=wallet, property_slug=slug).delete()
+            return
+        ChainBalanceRead.objects.update_or_create(
+            wallet=wallet, property_slug=slug,
+            defaults=dict(contract=contracts[slug], units_record=record, units_free=free, units_onchain=onchain,
+                          matches=ok, read_at=timezone.now()))
+
+    held = set()
     for h in OwnershipToken.objects.filter(status="active", property_id__in=list(contracts)).select_related("wallet__user"):
+        held.add((h.wallet_id, h.property_id))
         try:
             onchain = chain.read_balance(contracts[h.property_id], h.wallet.wallet_address)
         except Exception as exc:  # RPC down: NOT checked — never "matched", never clears an open difference
             c.unchecked.add(f"{K.OWNERSHIP_DIFF}:{h.pk}"[:160])
-            c.run.summary.setdefault("rpc_errors", []).append(f"{h.property_id}: {type(exc).__name__}")
+            _rpc_error(c, h.property_id, exc)
             continue
         c.checked += 1
         full, free = int(h.token_amount), int(h.token_amount) - int(h.locked_amount or 0)
+        keep(h.wallet, h.property_id, full, free, int(onchain), onchain in (full, free))
         if onchain not in (full, free):
             c.add(K.OWNERSHIP_DIFF, h.pk, subject=h, party=h.wallet.user, prop=_prop(h.property_id),
                   expected=f"{full} units (free {free})", actual=f"{onchain} on-chain",
                   details={"contract": contracts[h.property_id], "wallet": h.wallet.wallet_address})
+    _onchain_unrecorded(c, contracts, held, keep)
+
+
+RPC_ERRORS_KEPT = 50        # a run's summary names this many read failures, then counts the rest
+RPC_STOP_AFTER = 5          # consecutive failed reads: the RPC is taken as down and the reverse scan stops
+
+
+def _rpc_error(c: _Collector, slug, exc):
+    errs = c.run.summary.setdefault("rpc_errors", [])
+    if len(errs) < RPC_ERRORS_KEPT:
+        errs.append(f"{slug}: {type(exc).__name__}")
+    else:
+        c.run.summary["rpc_errors_more"] = int(c.run.summary.get("rpc_errors_more", 0)) + 1
+
+
+def _onchain_unrecorded(c: _Collector, contracts, held, keep):
+    """M10-C5, the other direction: units on a property's contract in a client wallet that holds none of
+    it in the platform's records (a transfer the platform did not record, a sale it recorded but the chain
+    did not carry out). Bounded by CONTROL_ONCHAIN_REVERSE_MAX reads per run."""
+    from django.conf import settings
+
+    from apps.chain import service as chain
+
+    from .models import ChainBalanceRead
+
+    UserWallet = apps.get_model("wallets", "UserWallet")
+    Run = apps.get_model("control", "ReconciliationRun")
+    budget = max(1, int(getattr(settings, "CONTROL_ONCHAIN_REVERSE_MAX", 2000)))
+    pairs = [(w, slug) for w in UserWallet.objects.exclude(wallet_address="").order_by("created_at", "pk")
+             .select_related("user") for slug in sorted(contracts) if (w.pk, slug) not in held]
+    if len(pairs) > budget:
+        # over the budget: each run starts where the last one stopped, so every wallet is read in turn;
+        # the pairs left for later runs are not checked — their open differences stay open
+        start = (Run.objects.filter(kind=c.run.kind).exclude(pk=c.run.pk).count() * budget) % len(pairs)
+        pairs = pairs[start:] + pairs[:start]
+        for w, slug in pairs[budget:]:
+            c.unchecked.add(f"{K.OWNERSHIP_DIFF}:{w.pk}:{slug}"[:160])
+        c.run.summary["unrecorded_not_checked"] = len(pairs) - budget
+        pairs = pairs[:budget]
+    failed = 0
+    for i, (w, slug) in enumerate(pairs):
+        key = f"{w.pk}:{slug}"
+        if failed >= RPC_STOP_AFTER:   # the RPC is down: the rest are not checked, not waited on one by one
+            for w2, slug2 in pairs[i:]:
+                c.unchecked.add(f"{K.OWNERSHIP_DIFF}:{w2.pk}:{slug2}"[:160])
+            c.run.summary["unrecorded_stopped"] = len(pairs) - i
+            break
+        try:
+            onchain = int(chain.read_balance(contracts[slug], w.wallet_address))
+        except Exception as exc:  # noqa: BLE001 — not checked: an open difference stays open
+            failed += 1
+            c.unchecked.add(f"{K.OWNERSHIP_DIFF}:{key}"[:160])
+            _rpc_error(c, slug, exc)
+            continue
+        failed = 0
+        c.checked += 1
+        if onchain == 0:
+            ChainBalanceRead.objects.filter(wallet=w, property_slug=slug).delete()
+            continue
+        keep(w, slug, 0, 0, onchain, False)
+        c.add(K.OWNERSHIP_DIFF, key, subject=w, party=w.user, prop=_prop(slug),
+              expected="0 units (no holding in the records)", actual=f"{onchain} on-chain",
+              details={"contract": contracts[slug], "wallet": w.wallet_address})
 
 
 def _bank(c: _Collector):

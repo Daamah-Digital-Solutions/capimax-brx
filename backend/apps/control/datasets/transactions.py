@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from django.db.models import (Case, CharField, DateField, DecimalField, Exists, ExpressionWrapper, F, FloatField,
+from django.db.models import (Case, CharField, UUIDField, DateField, DecimalField, Exists, ExpressionWrapper, F, FloatField,
                               Func, IntegerField, Min, OuterRef, Q, Subquery, Value, When)
 from django.db.models.functions import Cast, Coalesce, Greatest, Now, NullIf, Upper
 from django.utils import timezone
@@ -677,16 +677,137 @@ class Wallets(Dataset):
             annot=sub_sum(BalanceTransaction, "balance", "amount", entry_type="credit")),
         Col("debits", "Total debits", "إجمالي المدين", type="money", default=False,
             annot=sub_sum(BalanceTransaction, "balance", "amount", entry_type="debit")),
-        Col("address", "Blockchain wallet", "محفظة البلوكشين", type="address", field="user__wallet__wallet_address"),
+        Col("currency", "Currency", "العملة", field="currency"),
+        Col("address", "Blockchain wallet", "محفظة البلوكشين", type="address", field="user__wallet__wallet_address",
+            link=("chain_wallet", "user__wallet__id")),
         Col("network", "Network", "الشبكة", field="user__wallet__network", default=False),
     ]
-    filters = [Filter("nonzero", "With a balance", "لديها رصيد", "bool",
+    filters = [Filter("currency", "Currency", "العملة", "multi", field="currency", choices=lambda: {
+                   c: (c, c) for c in UserBalance.objects.order_by().values_list("currency", flat=True).distinct()}),
+               Filter("nonzero", "With a balance", "لديها رصيد", "bool",
                       # money held for a pending withdrawal is still the client's: count it too
                       apply=lambda qs, v: qs.filter(Q(current_balance__gt=0) | Q(reserved__gt=0))
                       if v in (True, "true", "1") else qs)]
 
     def base_queryset(self):
         return UserBalance.objects.select_related("user", "user__profile", "user__wallet")
+
+
+def _source_words(sources) -> dict:
+    from apps.reports.labels import SOURCE_LABELS, SOURCE_LABELS_AR
+
+    from .helpers import AR, value_en
+
+    return {s: (SOURCE_LABELS.get(s) or value_en(s), SOURCE_LABELS_AR.get(s) or AR.get(s) or value_en(s))
+            for s in sorted(sources) if s}
+
+
+def _known_sources():
+    from apps.reports.labels import SOURCE_LABELS
+
+    return set(SOURCE_LABELS) | {"balance_adjustment", "manual_settlement", "family_allocation", "dev_fund", "test"}
+
+
+# M10-C2: every wallet operation in words — the names the client sees on their own receipts
+ENTRY_SOURCES = _source_words(_known_sources())
+
+
+def entry_source_choices() -> dict:
+    return _source_words(_known_sources() | set(
+        BalanceTransaction.objects.order_by().values_list("source", flat=True).distinct()))
+
+
+def _by_source(label, qs, value):
+    """The value `value` of the record an entry links to — when it links to a `label` record."""
+    if isinstance(qs, type):
+        qs = qs.objects.all()
+    # every linked record has a UUID key and ledger.attach writes str(pk): cast the entry's side, so the
+    # lookup uses the linked table's primary key index
+    sub = qs.filter(pk=Cast(OuterRef("source_id"), UUIDField())).values(value)[:1]
+    return When(source_type=label, then=Subquery(sub))
+
+
+def _entry_record_status():
+    """M10-C3: the status of the operation that created the entry (a withdrawal still pending, a transfer
+    delivered…) — the entry itself is posted once written."""
+    from apps.control.models import ApprovalRequest
+    from apps.distributions.models import Distribution, DistributionPayout
+    from apps.lp.models import LPMarketListing
+    from apps.secondary_market.models import SecondaryMarketListing
+    from apps.transfers.models import UnitTransfer
+
+    return Case(
+        _by_source("wallets.withdrawal", Withdrawal, "status"),
+        _by_source("wallets.deposit", Deposit, "status"),
+        _by_source("payments.payment", Payment, "status"),
+        _by_source("investments.investment", Investment, "payment_status"),
+        _by_source("installments.installmentpayment", InstallmentPayment, "status"),
+        _by_source("secondary_market.secondarymarketlisting", SecondaryMarketListing, "status"),
+        _by_source("lp.lpmarketlisting", LPMarketListing, "status"),
+        _by_source("transfers.unittransfer", UnitTransfer, "status"),
+        _by_source("distributions.distribution", Distribution, "status"),
+        _by_source("distributions.distributionpayout", DistributionPayout, "distribution__status"),
+        _by_source("control.approvalrequest", ApprovalRequest, "status"),
+        default=Value(None), output_field=CharField())
+
+
+def _entry_property():
+    """M10-T: the property the entry's operation was about (none for top-ups and withdrawals)."""
+    from apps.distributions.models import Distribution, DistributionPayout
+    from apps.lp.models import LPMarketListing
+    from apps.secondary_market.models import SecondaryMarketListing
+    from apps.transfers.models import UnitTransfer
+
+    return Case(
+        _by_source("investments.investment", Investment, "property__name"),
+        _by_source("installments.installmentpayment", InstallmentPayment, "plan__property__name"),
+        _by_source("payments.payment", Payment.objects.annotate(
+            _pn=Coalesce("installment_payment__plan__property__name", "investment__property__name")), "_pn"),
+        _by_source("secondary_market.secondarymarketlisting", SecondaryMarketListing, "property_name"),
+        _by_source("lp.lpmarketlisting", LPMarketListing, "property_name"),
+        _by_source("transfers.unittransfer", UnitTransfer.objects.annotate(_pn=Coalesce(
+            NullIf("property_name", Value("")),
+            Subquery(Property.objects.filter(slug=OuterRef("property_slug")).values("name")[:1]))), "_pn"),
+        _by_source("distributions.distributionpayout", DistributionPayout, "distribution__property_name"),
+        _by_source("distributions.distribution", Distribution, "property_name"),
+        default=Value(None), output_field=CharField())
+
+
+def _other(a, b):
+    """The party on the other side of a two-party record: `b` when the wallet's owner is `a`, else `a`."""
+    return Case(When(**{f"{a}_id": OuterRef("balance__user_id")}, then=F(f"{b}__email")),
+                default=F(f"{a}__email"), output_field=CharField())
+
+
+def _installment_payer():
+    """Who paid an installment: the wallet it was debited from; else the plan's holder, but only when they
+    already held the plan when it was paid — a whole plan handed over later names its new holder, who did
+    not pay it, and the records keep no earlier holder, so then it is left blank rather than guessed."""
+    debit = (BalanceTransaction.objects
+             .filter(source_type="installments.installmentpayment", source_id=Cast(OuterRef("pk"), CharField()),
+                     source__in=("installment", "installment_autodebit"), entry_type="debit")
+             .order_by("created_at").values("balance__user__email")[:1])
+    held = Q(plan__acquired_at__isnull=True) | Q(paid_at__isnull=False, plan__acquired_at__lte=F("paid_at"))
+    return Coalesce(Subquery(debit), Case(When(held, then=F("plan__investor__email")), default=Value(None),
+                                          output_field=CharField()), output_field=CharField())
+
+
+def _entry_counterparty():
+    """M10-T: who was on the other side — the buyer of a sale, the seller of a purchase, the recipient of a
+    gift, the provider who bought a request, the investor whose purchase paid an owner or a broker."""
+    from apps.lp.models import LPMarketListing
+    from apps.secondary_market.models import SecondaryMarketListing
+    from apps.transfers.models import UnitTransfer
+
+    return NullIf(Case(
+        _by_source("investments.investment", Investment, "user__email"),
+        _by_source("installments.installmentpayment", InstallmentPayment.objects.annotate(_o=_installment_payer()),
+                   "_o"),
+        _by_source("secondary_market.secondarymarketlisting",
+                   SecondaryMarketListing.objects.annotate(_o=_other("seller", "buyer")), "_o"),
+        _by_source("lp.lpmarketlisting", LPMarketListing.objects.annotate(_o=_other("seller", "lp__user")), "_o"),
+        _by_source("transfers.unittransfer", UnitTransfer.objects.annotate(_o=_other("sender", "recipient")), "_o"),
+        default=Value(None), output_field=CharField()), F("balance__user__email"), output_field=CharField())
 
 
 @register
@@ -707,7 +828,7 @@ class WalletEntries(Dataset):
             link=("investor", "balance__user_id")),
         Col("type", "Credit / debit", "دائن / مدين", type="status", field="entry_type",
             choices=choices_of(BalanceTransaction, "entry_type")),
-        Col("source", "Operation", "نوع العملية", type="status", field="source"),
+        Col("source", "Operation", "نوع العملية", type="status", field="source", choices=ENTRY_SOURCES),
         Col("amount", "Amount", "المبلغ", type="money", field="amount", currency_field="currency"),
         Col("signed", "Signed amount", "المبلغ بالإشارة", type="money", agg="sum", annot=Case(
             When(entry_type="debit", then=-F("amount")), default=F("amount"), output_field=MONEY), default=False,
@@ -715,17 +836,29 @@ class WalletEntries(Dataset):
         Col("currency", "Currency", "العملة", field="currency", default=False),
         Col("balance_after", "Balance after", "الرصيد بعد القيد", type="money", field="balance_after",
             currency_field="currency"),
-        Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(BalanceTransaction, "status")),
+        Col("status", "Entry status", "حالة القيد", type="status", field="status",
+            choices=choices_of(BalanceTransaction, "status"), default=False,
+            description_en="Posted once written; an entry is never edited — a correction is a new entry.",
+            description_ar="يُرحّل القيد عند كتابته ولا يُعدّل — التصحيح يكون بقيد جديد."),
         Col("linked", "Created by", "أنشأتها العملية", type="ref", value=lambda o: _linked_ref(o),
             link=("record", "pk")),
-        Col("memo", "Description", "الوصف", field="memo"),
+        Col("record_status", "Operation status", "حالة العملية", type="status", annot=_entry_record_status(),
+            description_en="The status of the operation that created the entry (e.g. a withdrawal still pending).",
+            description_ar="حالة العملية التي أنشأت القيد (مثل طلب سحب ما زال قيد الانتظار)."),
+        Col("property", "Property", "العقار", annot=_entry_property()),
+        Col("counterparty", "Counterparty", "الطرف المقابل", category="personal", annot=_entry_counterparty(),
+            description_en="The other side of the operation: the buyer of a sale, the seller of a purchase, the "
+                           "recipient of a gift, the investor whose purchase paid a commission or an owner.",
+            description_ar="الطرف الآخر في العملية: المشتري في البيع، والبائع في الشراء، والمستلم في الهدية، "
+                           "والمستثمر الذي دفعت عملية شرائه عمولة أو مستحقات مالك."),
+        Col("memo", "Description", "الوصف", field="memo", category="personal"),
     ]
     filters = [
         Filter("type", "Credit / debit", "دائن / مدين", "multi", field="entry_type",
                choices=choices_of(BalanceTransaction, "entry_type")),
-        Filter("source", "Operation", "نوع العملية", "multi", field="source", choices=lambda: {
-            s: (s.replace("_", " "), s.replace("_", " ")) for s in
-            BalanceTransaction.objects.order_by().values_list("source", flat=True).distinct()}),
+        Filter("source", "Operation", "نوع العملية", "multi", field="source", choices=entry_source_choices),
+        Filter("currency", "Currency", "العملة", "multi", field="currency", choices=lambda: {
+            c: (c, c) for c in BalanceTransaction.objects.order_by().values_list("currency", flat=True).distinct()}),
         Filter("unlinked", "Not linked to a record", "غير مربوطة بعملية", "bool",
                apply=lambda qs, v: qs.filter(source_type="") if v in (True, "true", "1") else qs),
     ]
@@ -894,10 +1027,54 @@ class BlockchainWallets(Dataset):
             annot=sub_count(OwnershipToken, "wallet", status="active", token_amount__gt=0)),
         Col("units", "Units held", "الوحدات المملوكة", type="int", agg="sum", annot=sub_sum(
             OwnershipToken, "wallet", "token_amount", out=IntegerField(), status="active")),
-        Col("txs", "Transactions", "المعاملات", type="int", annot=sub_count(WalletTransaction, "wallet")),
+        Col("txs", "Transactions", "المعاملات", type="int", annot=sub_count(
+            WalletTransaction, "wallet", q=~Q(tx_hash__startswith="offchain:"))),
         Col("created", "Created", "تاريخ الإنشاء", type="datetime", field="created_at"),
     ]
     filters = []
 
     def base_queryset(self):
         return UserWallet.objects.select_related("user")
+
+
+@register
+class ChainReads(Dataset):
+    """M10-C5 / S4: the units each client wallet holds on a property's contract, as the last on-chain check
+    read them, against the platform's internal record — the digital side, kept apart from the money."""
+    key, en, ar, module, entity = "chain_reads", "Units: record vs blockchain", "الوحدات: السجل مقابل البلوكشين",         "M10", "chain_read"
+    description_en = ("Per wallet and property: the units in the platform's record and the units the last on-chain "
+                      "check read on the property's contract. Listed units may sit in escrow, so either the full or "
+                      "the unlocked number matches.")
+    description_ar = ("لكل محفظة وعقار: الوحدات في سجل المنصة والوحدات التي قرأها آخر فحص على العقد الذكي للعقار. "
+                      "الوحدات المعروضة للبيع قد تكون محجوزة في الضمان، لذا يُعد مطابقاً العدد الكامل أو غير المقفل.")
+    date_field = "read_at"
+    party_field = "wallet__user"
+    test_field = "wallet__user__is_test"
+    default_sort = "matches"
+    search_fields = ("wallet__user__email", "wallet__wallet_address", "property_slug")
+    columns = [
+        Col("party", "Owner", "المالك", field="wallet__user__email", category="personal",
+            link=("investor", "wallet__user_id")),
+        Col("wallet", "Blockchain wallet", "محفظة البلوكشين", type="address", field="wallet__wallet_address",
+            category="personal", link=("chain_wallet", "wallet_id")),
+        Col("property", "Property", "العقار", annot=Subquery(
+            Property.objects.filter(slug=OuterRef("property_slug")).values("name")[:1]),
+            link=("property_slug", "property_slug")),
+        Col("record", "Units in the record", "الوحدات في السجل", type="int", field="units_record", agg="sum"),
+        Col("free", "Of which unlocked", "منها غير المقفلة", type="int", field="units_free", default=False),
+        Col("onchain", "Units on the blockchain", "الوحدات على البلوكشين", type="int", field="units_onchain",
+            agg="sum"),
+        Col("difference", "Difference", "الفرق", type="int", agg="sum", annot=ExpressionWrapper(
+            F("units_onchain") - F("units_record"), output_field=IntegerField())),
+        Col("matches", "Matches", "مطابق", type="bool", field="matches"),
+        Col("contract", "Contract", "العقد", type="address", field="contract", default=False),
+        Col("read_at", "Read on", "تاريخ القراءة", type="datetime", field="read_at"),
+    ]
+    filters = [Filter("matches", "Matches", "مطابق", "bool", field="matches"),
+               Filter("property", "Property", "العقار", "choice", field="property_slug", choices=lambda: {
+                   p.slug: (p.name, p.name_ar or p.name) for p in Property.objects.only("slug", "name", "name_ar")})]
+
+    def base_queryset(self):
+        from apps.control.models import ChainBalanceRead
+
+        return ChainBalanceRead.objects.select_related("wallet__user")

@@ -830,6 +830,28 @@ class FundingPack(models.Model):
 # --------------------------------------------------------------------------- #
 # M11 — smart-contract register: what the chain itself last said about each contract (C14)
 # --------------------------------------------------------------------------- #
+class ChainBalanceRead(models.Model):
+    """M10-C5: what the last on-chain check read for one wallet on one property's contract, next to the
+    internal record at that moment — so the units on the chain are shown apart from, and against, the
+    record. Written only from a successful read; a wallet holding nothing on either side keeps no row."""
+
+    wallet = models.ForeignKey("wallets.UserWallet", on_delete=models.CASCADE, related_name="chain_reads")
+    property_slug = models.CharField(max_length=64, db_index=True)
+    contract = models.CharField(max_length=64)
+    units_record = models.BigIntegerField(default=0)     # the active holding's units (0: none in the record)
+    units_free = models.BigIntegerField(default=0)       # of which not locked (listed units may sit in escrow)
+    units_onchain = models.BigIntegerField(default=0)
+    matches = models.BooleanField(default=True)
+    read_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["wallet", "property_slug"], name="chain_read_once")]
+        ordering = ("-read_at",)
+
+    def __str__(self):
+        return f"{self.wallet_id} · {self.property_slug}: {self.units_onchain} on-chain / {self.units_record} record"
+
+
 class ContractCheck(models.Model):
     """One per deployed property contract. The chain fields are written ONLY from a successful
     read of the contract (reconciliation, nightly); a failed read keeps the last real values and

@@ -59,6 +59,7 @@ const STATEMENTS: Record<string, { code: string; en: string; ar: string }> = {
   broker: { code: "R-39", en: "Broker statement", ar: "كشف الوسيط" },
   developer: { code: "R-51", en: "Sales & settlements statement", ar: "كشف المبيعات والتسويات" },
   owner: { code: "R-52", en: "Sales & settlements statement", ar: "كشف المبيعات والتسويات" },
+  wallet: { code: "R-54", en: "Wallet statement", ar: "كشف حساب المحفظة" },
 };
 
 const CATEGORY: Record<string, [string, string]> = {

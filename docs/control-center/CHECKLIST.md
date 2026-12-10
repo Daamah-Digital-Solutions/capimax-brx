@@ -194,17 +194,17 @@ Capabilities:
 - [x] M09-D Download: financial statements by entity, country, currency, operation type
 
 ## M10 — Client wallets (4 screens)
-- [ ] M10-S1 Wallets register
-- [ ] M10-S2 Wallet statement
-- [ ] M10-S3 Entries register
-- [ ] M10-S4 Financial vs digital comparison
-- [ ] M10-C1 Opening & closing balance, available and reserved
-- [ ] M10-C2 Every credit/debit entry: deposit, purchase, installment, transfer, distribution, commission, withdrawal, refund
-- [ ] M10-C3 Per entry: reference, date, status, the transaction that created it
-- [ ] M10-C4 Wallet blockchain address, network, related transactions
-- [ ] M10-C5 Financial balance shown separately from on-chain units, with record comparison for any difference
-- [ ] M10-T Trace: wallet entry → transaction that created it → property & counterparty
-- [ ] M10-D Download: wallet statement for any owner, currency, period
+- [x] M10-S1 Wallets register
+- [x] M10-S2 Wallet statement
+- [x] M10-S3 Entries register
+- [x] M10-S4 Financial vs digital comparison
+- [x] M10-C1 Opening & closing balance, available and reserved
+- [x] M10-C2 Every credit/debit entry: deposit, purchase, installment, transfer, distribution, commission, withdrawal, refund
+- [x] M10-C3 Per entry: reference, date, status, the transaction that created it
+- [x] M10-C4 Wallet blockchain address, network, related transactions
+- [x] M10-C5 Financial balance shown separately from on-chain units, with record comparison for any difference
+- [x] M10-T Trace: wallet entry → transaction that created it → property & counterparty
+- [x] M10-D Download: wallet statement for any owner, currency, period
 
 ## M11 — Smart contracts, digital ownership & certificates (6 screens)
 - [ ] M11-S1 Smart contracts register

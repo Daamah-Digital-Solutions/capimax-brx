@@ -21,6 +21,8 @@ interface ReconStatus {
 
 const TABS: { key: string; en: string; ar: string; dataset: string; params: QueryParams; exceptions?: boolean }[] = [
   { key: "diff", en: "Ownership differences", ar: "فروقات الملكية", dataset: "exceptions", params: { filters: { kind: ["ownership_diff"], open_only: true } }, exceptions: true },
+  // M10-C5: per wallet and property, the record next to what the chain holds
+  { key: "reads", en: "Units: record vs blockchain", ar: "الوحدات: السجل مقابل البلوكشين", dataset: "chain_reads", params: {} },
   { key: "holdings", en: "Internal holdings (with wallet)", ar: "الحيازات الداخلية (مع المحفظة)", dataset: "holdings", params: { filters: { status: ["active"] } } },
   { key: "chain", en: "Blockchain wallets", ar: "محافظ البلوك تشين", dataset: "chain_wallets", params: {} },
   { key: "runs", en: "On-chain checks", ar: "عمليات الفحص على البلوكشين", dataset: "recon_runs", params: { filters: { kind: ["onchain"] } } },
@@ -31,7 +33,7 @@ export default function WalletComparePage() {
   const { L, can } = useControl();
   const startJob = useStartJob();
   const [tab, setTab] = useState("diff");
-  const status = useQuery({ queryKey: ["control", "recon-status"], queryFn: () => capi<ReconStatus>("/finance/reconciliation/?include_test=1"), refetchInterval: (q) => (q.state.data?.running ? 4000 : false) });
+  const status = useQuery({ queryKey: ["control", "recon-status"], queryFn: () => capi<ReconStatus>("/finance/reconciliation/"), refetchInterval: (q) => (q.state.data?.running ? 4000 : false) });
   const money = useQuery({
     queryKey: ["control", "compare-money"],
     queryFn: () => capi<GroupResult>("/datasets/wallets/group/", { body: { measures: [{ fn: "sum", column: "available", as: "bal" }, { fn: "count", as: "n" }] } }),
@@ -42,6 +44,16 @@ export default function WalletComparePage() {
       capi<GroupResult>("/datasets/holdings/group/", {
         body: { filters: { status: ["active"] }, measures: [{ fn: "sum", column: "units", as: "units" }, { fn: "sum", column: "value", as: "value" }, { fn: "count", as: "n" }] },
       }),
+  });
+  // the same wallets and contracts on both sides: what the record says and what the chain held when read
+  const reads = useQuery({
+    queryKey: ["control", "compare-reads"],
+    queryFn: () => capi<GroupResult>("/datasets/chain_reads/group/", { body: { measures: [{ fn: "sum", column: "record", as: "rec" }, { fn: "sum", column: "onchain", as: "chain" }, { fn: "count", as: "n" }] } }),
+  });
+  // the tile's mark goes by rows, not by sums: two opposite differences must not read as a match
+  const mismatched = useQuery({
+    queryKey: ["control", "compare-reads-mismatched"],
+    queryFn: () => capi<GroupResult>("/datasets/chain_reads/group/", { body: { filters: { matches: false }, measures: [{ fn: "count", as: "n" }] } }),
   });
   const diffs = useQuery({
     queryKey: ["control", "compare-diffs"],
@@ -70,12 +82,14 @@ export default function WalletComparePage() {
       to: dataPath("holdings", { filters: { status: ["active"] } }, { en: "Active holdings", ar: "الحيازات القائمة" }),
     },
     {
-      icon: onchain && onchain.exceptions === 0 ? CheckCircle2 : TriangleAlert,
-      en: "Last on-chain check",
-      ar: "آخر فحص على البلوكشين",
-      value: onchain ? `${fmtNumber(onchain.matched)} / ${fmtNumber(onchain.checked)}` : L("Not run yet", "لم يُشغّل بعد"),
-      sub: onchain ? `${L("matched", "مطابقة")} · ${fmtDateTime(onchain.finished_at ?? onchain.started_at)}` : "",
-      to: dataPath("recon_runs", { filters: { kind: ["onchain"] } }, { en: "On-chain checks", ar: "عمليات الفحص على البلوكشين" }),
+      icon: mismatched.data && Number(mismatched.data.totals?.n ?? 0) === 0 ? CheckCircle2 : TriangleAlert,
+      en: "Units on the blockchain (last check)",
+      ar: "الوحدات على البلوكشين (آخر فحص)",
+      value: onchain ? fmtNumber(reads.data?.totals?.chain) : L("Not run yet", "لم يُشغّل بعد"),
+      sub: onchain
+        ? L(`record ${fmtNumber(reads.data?.totals?.rec)} for the same wallets · ${fmtDateTime(onchain.finished_at ?? onchain.started_at)}`, `السجل ${fmtNumber(reads.data?.totals?.rec)} لنفس المحافظ · ${fmtDateTime(onchain.finished_at ?? onchain.started_at)}`)
+        : "",
+      to: dataPath("chain_reads", {}, { en: "Units: record vs blockchain", ar: "الوحدات: السجل مقابل البلوكشين" }),
     },
     {
       icon: TriangleAlert,
@@ -94,8 +108,8 @@ export default function WalletComparePage() {
         code="M10-S4"
         title={L("Financial vs digital comparison", "مقارنة المالي بالرقمي")}
         intro={L(
-          "Every holding in the platform's records is checked against the units its owner's wallet actually holds on the property's smart contract. Any difference becomes an exception with an owner until it is resolved.",
-          "تُطابق كل حيازة في سجلات المنصة مع الوحدات الموجودة فعلاً في محفظة مالكها على العقد الذكي للعقار. وأي فرق يصبح استثناءً له مسؤول حتى يُعالج.",
+          "The money in client wallets is shown apart from the units they own. Every holding in the platform's records is checked against the units its owner's wallet actually holds on the property's smart contract, and every client wallet is checked for units it holds on a contract with no holding in the records. Any difference becomes an exception with an owner until it is resolved.",
+          "تُعرض أموال العملاء في محافظهم منفصلة عن الوحدات التي يملكونها. تُطابق كل حيازة في سجلات المنصة مع الوحدات الموجودة فعلاً في محفظة مالكها على العقد الذكي للعقار، وتُفحص كل محفظة عميل بحثاً عن وحدات على عقد لا تقابلها حيازة في السجلات. وأي فرق يصبح استثناءً له مسؤول حتى يُعالج.",
         )}
         actions={
           canRun && (

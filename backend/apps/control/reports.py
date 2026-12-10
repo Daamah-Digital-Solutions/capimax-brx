@@ -44,6 +44,7 @@ SUBJECTS = {
     "broker": ("brokers", "Broker", "الوسيط"),
     "developer": ("developers", "Developer", "المطور"),
     "owner": ("owners", "Owner", "المالك"),
+    "wallet": ("wallets", "Wallet", "المحفظة"),
 }
 
 
@@ -144,7 +145,7 @@ class Report:
     desc_en: str
     desc_ar: str
     sections: tuple = ()
-    subject: str | None = None            # "investor" | "property" | "lp" | "broker"
+    subject: str | None = None            # "investor" | "property" | "lp" | "broker" | "wallet" | …
     kpi_codes: tuple = ()                 # composite KPI reports
     screen: str | None = None             # composite dashboard screen(s)
     kind: str = "table"                   # table | statement | kpis | pack
@@ -215,7 +216,8 @@ LIBRARY: list[Report] = [
             Section("holdings", "Units held", "الوحدات المملوكة", pin=lambda u: {"wallet__user_id": u.pk},
                     use_period=False, pdf=("property", "units", "locked", "value", "pct", "acquired", "status")),
             Section("wallet_entries", "Wallet movements", "حركة المحفظة", pin=lambda u: {"balance__user_id": u.pk},
-                    pdf=("ref", "date", "type", "amount", "balance_after", "status", "linked", "memo")),
+                    pdf=("ref", "date", "source", "type", "amount", "balance_after", "linked", "property",
+                         "counterparty")),
             Section("withdrawals", "Withdrawals", "السحوبات", pin=lambda u: {"user_id": u.pk},
                     pdf=("ref", "date", "amount", "currency", "method", "destination", "status", "processed")),
             Section("distribution_payouts", "Returns", "العوائد", pin=lambda u: {"user_id": u.pk},
@@ -510,7 +512,7 @@ LIBRARY: list[Report] = [
     Report("R-40", "ownership", "Smart contracts register", "سجل العقود الذكية",
            "Every property contract on the blockchain: property, network, address, standard, version, deployment, "
            "units (register and on-chain), state and audit report — and the properties with no contract yet.",
-           "كل عقد ذكي للعقارات على البلوكتشين: العقار والشبكة والعنوان والمعيار والإصدار والنشر والوحدات (السجل "
+           "كل عقد ذكي للعقارات على البلوكشين: العقار والشبكة والعنوان والمعيار والإصدار والنشر والوحدات (السجل "
            "والبلوكشين) والحالة وتقرير التدقيق — والعقارات التي لا عقد لها بعد.",
            (Section("contracts", columns=C("property", "address", "network", "standard", "version", "deployed", "tx",
                                            "supply", "onchain_supply", "state", "audit_ref", "explorer"),
@@ -518,14 +520,14 @@ LIBRARY: list[Report] = [
             Section("properties", "Properties without a smart contract", "عقارات بلا عقد ذكي",
                     columns=C("ref", "name", "country", "published", "supply"),
                     params={"filters": {"no_contract": True}}, use_period=False))),
-    Report("R-41", "ownership", "Blockchain transactions", "معاملات البلوكتشين",
-           "Every on-chain transaction of client wallets.", "كل معاملات محافظ العملاء على البلوكتشين.",
+    Report("R-41", "ownership", "Blockchain transactions", "معاملات البلوكشين",
+           "Every on-chain transaction of client wallets.", "كل معاملات محافظ العملاء على البلوكشين.",
            (Section("chain_txs"),)),
     Report("R-42", "ownership", "Holdings reconciliation", "مطابقة الملكية",
            "Differences between the ownership record and the blockchain, and the runs that checked them.",
-           "الفروقات بين سجل الملكية والبلوكتشين وعمليات المطابقة التي فحصتها.",
+           "الفروقات بين سجل الملكية والبلوكشين وعمليات المطابقة التي فحصتها.",
            (Section("exceptions", params={"filters": {"kind": ["ownership_diff"]}}, use_period=False),
-            Section("recon_runs", "On-chain reconciliation runs", "عمليات مطابقة البلوكتشين",
+            Section("recon_runs", "On-chain reconciliation runs", "عمليات مطابقة البلوكشين",
                     params={"filters": {"kind": ["onchain"]}}))),
     Report("R-43", "ownership", "Certificates issued & pending", "الشهادات الصادرة والمعلقة",
            "Certificates issued in the period, and completed purchases still waiting for one.",
@@ -624,6 +626,29 @@ LIBRARY: list[Report] = [
             Section("lp_deals", "All requests", "كل الطلبات",
                     columns=C("ref", "listed", "seller", "lp", "property", "units", "unit_price", "value", "cash", "fee",
                               "lp_share", "status", "completed", "time_to_deal", "tx")))),
+    # M10-D: any wallet's statement — its money, kept apart from the units it holds
+    Report("R-54", "finance", "Wallet statement", "كشف حساب المحفظة",
+           "One wallet in the period: opening and closing balance, money in and out, what is available and reserved "
+           "now, and every entry with the operation that created it, its status, property and counterparty. The "
+           "units it holds are listed apart, with what the last check read on the blockchain.",
+           "محفظة واحدة خلال الفترة: الرصيد الافتتاحي والختامي، والوارد والصادر، والمتاح والمحجوز حالياً، وكل قيد مع "
+           "العملية التي أنشأته وحالتها وعقارها والطرف المقابل. والوحدات التي يملكها صاحبها مدرجة على حدة، مع ما قرأه "
+           "آخر فحص على البلوكشين.",
+           (Section("wallet_entries", "Wallet movements", "حركة المحفظة", pin=lambda w: {"balance_id": w.pk},
+                    params={"sort": "created_at"},
+                    columns=C("ref", "date", "source", "type", "amount", "balance_after", "status", "linked",
+                              "record_status", "property", "counterparty", "memo"),
+                    pdf=("date", "source", "type", "amount", "balance_after", "linked", "record_status", "property",
+                         "counterparty")),
+            Section("holdings", "Units held now (digital ownership — not money)",
+                    "الوحدات المملوكة حالياً (ملكية رقمية — ليست أموالاً)",
+                    pin=lambda w: {"wallet__user_id": w.user_id}, use_period=False,
+                    pdf=("property", "units", "locked", "value", "pct", "acquired", "status")),
+            Section("chain_reads", "The same units on the blockchain (last check; properties with a contract)",
+                    "الوحدات نفسها على البلوكشين (آخر فحص؛ العقارات التي لها عقد ذكي)", pin=lambda w: {"wallet__user_id": w.user_id},
+                    use_period=False, no_totals=True,
+                    columns=C("property", "record", "onchain", "difference", "matches", "read_at"))),
+           subject="wallet", kind="statement"),
 ]
 
 BY_CODE = {r.code: r for r in LIBRARY}
@@ -730,9 +755,13 @@ def subject_label(report: Report, subject, grant, lang: str = "en") -> str:
         return ""
     if report.subject == "property":
         return (getattr(subject, "name_ar", "") if lang == "ar" else "") or subject.name
-    if report.subject == "investor":
-        prof = getattr(subject, "profile", None)
-        raw = (getattr(prof, "full_name", "") or "") or subject.email
+    if report.subject in ("investor", "wallet"):
+        person = subject.user if report.subject == "wallet" else subject
+        prof = getattr(person, "profile", None)
+        raw = (getattr(prof, "full_name", "") or "") or person.email
+        if report.subject == "wallet":   # the owner masked as the role sees them; the currency never is
+            name = raw if grant is None or grant.column_mode("personal") == "raw" else mask_text(raw)
+            return f"{name} · {subject.currency}"
     else:   # lp / broker
         raw = (getattr(subject, "company_name", "") or getattr(subject, "contact_name", "")
                or getattr(subject, "email", "") or "")
@@ -904,7 +933,7 @@ def statement_balances(report: Report, subject, period) -> dict | None:
     from django.db.models import Case, DecimalField, F, Q as _Q, Sum, Value, When
 
     if subject is None or report.kind != "statement" or report.subject not in ("investor", "broker", "lp",
-                                                                               "developer", "owner"):
+                                                                               "developer", "owner", "wallet"):
         return None
     from .datasets.base import _parse_dt
 
@@ -926,10 +955,14 @@ def statement_balances(report: Report, subject, period) -> dict | None:
     else:
         from apps.wallets.models import BalanceTransaction, UserBalance
 
-        user = subject if report.subject == "investor" else subject.user
-        qs = BalanceTransaction.objects.filter(balance__user=user, status="posted")
+        if report.subject == "wallet":   # M10-D: this wallet (one owner, one currency)
+            bal = subject
+            qs = BalanceTransaction.objects.filter(balance=bal, status="posted")
+        else:
+            user = subject if report.subject == "investor" else subject.user
+            qs = BalanceTransaction.objects.filter(balance__user=user, status="posted")
+            bal = UserBalance.objects.filter(user=user).first()
         out_q, date = _Q(entry_type="debit"), "created_at"
-        bal = UserBalance.objects.filter(user=user).first()
         now = bal.current_balance if bal else Decimal("0")
         src = ("The wallet's ledger entries.", "قيود دفتر المحفظة.")
     signed = Case(When(out_q, then=-F("amount")), default=F("amount"), output_field=money)
@@ -950,11 +983,41 @@ def statement_balances(report: Report, subject, period) -> dict | None:
     closing = opening + m_in - m_out
     ledger_now = total(qs, signed)
     q2 = Decimal("0.01")
-    return {"opening": str(opening.quantize(q2)), "money_in": str(m_in.quantize(q2)),
-            "money_out": str(m_out.quantize(q2)), "closing": str(closing.quantize(q2)),
-            "balance_now": str(Decimal(now or 0).quantize(q2)),
-            "ledger_matches_balance": ledger_now.quantize(q2) == Decimal(now or 0).quantize(q2),
-            "source_en": src[0], "source_ar": src[1]}
+    out = {"opening": str(opening.quantize(q2)), "money_in": str(m_in.quantize(q2)),
+           "money_out": str(m_out.quantize(q2)), "closing": str(closing.quantize(q2)),
+           "balance_now": str(Decimal(now or 0).quantize(q2)),
+           "ledger_matches_balance": ledger_now.quantize(q2) == Decimal(now or 0).quantize(q2),
+           "source_en": src[0], "source_ar": src[1]}
+    if report.subject == "wallet":
+        # M10-C1: what the owner can use now and what pending withdrawals hold — the ledger balance is the
+        # available one (a withdrawal takes the money when requested and holds it until paid out)
+        out.update(currency=bal.currency, available_now=str(Decimal(bal.current_balance or 0).quantize(q2)),
+                   reserved_now=str(Decimal(bal.reserved or 0).quantize(q2)),
+                   reserved_opening=str(_reserved_at(bal.user_id, start, before=True).quantize(q2)),
+                   reserved_closing=str(_reserved_at(bal.user_id, end).quantize(q2)))
+    return out
+
+
+def _reserved_at(user_id, when, *, before=False):
+    """M10-C1: what withdrawals held at a moment — requested by then and not yet paid out or failed by then
+    (as linking.refresh_reserved holds them now). One paid out or failed with no time recorded is taken as
+    no longer held. `before`: just before `when` (a period's opening); None → now."""
+    from decimal import Decimal
+
+    from django.db.models import Q as _Q, Sum
+    from django.utils import timezone as _tz
+
+    from apps.wallets.models import Withdrawal
+
+    if when is None:
+        if before:
+            return Decimal("0")
+        when = _tz.now()
+    made = {"created_at__lt" if before else "created_at__lte": when}
+    later = {"processed_at__gte" if before else "processed_at__gt": when}
+    qs = Withdrawal.objects.filter(user_id=user_id, **made).filter(
+        _Q(status__in=("pending", "processing")) | _Q(**later))
+    return qs.aggregate(s=Sum("amount"))["s"] or Decimal("0")
 
 
 def balances_meta(b: dict | None, lang) -> list:
@@ -970,10 +1033,21 @@ def balances_meta(b: dict | None, lang) -> list:
         except Exception:
             return v
 
-    rows = [(L("Opening balance (USD)", "الرصيد الافتتاحي (دولار)"), money(b["opening"])),
-            (L("Money in (USD)", "الوارد (دولار)"), money(b["money_in"])),
-            (L("Money out (USD)", "الصادر (دولار)"), money(b["money_out"])),
-            (L("Closing balance (USD)", "الرصيد الختامي (دولار)"), money(b["closing"]))]
+    cur = b.get("currency") or "USD"
+    unit = L(f"({cur})", "(دولار)" if cur == "USD" else f"({cur})")
+    rows = [(L(f"Opening balance {unit}", f"الرصيد الافتتاحي {unit}"), money(b["opening"])),
+            (L(f"Money in {unit}", f"الوارد {unit}"), money(b["money_in"])),
+            (L(f"Money out {unit}", f"الصادر {unit}"), money(b["money_out"])),
+            (L(f"Closing balance {unit}", f"الرصيد الختامي {unit}"), money(b["closing"]))]
+    if b.get("reserved_closing") is not None:
+        rows += [(L(f"Reserved for withdrawals at opening {unit}", f"المحجوز لطلبات السحب في البداية {unit}"),
+                  money(b["reserved_opening"])),
+                 (L(f"Reserved for withdrawals at closing {unit}", f"المحجوز لطلبات السحب في النهاية {unit}"),
+                  money(b["reserved_closing"]))]
+    if b.get("available_now") is not None:
+        rows += [(L(f"Available now {unit}", f"المتاح حالياً {unit}"), money(b["available_now"])),
+                 (L(f"Reserved for withdrawals now {unit}", f"المحجوز لطلبات السحب حالياً {unit}"),
+                  money(b["reserved_now"]))]
     if b.get("whole_account"):
         rows.append((L("Balances", "الأرصدة"), L("The whole account — not narrowed by the filters above.",
                                                   "للحساب كاملاً — لا تتأثر بعوامل التصفية أعلاه.")))

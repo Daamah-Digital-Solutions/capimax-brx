@@ -108,7 +108,7 @@ export interface RunResult {
   period: Period | null;
   subject: { id: string; label: string } | null;
   /** D7: a statement's balances for the period, from the account's own ledger. */
-  balances?: { opening: string; money_in: string; money_out: string; closing: string; balance_now: string; ledger_matches_balance: boolean; source_en: string; source_ar: string; whole_account?: boolean };
+  balances?: { opening: string; money_in: string; money_out: string; closing: string; balance_now: string; ledger_matches_balance: boolean; source_en: string; source_ar: string; whole_account?: boolean; currency?: string; available_now?: string; reserved_now?: string; reserved_opening?: string; reserved_closing?: string };
   sections?: RunSection[];
   kpis?: Kpi[];
   template?: { id: string; name: string };

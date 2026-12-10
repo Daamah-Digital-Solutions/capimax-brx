@@ -1222,6 +1222,114 @@ Kept honest, open with the client:
 - **Crypto payouts.** These are sent by hand. The platform records the reference, not the coin or the
   rate used.
 
+### M10 — Client wallets (proposal p. 11; 2026-12-10)
+Gap review against the proposal, each point checked against the code before fixing. Result: 2 of 11
+items met (S1, S3), 9 partly. What was done:
+
+1. **Wallet statement (S2, C1, D).** New report R-54 "Wallet statement" for any wallet. It covers any
+   period, and the wallet page has a "Wallet statement" button. It shows:
+   - opening balance, money in, money out and closing balance, from the wallet's posted entries;
+   - what withdrawals held (reserved) at the period's opening and at its closing: requested by then
+     and not paid out or failed by then;
+   - what is available and reserved now;
+   - every entry with the operation that created it, that operation's status, the property and the
+     counterparty;
+   - apart from the money, the units held now and the same units as the last on-chain check read
+     them ("properties with a contract").
+
+   It is in the wallet's own currency; the owner is masked for roles that see personal data masked,
+   the currency is not. PDF, Excel and CSV in Arabic and English. The R-07 PDF also gains "Operation",
+   "Property" and "Counterparty".
+2. **Entries in words (C2).** Every operation the ledger writes has an English and Arabic name (refunds,
+   auto-debits, estates, family releases included); the operation filter lists them, and any new one
+   still appears. A currency filter was added.
+3. **Per entry (C3, T).**
+   - Operation status: the status of the record that created the entry (a withdrawal still pending, a
+     transfer delivered, a distribution paid…). The entry's own status is a separate column.
+   - Property: from the purchase, plan, deal, transfer or distribution. A unit gift with only a
+     property code reads the property's name. A cash gift has none.
+   - Counterparty: the buyer of a sale, the seller of a purchase, the other side of a gift, the
+     investor whose purchase or installment paid a broker or owner. Never the owner themselves.
+     An installment names whoever paid it: the wallet it was debited from, or the plan's holder only
+     if they already held it when it was paid. Otherwise it is left blank: a plan handed over whole
+     keeps no earlier holder.
+   - The description is personal data (it can name people): masked where personal data is masked,
+     and not searchable there.
+   - A part of a plan sold on the secondary market had its entries on the offer (still listed), so
+     they read "listed" and no counterparty. Control 0015 re-points them at the deal completed first
+     within ten minutes: a part, or the offer itself once it completed (the same rule as lp 0013).
+     Locally 2 entries were re-pointed.
+4. **Blockchain address (C4).**
+   - The wallets register links the blockchain address to its wallet record and has a currency column.
+   - The wallet record lists its holdings, the record-vs-blockchain readings and the blockchain
+     transactions next to its entries. The blockchain wallet record has the readings too.
+   - The blockchain wallets' transaction count no longer counts off-chain records.
+5. **Money apart from units, compared both ways (C5, S4).**
+   - Each on-chain check now keeps what it read per wallet and property next to the record (control
+     0016 `ChainBalanceRead`). A listed holding matches with either all its units or the unlocked
+     ones.
+   - New direction: a client wallet holding units on a contract with no holding in the records
+     becomes an ownership difference, cleared once the units are gone.
+   - Limits:
+     - At most `CONTROL_ONCHAIN_REVERSE_MAX` reads a run (2,000); over that, each run starts where the
+       last stopped, and the wallets not read keep their open differences.
+     - Five failed reads in a row stop the scan (the RPC is down); the rest stay unchecked, never
+       cleared.
+     - The run names up to 50 read failures.
+     - Readings of a contract no longer deployed are removed; nothing on either side keeps no row.
+   - S4:
+     - A "Units: record vs blockchain" tab.
+     - Its tile compares the same wallets on both sides: blockchain units against the record's units.
+       Its mark goes by rows, so two opposite differences never read as a match.
+     - The page no longer counts test data in its run summary.
+6. **Ledger check.** It adds up posted entries, as the statement does.
+
+Locally the on-chain check was run read-only on BSC Testnet: 13 holdings read, all matching (17 units
+on both sides).
+
+**Independent review, round 1** (a read-only reviewer, given the code and not this write-up). It found:
+- **Migration 0015 left an entry on the offer once the rest of the offer sold whole (high).** The entry
+  then named the later buyer. Fixed as above.
+- **An installment paid before a whole-plan handover named the new holder (high).** This affected
+  broker and owner credits on that installment, and the payer's own entries. Fixed as above.
+- **The entry lookups could not use an index (medium).** They now cast the entry's side to the linked
+  record's UUID key. Every linked model has a UUID key, and all local links are UUIDs.
+- **Wallets over the read budget lost their open differences (medium).** The same oldest wallets were
+  also never read. Fixed with the rotation above.
+- **A dead RPC was waited on read by read (medium).** Its error list also grew without limit. Fixed
+  with the stop and the cap above.
+- **Low:**
+  - The tile's mark compared sums.
+  - Old readings were kept.
+  - Masking hid the currency.
+  - A distribution credit had no operation status.
+  - Reserved was given only "now".
+- **Nits:**
+  - The statement lists every entry status while its balances add up posted entries; the column now
+    shows. Nothing writes another status today.
+  - Money tiles assume USD; everything is USD.
+
+All fixed and tested, except the USD nit, which is kept as is.
+
+Tests: `test_m10_review.py` (20). `test_reporting` now expects R-54 in the library.
+- Full run, final: **915 OK** (12 apps).
+- Mutation checks: 12/12 on the first fixes, 13/13 on the review fixes. Each run had one survivor
+  until the test was strengthened: a second wallet in the statement test, and a withdrawal requested
+  at the period's first moment.
+- Type check clean.
+- Browser:
+  - English: a wallet record with its four linked lists; the readings tab (2 = 2); the statement
+    download dialog with its three sections; R-54 on screen (opening $0, in $6,161, out $1,201,
+    closing $4,960 = available, $550 reserved now).
+  - Arabic: S3 (operations in Arabic, operation status, property, counterparty); S4 (blockchain 17 =
+    record 17, mark by rows); R-54 for November (reserved $0 at opening, $550 at closing).
+
+Kept honest:
+- A plan handed over whole keeps no earlier holder, so an installment paid by card before a handover
+  names no counterparty.
+- Arabic spells blockchain three ways across the app. This module's text uses "البلوكشين"; the rest is
+  for M11.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1241,3 +1349,5 @@ M06 (2026-12-09, through the platform's own services):
   - "Marina Bay Tower (via QA broker)": listed, linked to Marina Bay Tower;
   - "فيلا الياسمين": under review;
   - client invitation "Sami Invited".
+M10 (2026-12-10, local DB only): control 0015 re-pointed 2 secondary-sale entries (split-seller /
+split-buyer) at their completed part; the on-chain check (read-only, BSC Testnet) stored 13 readings.
