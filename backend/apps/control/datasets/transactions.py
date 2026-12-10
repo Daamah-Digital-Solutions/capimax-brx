@@ -23,7 +23,7 @@ from apps.wallets.models import (
 )
 
 from .base import Col, Dataset, Filter, register
-from .helpers import ZERO, choices_of, hours_between, property_names, ref_col, sub_count, sub_sum
+from .helpers import AR, ZERO, choices_of, hours_between, property_names, ref_col, sub_count, sub_sum, value_en
 from .parties import party_sold_hook, sold_at_expr
 
 MONEY = DecimalField(max_digits=20, decimal_places=2)
@@ -44,6 +44,17 @@ def _on_chain():
     return Exists(WalletTransaction.objects.filter(
         source_type="investments.investment", source_id=Cast(OuterRef("pk"), CharField()), tx_type="mint",
         status="confirmed").exclude(tx_hash__startswith="offchain:"))
+
+
+def _bought_on_contract(qs):
+    from django.conf import settings
+
+    # a contract with no recorded deployment date cannot show a purchase predates it: listed, not hidden
+    return (qs.filter(property__token_metadata__isnull=False,
+                      property__token_metadata__deployment_chain_id=getattr(settings, "CHAIN_ID", 97))
+            .filter(Q(property__token_metadata__deployed_at__isnull=True)
+                    | Q(created_at__gte=F("property__token_metadata__deployed_at")))
+            .exclude(property__token_metadata__deployed_contract_address=""))
 
 
 def _prop_filter(field="property_id"):
@@ -216,6 +227,13 @@ class Purchases(Dataset):
         Filter("installment", "Installment purchases", "شراء بالتقسيط", "bool", field="is_installment"),
         Filter("minted", "Units issued", "الوحدات صادرة", "bool", field="tokens_minted"),
         Filter("on_chain", "Issued on-chain", "صادرة على البلوكشين", "bool", field="_a_on_chain"),
+        # M11-C4: bought after the property's contract was deployed on the platform's network — so its units
+        # should have been minted on it (earlier purchases, or a contract on another network, settle in the
+        # ledger by design; their units reach the chain by the holdings sync, checked per wallet and contract)
+        Filter("has_contract", "Bought after the property's contract was deployed", "تم الشراء بعد نشر عقد العقار",
+               "bool", apply=lambda qs, v: _bought_on_contract(qs) if v in (True, "true", "1") else qs),
+        Filter("refunded", "Refunded", "تم الاسترداد", "bool",
+               apply=lambda qs, v: qs.filter(refunded_at__isnull=v not in (True, "true", "1"))),
         _prop_filter(),
     ]
 
@@ -970,13 +988,17 @@ class ChainTransactions(Dataset):
         Col("chain", "Chain", "الشبكة", type="int", field="chain_id", default=False),
     ]
     filters = [Filter("type", "Operation", "العملية", "multi", field="tx_type", choices=lambda: {
-        s: (s, s) for s in WalletTransaction.objects.order_by().values_list("tx_type", flat=True).distinct()}),
+        s: (value_en(s), AR.get(s) or value_en(s))
+        for s in WalletTransaction.objects.order_by().values_list("tx_type", flat=True).distinct()}),
         Filter("status", "Status", "الحالة", "multi", field="status", choices=lambda: {
-            s: (s, s) for s in WalletTransaction.objects.order_by().values_list("status", flat=True).distinct()}),
+            s: (value_en(s), AR.get(s) or value_en(s))
+            for s in WalletTransaction.objects.order_by().values_list("status", flat=True).distinct()}),
         Filter("property", "Property", "العقار", "choice", field="property_slug", choices=lambda: {
             p.slug: (p.name, p.name_ar or p.name) for p in Property.objects.only("slug", "name", "name_ar")}),
         Filter("unlinked", "Not linked to a record", "غير مربوطة بعملية", "bool",
                apply=lambda qs, v: qs.filter(source_type="") if v in (True, "true", "1") else qs)]
+
+    chain_field = "chain_id"
 
     def base_queryset(self):
         # Only real chain transactions: an off-chain settlement carries the "offchain:<id>" marker.

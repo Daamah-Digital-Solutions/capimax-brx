@@ -545,12 +545,12 @@ class ChainTraceTests(TestCase):
         exc = ReconException.objects.get(key=f"ownership_diff:{h.pk}")
         self.assertTrue(exc.still_present)
         self.assertEqual((r1.checked, r1.matched), (1, 0))
-        with mock.patch("apps.chain.service.read_balance", side_effect=ConnectionError("rpc down")):
+        with mock.patch("apps.chain.service.read_balance", side_effect=ConnectionError("rpc down")),                 mock.patch("apps.chain.service.read_total_supply", side_effect=ConnectionError("rpc down")):
             r2 = reconciliation.run(ReconciliationRun.Kind.ONCHAIN)
         exc.refresh_from_db()
         self.assertTrue(exc.still_present)                      # not cleared by a check that never happened
         self.assertEqual((r2.checked, r2.matched), (0, 0))      # nothing counted as matched
-        self.assertEqual(r2.summary.get("not_checked"), 1)
+        self.assertEqual(r2.summary.get("not_checked"), 2)      # the holding, and the contract's supply (M11)
 
     def _purchase(self):
         from decimal import Decimal

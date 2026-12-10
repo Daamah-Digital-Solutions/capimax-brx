@@ -24,7 +24,7 @@ const TABS: { key: string; en: string; ar: string; dataset: string; params: Quer
   // M10-C5: per wallet and property, the record next to what the chain holds
   { key: "reads", en: "Units: record vs blockchain", ar: "الوحدات: السجل مقابل البلوكشين", dataset: "chain_reads", params: {} },
   { key: "holdings", en: "Internal holdings (with wallet)", ar: "الحيازات الداخلية (مع المحفظة)", dataset: "holdings", params: { filters: { status: ["active"] } } },
-  { key: "chain", en: "Blockchain wallets", ar: "محافظ البلوك تشين", dataset: "chain_wallets", params: {} },
+  { key: "chain", en: "Blockchain wallets", ar: "محافظ البلوكشين", dataset: "chain_wallets", params: {} },
   { key: "runs", en: "On-chain checks", ar: "عمليات الفحص على البلوكشين", dataset: "recon_runs", params: { filters: { kind: ["onchain"] } } },
 ];
 

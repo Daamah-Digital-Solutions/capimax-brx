@@ -207,21 +207,21 @@ Capabilities:
 - [x] M10-D Download: wallet statement for any owner, currency, period
 
 ## M11 — Smart contracts, digital ownership & certificates (6 screens)
-- [ ] M11-S1 Smart contracts register
-- [ ] M11-S2 Contract profile
-- [ ] M11-S3 Blockchain transactions
-- [ ] M11-S4 Holdings reconciliation
-- [ ] M11-S5 Certificates register
-- [ ] M11-S6 Certificates follow-up list
-- [ ] M11-C1 Number of contracts and their states, linked properties; per contract: property, network, address, deploy date, version, units, audit report reference
-- [ ] M11-C2 Open the contract and its transactions in the network explorer directly
-- [ ] M11-C3 Mint / transfer / settlement ops: tx id, wallet addresses, quantity, date, execution status, internal record that created it
-- [ ] M11-C4 Internal holdings vs chain reconciliation report showing differences, pending and failed transactions
-- [ ] M11-C5 Test data separated from live operating reports
-- [ ] M11-C6 Certificates inventory; each linked to investor, property, purchase or unit-transfer transaction, with status and verification reference
-- [ ] M11-C7 Follow-up list for every completed investment without an issued certificate
-- [ ] M11-T Trace: certificate → purchase → on-chain issue tx → current holding
-- [ ] M11-D Download: contracts register, transactions, reconciliation report, certificates register
+- [x] M11-S1 Smart contracts register
+- [x] M11-S2 Contract profile
+- [x] M11-S3 Blockchain transactions
+- [x] M11-S4 Holdings reconciliation
+- [x] M11-S5 Certificates register
+- [x] M11-S6 Certificates follow-up list
+- [x] M11-C1 Number of contracts and their states, linked properties; per contract: property, network, address, deploy date, version, units, audit report reference
+- [x] M11-C2 Open the contract and its transactions in the network explorer directly
+- [x] M11-C3 Mint / transfer / settlement ops: tx id, wallet addresses, quantity, date, execution status, internal record that created it
+- [x] M11-C4 Internal holdings vs chain reconciliation report showing differences, pending and failed transactions
+- [x] M11-C5 Test data separated from live operating reports
+- [x] M11-C6 Certificates inventory; each linked to investor, property, purchase or unit-transfer transaction, with status and verification reference
+- [x] M11-C7 Follow-up list for every completed investment without an issued certificate
+- [x] M11-T Trace: certificate → purchase → on-chain issue tx → current holding
+- [x] M11-D Download: contracts register, transactions, reconciliation report, certificates register
 
 ## M12 — After-sales, requests & customer service (6 screens)
 - [ ] M12-S1 Installments & collection

@@ -58,7 +58,7 @@ _PATTERNS_AR = [
     (re.compile(r"^(?P<s>[a-z_]+) since (?P<d>.+)$"),
      lambda m: f"{_STATUS_AR.get(m['s'], m['s'].replace('_', ' '))} منذ {m['d']}"),
     (re.compile(r"^(?P<u>\S+) units \(free (?P<f>\S+)\)$"), lambda m: f"{m['u']} وحدة (منها {m['f']} حرة)"),
-    (re.compile(r"^(?P<u>\S+) on-chain$"), lambda m: f"{m['u']} على البلوك تشين"),
+    (re.compile(r"^(?P<u>\S+) on-chain$"), lambda m: f"{m['u']} على البلوكشين"),
     (re.compile(r"^(?P<n>\d+) payments confirmed$"), lambda m: f"{m['n']} دفعات مؤكدة"),
 ]
 
@@ -334,13 +334,13 @@ def _certificates(c: _Collector):
     Investment = apps.get_model("investments", "Investment")
     qs = (Investment.objects.filter(payment_status="completed", refunded_at__isnull=True)
           .annotate(n=Count("certificates")).filter(n=0).select_related("user", "property"))
-    c.checked += Investment.objects.filter(payment_status="completed").count()
+    c.checked += Investment.objects.filter(payment_status="completed", refunded_at__isnull=True).count()
     for inv in qs:
         c.add(K.PENDING_CERTIFICATE, inv.pk, subject=inv, party=inv.user, prop=inv.property,
               amount=inv.amount_invested, expected="certificate issued", actual="no certificate")
 
 
-def _contract_state(token):
+def _contract_state(token, c=None, pending=None):
     """C14: read the contract's own state (pause switch, units issued, cap) into its ContractCheck.
     Written only from a successful read; a failed read keeps the last real values + the error."""
     from apps.chain import service as chain
@@ -359,11 +359,71 @@ def _contract_state(token):
     except Exception as exc:  # RPC down / wrong network: last real values stay, the error is shown
         rec.check_error = f"{type(exc).__name__}"[:160]
         rec.save(update_fields=["check_error", "updated_at"])
+        if c is not None:   # not read: an open supply difference stays open
+            c.unchecked.add(f"{K.OWNERSHIP_DIFF}:contract:{token.pk}"[:160])
         return
     rec.paused, rec.has_pause_switch = paused, paused is not None
     rec.onchain_supply, rec.max_supply = int(supply), (int(cap) if cap is not None else None)
     rec.checked_at, rec.check_error = timezone.now(), ""
     rec.save()
+    if c is not None:
+        _contract_supply(c, token, int(supply), rec, pending)
+
+
+def _held_units(token) -> int:
+    from django.db.models import Sum
+
+    OwnershipToken = apps.get_model("wallets", "OwnershipToken")
+    return int(OwnershipToken.objects.filter(property_id=token.property.slug, status="active")
+               .aggregate(s=Sum("token_amount"))["s"] or 0)
+
+
+CONTRACT_RECHECK_SECONDS = 2   # a purchase is minted a moment before its holding is saved
+
+
+def _contract_supply(c: _Collector, token, supply: int, rec=None, pending=None):
+    """M11-C4: the units issued on a property's contract against the units its holders own in the record
+    (listed units included — they stay in the seller's wallet, only locked in the record). Units minted that
+    no holding owns (or holdings the contract never issued) are an ownership difference on the contract
+    itself. A difference is not flagged on this read: see _recheck_contracts."""
+    c.checked += 1
+    if supply == _held_units(token):
+        return
+    if pending is not None:          # read again with the others, after one wait
+        pending.append((token, rec, supply))
+        return
+    _recheck_contracts(c, [(token, rec, supply)])
+
+
+def _recheck_contracts(c: _Collector, pending):
+    """A purchase is minted on the chain a moment before its holding is saved: every contract that differed
+    is read again after one short wait, and flagged only if it still differs."""
+    import time
+
+    from django.conf import settings
+
+    from apps.chain import service as chain
+
+    if not pending:
+        return
+    time.sleep(getattr(settings, "CONTROL_CONTRACT_RECHECK_SECONDS", CONTRACT_RECHECK_SECONDS))
+    for token, rec, supply in pending:
+        try:
+            again = int(chain.read_total_supply(token.deployed_contract_address))
+        except Exception:  # noqa: BLE001 — the first read stands
+            again = supply
+        supply, held = again, _held_units(token)
+        if rec is not None and rec.onchain_supply != supply:
+            rec.onchain_supply = supply
+            rec.save(update_fields=["onchain_supply", "updated_at"])
+        _flag_contract(c, token, supply, held)
+
+
+def _flag_contract(c: _Collector, token, supply: int, held: int):
+    if supply != held:
+        c.add(K.OWNERSHIP_DIFF, f"contract:{token.pk}", subject=token, prop=token.property,
+              expected=f"{held} units held in the record", actual=f"{supply} issued on the contract",
+              details={"contract": token.deployed_contract_address, "difference": supply - held})
 
 
 def _onchain(c: _Collector):
@@ -376,8 +436,10 @@ def _onchain(c: _Collector):
     OwnershipToken = apps.get_model("wallets", "OwnershipToken")
     tokens = list(TokenMetadata.objects.exclude(deployed_contract_address="").select_related("property"))
     contracts = {t.property.slug: t.deployed_contract_address for t in tokens}
+    pending = []
     for t in tokens:
-        _contract_state(t)
+        _contract_state(t, c, pending)
+    _recheck_contracts(c, pending)
     from .models import ChainBalanceRead
 
     # a contract no longer deployed is not read any more: its old readings go

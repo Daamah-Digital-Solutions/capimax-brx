@@ -420,7 +420,7 @@ class Contracts(Dataset):
         Col("standard", "Standard", "المعيار", annot=Value("ERC-20"), default=False,
             description_en="PropertyToken — ERC-20 with roles and pause (the contract the platform deploys).",
             description_ar="PropertyToken — ERC-20 مع الأدوار والإيقاف المؤقت (العقد الذي تنشره المنصة)."),
-        Col("version", "Version", "الإصدار", type="int", default=False,
+        Col("version", "Version", "الإصدار", type="int",
             annot=Func(Coalesce(F("previous_deployments"), Value([], output_field=JSONField())),
                        function="jsonb_array_length", output_field=IntegerField()) + 1,
             description_en="1 for the property's first contract; +1 for each earlier deployment it replaced "
@@ -428,14 +428,30 @@ class Contracts(Dataset):
             description_ar="1 لأول عقد للعقار، ويزيد 1 لكل نشر سابق حلّ محله (مثل عقد الشبكة التجريبية قبل الرئيسية)."),
         Col("deployed", "Deployed", "تاريخ النشر", type="datetime", field="deployed_at"),
         Col("tx", "Deployment tx", "معاملة النشر", type="hash", field="deployment_tx"),
-        Col("supply", "Units in the register", "الوحدات في السجل", type="int", field="total_supply",
-            description_en="Units the platform recorded for the contract (its database).",
-            description_ar="الوحدات التي سجلتها المنصة للعقد (قاعدة بياناتها)."),
+        Col("supply", "Units offered", "الوحدات المطروحة", type="int", field="total_supply",
+            description_en="The property's offering: the units that can be issued on this contract.",
+            description_ar="طرح العقار: الوحدات التي يمكن إصدارها على هذا العقد."),
+        # M11-C1: the units the platform's record says exist on the contract — every active holding of the
+        # property (listed units included: they sit in escrow on the same contract)
+        Col("held", "Units held", "الوحدات المملوكة", type="int",
+            annot=sub_sum(OwnershipToken, "property_id", "token_amount", out=IntegerField(), on="property__slug",
+                          status="active"),
+            description_en="Units of the property held now in the platform's record (all holders, listed units "
+                           "included — they stay in the seller's wallet, locked in the record).",
+            description_ar="وحدات العقار المملوكة حالياً في سجل المنصة (كل المالكين، والوحدات المعروضة للبيع ضمنها)."),
         # C14: what the contract itself said at its last successful read (nightly reconciliation).
         Col("onchain_supply", "On-chain units", "وحدات البلوكشين", type="int",
             field="control_check__onchain_supply",
             description_en="totalSupply() read from the contract at the last check; empty until it has been read.",
             description_ar="totalSupply() مقروءة من العقد عند آخر فحص؛ فارغة حتى تُقرأ."),
+        Col("supply_diff", "On-chain minus record", "البلوكشين ناقص السجل", type="int",
+            annot=ExpressionWrapper(F("control_check__onchain_supply") - sub_sum(
+                OwnershipToken, "property_id", "token_amount", out=IntegerField(), on="property__slug",
+                status="active"), output_field=IntegerField()),
+            description_en="Units issued on the contract (last read) less the units held in the record; empty "
+                           "until the contract has been read. Anything but 0 is an ownership difference.",
+            description_ar="الوحدات الصادرة على العقد (آخر قراءة) ناقص الوحدات المملوكة في السجل؛ فارغة حتى يُقرأ "
+                           "العقد. أي قيمة غير 0 فرق في الملكية."),
         Col("max_supply", "Maximum units (cap)", "الحد الأقصى للوحدات", type="int", field="control_check__max_supply",
             default=False),
         Col("state", "State", "الحالة", type="status", annot=Case(
@@ -452,6 +468,8 @@ class Contracts(Dataset):
         Col("audit_ref", "Audit report", "تقرير التدقيق", field="control_check__audit_report_ref",
             description_en="The security audit report of the contract, as entered from the auditor's report.",
             description_ar="تقرير التدقيق الأمني للعقد كما أُدخل من تقرير المدقق."),
+        Col("audit_url", "Audit report link", "رابط تقرير التدقيق", field="control_check__audit_report_url",
+            default=False),
         Col("explorer", "Explorer link", "رابط المستكشف", default=False, annot=Concat(
             Case(When(deployment_chain_id=56, then=Value("https://bscscan.com/address/")),
                  default=Value("https://testnet.bscscan.com/address/"), output_field=CharField()),
@@ -465,10 +483,14 @@ class Contracts(Dataset):
                choices={"active": ("Active", "نشط"), "paused": ("Paused", "موقوف مؤقتاً"),
                         "no_pause_switch": ("Active (no pause switch)", "نشط (بلا زر إيقاف)"),
                         "not_checked": ("Not read yet", "لم يُقرأ بعد")}),
-        Filter("supply_differs", "On-chain units differ from the register", "وحدات البلوكشين تختلف عن السجل", "bool",
+        # bug fix: the units issued on the contract are compared with the units held in the record — not with
+        # the offering, which every contract not sold out would "differ" from
+        Filter("supply_differs", "On-chain units differ from the record", "وحدات البلوكشين تختلف عن السجل", "bool",
                apply=lambda qs, v: qs.filter(control_check__onchain_supply__isnull=False).exclude(
-                   control_check__onchain_supply=F("total_supply")) if v in (True, "true", "1") else qs),
+                   _a_supply_diff=0) if v in (True, "true", "1") else qs),
     ]
+
+    chain_field = "deployment_chain_id"
 
     def base_queryset(self):
         return TokenMetadata.objects.exclude(deployed_contract_address="").select_related("property", "control_check")

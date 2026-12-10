@@ -20,6 +20,7 @@ SENSITIVE_COLUMNS = {
     ("beneficiaries", "relationship"): "personal", ("family_accounts", "relationship"): "personal",
     ("wallets", "address"): "personal", ("holdings", "wallet"): "personal",
     ("chain_txs", "wallet"): "personal", ("chain_txs", "hash"): "personal",
+    ("chain_txs", "counterparty"): "personal",   # M11: the other client's wallet, as masked as the first
     ("chain_wallets", "address"): "personal", ("transfers", "tx"): "personal",
     ("secondary_deals", "tx"): "personal", ("lp_deals", "tx"): "personal", ("lp_transactions", "hash"): "personal",
     ("withdrawals", "payout_ref"): "bank",

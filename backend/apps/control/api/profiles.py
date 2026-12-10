@@ -179,6 +179,30 @@ RELATED = {
         ("certificates", "certificates", lambda o: {"investment_id": o.pk}),
         ("commissions", "commissions", lambda o: {"investment_id": o.pk}),
         *_trace("investments.investment"),
+        # M11-T: the buyer's holding of the property now, and every chain movement of it in their wallet —
+        # the issue of a resale or a gift is the deal's or the transfer's, not the purchase's
+        ("holdings", "holdings", lambda o: {"wallet__user_id": o.user_id, "property_id": o.property.slug}),
+        ("holder_chain_txs", "chain_txs", lambda o: {"wallet__user_id": o.user_id, "property_slug": o.property.slug}),
+    ],
+    # M11-S2: a contract → its chain movements, the holders and what the chain holds for them, the certificates
+    # of its property, and the differences found on it
+    "contract": [
+        ("chain_txs", "chain_txs", lambda o: {"property_slug": o.property.slug}),
+        ("holdings", "holdings", lambda o: {"property_id": o.property.slug}),
+        ("chain_reads", "chain_reads", lambda o: {"property_slug": o.property.slug}),
+        ("certificates", "certificates", lambda o: {"property_id": o.property_id}),
+        ("exceptions", "exceptions", lambda o: {"subject_type": "properties.tokenmetadata", "subject_id": str(o.pk)}),
+        ("property_diffs", "exceptions", lambda o: {"property_id": o.property_id, "kind": "ownership_diff"}),
+    ],
+    # M11-T: a certificate → its purchase or transfer → the chain movements that issued its units → the holding now
+    "certificate": [
+        ("purchase", "purchases", lambda o: {"pk": o.investment_id} if o.investment_id else None),
+        ("transfer", "transfers", lambda o: {"pk": o.transfer_id} if o.transfer_id else None),
+        ("issue_txs", "chain_txs", lambda o: _certificate_issue(o)),
+        ("holder_chain_txs", "chain_txs", lambda o: {"wallet__user_id": o.user_id, "property_slug": o.property.slug}
+         if o.property_id else None),
+        ("holdings", "holdings", lambda o: {"wallet__user_id": o.user_id, "property_id": o.property.slug}
+         if o.property_id else None),
     ],
     "payment": [("events", "gateway_events", lambda o: {"payment_id": o.pk}),
                 ("wallet_entries", "wallet_entries", lambda o: {"source_type": "payments.payment", "source_id": str(o.pk)}),
@@ -236,13 +260,35 @@ RELATED = {
          lambda o: {"source_type": "secondary_market.secondarymarketlisting", "source_id": str(o.pk)}),
         *_trace("secondary_market.secondarymarketlisting"),
     ],
-    "transfer": [("certificates", "certificates", lambda o: {"transfer_id": o.pk})],
+    "transfer": [("certificates", "certificates", lambda o: {"transfer_id": o.pk}),
+                 ("chain_txs", "chain_txs", lambda o: {"source_type": "transfers.unittransfer", "source_id": str(o.pk)})],
 }
 
 
 # Two sections of one profile can read the same list (sold / bought, sent / received): their
 # own titles keep them apart.
+def _certificate_issue(cert):
+    """M11-T: the blockchain transaction that put a certificate's units in its holder's wallet. A unit transfer
+    (gift, family, estate) is checked first — its certificate also carries the cost record the transfer
+    wrote. Units bought on a market moved in the deal, under the holder's own movements: no issue here."""
+    from apps.investments.models import PLAN_SPLIT_METHOD, RESALE_PAYMENT_METHODS
+
+    if cert.transfer_id:
+        return {"source_type": "transfers.unittransfer", "source_id": str(cert.transfer_id),
+                "wallet__user_id": cert.user_id}
+    if cert.investment_id and cert.investment.payment_method not in (*RESALE_PAYMENT_METHODS, PLAN_SPLIT_METHOD):
+        return {"source_type": "investments.investment", "source_id": str(cert.investment_id)}
+    return None
+
+
 SECTION_TITLES = {
+    # M11-T
+    "holder_chain_txs": ("Blockchain movements of these units (buyer's wallet)", "حركات هذه الوحدات على البلوكشين (محفظة المشتري)"),
+    "issue_txs": ("The transaction that issued its units", "المعاملة التي أصدرت وحداتها"),
+    "property_diffs": ("Ownership differences on this property (contract and wallets, resolved included)",
+                       "فروقات الملكية على هذا العقار (العقد والمحافظ، شاملة المحلولة)"),
+    "purchase": ("The purchase it certifies", "عملية الشراء التي تثبتها"),
+    "transfer": ("The unit transfer it certifies", "تحويل الوحدات الذي تثبته"),
     "documents": ("Documents & verification", "المستندات والتحقق"),   # M03-C1
     "bank_lines": ("Bank statement lines matched to it", "حركات كشف الحساب المطابقة له"),
     "sales": ("Sold on the secondary market", "المباع في السوق الثانوي"),
@@ -375,4 +421,5 @@ class ProfileView(ControlView):
             "entity": ent, "dataset": ds.key, "dataset_en": ds.en, "dataset_ar": ds.ar, "module": ds.module,
             "id": row["_id"], "ref": refs.ref(obj), "title": title, "fields": fields,
             "source": _source_link(obj), "resolved_from": resolved_from, "sections": sections,
+            "chain": row.get("_chain"),
         })

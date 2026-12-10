@@ -149,6 +149,7 @@ class Dataset:
     entity: str = ""                  # what one row is: "investment", "investor"… (profile route)
     id_field: str = "pk"
     date_field: str | None = None     # the period filter applies to this field
+    chain_field: str | None = None     # M11-C2: ORM path to the row's chain id — its explorer links open there
     property_field: str | None = None  # ORM path to Property (FK) or slug field ("slug:property_id")
     # A16: rows linked to a property only through their source record (e.g. a wallet movement):
     # a callable (properties queryset) -> Q. Used when there is no property_field.
@@ -669,6 +670,8 @@ def render_row(ds, obj, cols):
             if entity and lid not in (None, ""):
                 links[c.key] = {"entity": entity, "id": str(lid)}
     row["_links"] = links
+    if ds.chain_field:
+        row["_chain"] = _json(_raw_value(Col(key="_", en="", ar="", field=ds.chain_field), obj))
     if drills:
         row["_drills"] = drills
     ccy = {}

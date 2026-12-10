@@ -102,9 +102,9 @@ PDF_COLUMNS = {
                               "paid_at", "transfer_ref"),
     ("R-39", "withdrawals"): ("ref", "date", "amount", "currency", "method", "destination", "status", "processed",
                               "payout_ref"),
-    ("R-40", "contracts"): ("property", "address", "network", "standard", "deployed", "supply", "onchain_supply",
+    ("R-40", "contracts"): ("property", "address", "network", "version", "deployed", "held", "onchain_supply",
                             "state", "audit_ref"),
-    ("R-41", "chain_txs"): ("date", "hash", "type", "direction", "party", "property", "units", "amount", "status"),
+    ("R-41", "chain_txs"): ("date", "hash", "type", "wallet", "counterparty", "property", "units", "linked", "status"),
     ("R-42", "exceptions"): ("ref", "detected", "kind", "party", "property", "amount", "status", "assignee",
                              "age_days"),
     ("R-44", "developers"): ("company", "country", "status", "kyb", "projects", "properties", "sales", "credited",
@@ -515,18 +515,41 @@ LIBRARY: list[Report] = [
            "كل عقد ذكي للعقارات على البلوكشين: العقار والشبكة والعنوان والمعيار والإصدار والنشر والوحدات (السجل "
            "والبلوكشين) والحالة وتقرير التدقيق — والعقارات التي لا عقد لها بعد.",
            (Section("contracts", columns=C("property", "address", "network", "standard", "version", "deployed", "tx",
-                                           "supply", "onchain_supply", "state", "audit_ref", "explorer"),
+                                           "supply", "held", "onchain_supply", "supply_diff", "state", "audit_ref",
+                                           "explorer"),
                     use_period=False),
             Section("properties", "Properties without a smart contract", "عقارات بلا عقد ذكي",
                     columns=C("ref", "name", "country", "published", "supply"),
                     params={"filters": {"no_contract": True}}, use_period=False))),
     Report("R-41", "ownership", "Blockchain transactions", "معاملات البلوكشين",
            "Every on-chain transaction of client wallets.", "كل معاملات محافظ العملاء على البلوكشين.",
-           (Section("chain_txs"),)),
+           (Section("chain_txs", columns=C("date", "hash", "type", "direction", "wallet", "party", "counterparty",
+                                           "property", "units", "amount", "linked", "contract", "status", "block")),)),
     Report("R-42", "ownership", "Holdings reconciliation", "مطابقة الملكية",
-           "Differences between the ownership record and the blockchain, and the runs that checked them.",
-           "الفروقات بين سجل الملكية والبلوكشين وعمليات المطابقة التي فحصتها.",
-           (Section("exceptions", params={"filters": {"kind": ["ownership_diff"]}}, use_period=False),
+           "Differences between the ownership record and the blockchain — per contract and per wallet — the "
+           "settlements and purchases still pending or failed, and the runs that checked them.",
+           "الفروقات بين سجل الملكية والبلوكشين — لكل عقد ولكل محفظة — والتسويات وعمليات الشراء المعلقة أو "
+           "الفاشلة، وعمليات المطابقة التي فحصتها.",
+           (Section("exceptions", "Ownership differences (open)", "فروقات الملكية (المفتوحة)",
+                    params={"filters": {"kind": ["ownership_diff"], "open_only": True}}, use_period=False),
+            Section("contracts", "Per contract: issued on-chain against held in the record",
+                    "لكل عقد: الصادر على البلوكشين مقابل المملوك في السجل", use_period=False,
+                    columns=C("property", "address", "network", "held", "onchain_supply", "supply_diff", "checked",
+                              "state")),
+            Section("chain_reads", "Per wallet: record against blockchain (last check)",
+                    "لكل محفظة: السجل مقابل البلوكشين (آخر فحص)", use_period=False,
+                    columns=C("party", "wallet", "property", "record", "onchain", "difference", "matches", "read_at")),
+            Section("exceptions", "Settlements pending or failed (open)", "التسويات المعلقة أو الفاشلة (المفتوحة)",
+                    params={"filters": {"kind": ["settlement_failed"], "open_only": True}}, use_period=False),
+            Section("purchases", "Paid after the contract was deployed, not issued on-chain",
+                    "مدفوعة بعد نشر العقد ولم تصدر على البلوكشين", use_period=False,
+                    params={"filters": {"status": ["completed"], "issued_here": True, "on_chain": False,
+                                        "has_contract": True}},
+                    columns=C("ref", "date", "investor", "property", "channel", "units", "value", "minted")),
+            Section("purchases", "Purchases pending or failed (refunds apart)",
+                    "عمليات الشراء المعلقة أو الفاشلة (دون المستردة)",
+                    params={"filters": {"status": ["pending", "processing", "failed"], "refunded": False}},
+                    columns=C("ref", "date", "investor", "property", "channel", "units", "value", "status")),
             Section("recon_runs", "On-chain reconciliation runs", "عمليات مطابقة البلوكشين",
                     params={"filters": {"kind": ["onchain"]}}))),
     Report("R-43", "ownership", "Certificates issued & pending", "الشهادات الصادرة والمعلقة",
@@ -1230,6 +1253,13 @@ def _cellv(v, c, lang):
     return _label(v, c, lang)
 
 
+def _sheet_name(title: str) -> str:
+    """Excel refuses : \\ / ? * [ ] in a sheet name (and more than 31 characters)."""
+    for ch in ":\\/?*[]":
+        title = title.replace(ch, " -" if ch == ":" else " ")
+    return " ".join(title.split())[:28].strip(" '") or "Sheet"
+
+
 def _xlsx(parts, meta, lang, who):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -1255,12 +1285,14 @@ def _xlsx(parts, meta, lang, who):
             ws.append([t_ar if ar else t_en, len(rows)])
         ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 34, 60
     head_fill, head_font = PatternFill("solid", fgColor="0A2928"), Font(bold=True, color="FFFFFF")
-    used = set()
+    used = {first.title.lower()}
     for t_en, t_ar, cols, rows, totals, _p in parts:
-        name = (t_ar if ar else t_en)[:28]
-        while name in used:
-            name = name[:26] + "_" + str(len(used))
-        used.add(name)
+        name = base = _sheet_name(t_ar if ar else t_en)
+        n = 1
+        while name.lower() in used:          # Excel compares sheet names case-blind
+            n += 1
+            name = f"{base[:24]}_{n}"
+        used.add(name.lower())
         ws = wb.create_sheet(name)
         if ar:
             ws.sheet_view.rightToLeft = True

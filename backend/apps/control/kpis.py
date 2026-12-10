@@ -280,8 +280,10 @@ KPIS: list[Kpi] = [
         "عمليات شراء مكتملة لم تصدر لها شهادة ملكية بعد، الآن.", "count",
         Spec("pending_certificates", mode="stock")),
     Kpi("K-36", "quality", "Ownership differences", "فروقات الملكية",
-        "Open differences between the platform's ownership record and the blockchain, now.",
-        "الفروقات المفتوحة بين سجل الملكية في المنصة والبلوكتشين، الآن.", "count",
+        "Open differences between the platform's ownership record and the blockchain, now — per wallet and per "
+        "contract (one cause, such as units minted outside the record, can show on both).",
+        "الفروقات المفتوحة بين سجل الملكية في المنصة والبلوكشين، الآن — لكل محفظة ولكل عقد (سبب واحد، مثل وحدات "
+        "صادرة خارج السجل، قد يظهر في الاثنين).", "count",
         Spec("exceptions", params={"filters": {"open_only": True, "kind": ["ownership_diff"]}}, mode="stock")),
 ]
 

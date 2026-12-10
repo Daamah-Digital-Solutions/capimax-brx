@@ -167,12 +167,12 @@ export const MODULES: Module[] = [
   },
   {
     code: "M11",
-    short: ["Blockchain", "البلوك تشين"],
+    short: ["Blockchain", "البلوكشين"],
     icon: Link2,
     screens: [
       s("M11-S1", "Smart contracts register", "سجل العقود الذكية"),
       s("M11-S2", "Contract profile", "ملف العقد", "/control/pick/contract"),
-      s("M11-S3", "Blockchain transactions", "معاملات البلوك تشين"),
+      s("M11-S3", "Blockchain transactions", "معاملات البلوكشين"),
       s("M11-S4", "Holdings reconciliation", "مطابقة الحيازات"),
       s("M11-S5", "Certificates register", "سجل الشهادات"),
       s("M11-S6", "Certificates follow-up list", "قائمة متابعة الشهادات"),
@@ -440,7 +440,7 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
       t("runs", "recon_runs", "Reconciliation runs", "عمليات المطابقة", { filters: { kind: ["gateway"] } }),
     ],
   },
-  "M10-S1": { intro_en: "Client wallets: balance, available and reserved.", intro_ar: "محافظ العملاء: الرصيد والمتاح والمحجوز.", tabs: [t("wallets", "wallets"), t("chain", "chain_wallets", "Blockchain wallets", "محافظ البلوك تشين")] },
+  "M10-S1": { intro_en: "Client wallets: balance, available and reserved.", intro_ar: "محافظ العملاء: الرصيد والمتاح والمحجوز.", tabs: [t("wallets", "wallets"), t("chain", "chain_wallets", "Blockchain wallets", "محافظ البلوكشين")] },
   "M10-S3": {
     intro_en: "Every credit and debit entry with its reference and the transaction that created it.",
     intro_ar: "كل قيود الإضافة والخصم بمرجعها والمعاملة التي أنشأتها.",
@@ -454,12 +454,15 @@ export const DATA_SCREENS: Record<string, DataScreen> = {
   },
   "M11-S4": {
     intro_en: "Internal holdings against the chain: differences, pending and failed transactions.",
-    intro_ar: "الحيازات الداخلية مقابل البلوك تشين: الفروقات والمعاملات المعلقة والفاشلة.",
+    intro_ar: "الحيازات الداخلية مقابل البلوكشين: الفروقات والمعاملات المعلقة والفاشلة.",
     tabs: [
       t("diff", "exceptions", "Ownership differences", "فروقات الملكية", { filters: { kind: ["ownership_diff", "settlement_failed"] } }, "exceptions"),
       t("holdings", "holdings", "Internal holdings", "الحيازات الداخلية"),
-      t("not_minted", "purchases", "Completed but not issued on-chain", "مكتملة ولم تصدر على البلوكشين", { filters: { status: ["completed"], minted: false } }),
-      t("failed", "purchases", "Pending / failed purchases", "عمليات شراء معلقة أو فاشلة", { filters: { status: ["pending", "processing", "failed"] } }),
+      t("reads", "chain_reads", "Per wallet: record vs blockchain", "لكل محفظة: السجل مقابل البلوكشين"),
+      t("contracts", "contracts", "Per contract: issued vs held", "لكل عقد: الصادر مقابل المملوك"),
+      t("not_minted", "purchases", "Paid, units not issued", "مدفوعة ولم تصدر وحداتها", { filters: { status: ["completed"], minted: false } }),
+      t("not_on_chain", "purchases", "Paid after the contract, not issued on-chain", "مدفوعة بعد نشر العقد ولم تصدر على البلوكشين", { filters: { status: ["completed"], issued_here: true, on_chain: false, has_contract: true } }),
+      t("failed", "purchases", "Pending / failed purchases (refunds apart)", "عمليات شراء معلقة أو فاشلة (دون المستردة)", { filters: { status: ["pending", "processing", "failed"], refunded: false } }),
       t("txs", "chain_txs", "Recorded on-chain transactions", "المعاملات المسجلة على البلوكشين"),
       t("runs", "recon_runs", "Reconciliation runs", "عمليات المطابقة", { filters: { kind: ["onchain"] } }),
     ],

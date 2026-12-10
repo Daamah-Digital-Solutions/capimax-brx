@@ -95,7 +95,7 @@ AR = {
     "test": "تجريبي", "transfer": "تحويل", "transfer_fee": "رسوم تحويل / هدية", "withdrawal": "سحب",
     "withdrawal_fee": "رسوم سحب", "withdrawal_refund": "استرداد سحب",
     # reconciliation runs
-    "gateway": "تسوية بوابة الدفع", "ledger": "دفتر المحافظ", "onchain": "الملكية على البلوكتشين",
+    "gateway": "تسوية بوابة الدفع", "ledger": "دفتر المحافظ", "onchain": "الملكية على البلوكشين",
     # platform accounts
     "client": "أموال العملاء", "operating": "تشغيلي", "payouts": "مدفوعات للأطراف",
     # parties, projects, properties

@@ -40,7 +40,7 @@ const KIND_NOTE: Record<string, [string, string]> = {
   gateway: ["Card and crypto gateway events against the payments they confirm — duplicates, reversals, amounts.", "أحداث بوابات البطاقات والعملات الرقمية مقابل الدفعات التي تؤكدها — التكرار والاسترجاع والمبالغ."],
   bank: ["Bank statement lines against bank top-ups and payouts, both ways.", "قيود كشوف البنك مقابل الشحن والصرف البنكي، في الاتجاهين."],
   ledger: ["Every wallet balance against the sum of its own entries.", "رصيد كل محفظة مقابل مجموع حركاتها."],
-  onchain: ["Platform holdings against the token balances on the blockchain.", "ملكيات المنصة مقابل أرصدة التوكن على البلوكتشين."],
+  onchain: ["Platform holdings against the token balances on the blockchain.", "ملكيات المنصة مقابل أرصدة التوكن على البلوكشين."],
   certificates: ["Every completed investment has its ownership certificate.", "لكل استثمار مكتمل شهادة ملكية."],
   operations: ["Overdue installments, unlinked payments and transactions that did not settle.", "الأقساط المتأخرة والدفعات غير المرتبطة والعمليات التي لم تُسوَّ."],
 };
@@ -143,7 +143,7 @@ export default function ReconciliationPage() {
         title={L("Reconciliation", "المطابقة")}
         intro={L(
           "Six independent checks compare what the platform recorded with what the gateways, the banks, the wallets and the blockchain say. They run every night; run them now at any time. Each difference becomes an exception with an owner until it is resolved.",
-          "ستة فحوص مستقلة تقارن ما سجلته المنصة بما تقوله بوابات الدفع والبنوك والمحافظ والبلوكتشين. تعمل كل ليلة، ويمكن تشغيلها الآن في أي وقت. كل فرق يصبح استثناءً له مسؤول حتى يُحل.",
+          "ستة فحوص مستقلة تقارن ما سجلته المنصة بما تقوله بوابات الدفع والبنوك والمحافظ والبلوكشين. تعمل كل ليلة، ويمكن تشغيلها الآن في أي وقت. كل فرق يصبح استثناءً له مسؤول حتى يُحل.",
         )}
         actions={
           canRun ? (

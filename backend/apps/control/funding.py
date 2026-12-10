@@ -102,7 +102,7 @@ def _period(pack: FundingPack):
     return {"from": pack.period_start.isoformat(), "to": pack.period_end.isoformat()}
 
 
-RECON_AR = {"gateway": "بوابات الدفع", "bank": "البنك", "ledger": "دفتر المحافظ", "onchain": "الحيازات على البلوكتشين",
+RECON_AR = {"gateway": "بوابات الدفع", "bank": "البنك", "ledger": "دفتر المحافظ", "onchain": "الحيازات على البلوكشين",
             "certificates": "الشهادات", "operations": "العمليات"}
 
 

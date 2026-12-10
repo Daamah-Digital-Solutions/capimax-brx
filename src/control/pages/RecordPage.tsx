@@ -48,6 +48,7 @@ interface Profile {
   fields: ProfileField[];
   source: { entity: string; id: string; ref?: string; dataset?: string } | null;
   resolved_from: { entity: string; id: string; ref?: string } | null;
+  chain?: number | null;   // M11-C2: the record's own network, for its explorer links
   sections: { key: string; dataset: string; en: string; ar: string; module: string; pin: Record<string, unknown>; total: number; totals: Record<string, unknown> }[];
 }
 
@@ -200,7 +201,7 @@ export default function RecordPage() {
                   </dt>
                   <dd className="break-words text-[14px] font-semibold text-cc-ink-900 [overflow-wrap:anywhere]">
                     <CellValue col={asCol(f)} value={f.value}
-                      row={f.link || f.currency || f.drill ? ({ _id: p.id, _links: f.link ? { [f.key]: f.link } : {},
+                      row={f.link || f.currency || f.drill || p.chain != null ? ({ _id: p.id, _chain: p.chain, _links: f.link ? { [f.key]: f.link } : {},
                                                      _ccy: f.currency ? { [f.key]: f.currency } : undefined,
                                                      _drills: f.drill ? { [f.key]: f.drill } : undefined } as Row) : undefined} />
                   </dd>

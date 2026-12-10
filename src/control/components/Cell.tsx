@@ -28,11 +28,15 @@ function CopyBtn({ text }: { text: string }) {
   );
 }
 
+const EXPLORERS: Record<number, string> = { 56: "https://bscscan.com", 97: "https://testnet.bscscan.com" };
+
 /** A hash or address: shortened, copyable, with an explorer link — and, when `to` is given, the
  * short text itself opens the record (kept apart so no link sits inside another). */
-export function ChainValue({ value, to }: { value: string; to?: string }) {
+export function ChainValue({ value, to, chain }: { value: string; to?: string; chain?: unknown }) {
   const { me, L } = useControl();
-  const base = me?.explorer || "https://testnet.bscscan.com";
+  // M11-C2: a contract or transaction opens on the network it lives on (a testnet one stays on the testnet
+  // explorer after a mainnet switch); without a chain id, the platform's network
+  const base = EXPLORERS[Number(chain)] || me?.explorer || "https://testnet.bscscan.com";
   const href = TX.test(value) ? `${base}/tx/${value}` : ADDR.test(value) ? `${base}/address/${value}` : null;
   return (
     <span className="inline-flex items-center gap-1.5 font-mono text-[12px]" dir="ltr">
@@ -50,7 +54,7 @@ export function ChainValue({ value, to }: { value: string; to?: string }) {
           target="_blank"
           rel="noreferrer"
           onClick={(e) => e.stopPropagation()}
-          title={L("Open in the block explorer", "فتح في مستكشف البلوكتشين")}
+          title={L("Open in the block explorer", "فتح في مستكشف البلوكشين")}
           className="text-cc-green-600 hover:text-cc-green-700"
         >
           <ExternalLink className="h-3 w-3" />
@@ -107,7 +111,7 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
     }
     case "hash":
     case "address":
-      if (!col.masked) return <ChainValue value={s} to={link ? recordPath(link.entity, link.id) : undefined} />;
+      if (!col.masked) return <ChainValue value={s} to={link ? recordPath(link.entity, link.id) : undefined} chain={row?._chain} />;
       content = <span className="font-mono text-xs">{s}</span>;
       break;
     case "ref":

@@ -1327,8 +1327,112 @@ Tests: `test_m10_review.py` (20). `test_reporting` now expects R-54 in the libra
 Kept honest:
 - A plan handed over whole keeps no earlier holder, so an installment paid by card before a handover
   names no counterparty.
-- Arabic spells blockchain three ways across the app. This module's text uses "البلوكشين"; the rest is
-  for M11.
+- Arabic spells blockchain three ways across the app. This module's text uses "البلوكشين"; M11 made
+  it the same across the Control Center.
+
+### M11 — Smart contracts, digital ownership & certificates (proposal p. 12; 2026-12-10)
+Gap review against the proposal, each point checked against the code before fixing. Result: 5 of 15
+items met (S5, S6, C5, C6, C7), 10 partly. What was done:
+
+1. **Contracts register (S1, C1).**
+   - The register compared the units on the blockchain with the property's offering (50,000 here), so a
+     contract not sold out always read as a difference. It now compares them with the units held in the
+     record: every active holding, listed units included (on-chain they stay in the seller's wallet,
+     only locked in the record). New columns "Units held" and "On-chain minus record"; the "Supply
+     differs" filter uses them.
+   - Version (1 for the first contract, +1 per earlier deployment it replaced) and the explorer link
+     are shown by default; the audit report link is a column.
+2. **Explorer links per network (C2).** Each row carries its own network: a testnet contract or
+   transaction opens on testnet.bscscan.com and a mainnet one on bscscan.com, whatever network the
+   platform runs on now. The record page uses the record's own network the same way.
+3. **Blockchain transactions (S3, C3).** Operation and status filters read in words in both languages;
+   the other wallet of a transfer is personal data (masked, and not searchable, for roles that see
+   personal data masked). Migration control 0017 fills the units of older market-deal transfers
+   from the deal they belong to, only when the deal completed within ten minutes of the transfer
+   (locally 12 rows filled; the 2 June mints with no source stay empty).
+4. **Holdings reconciliation (S4, C4).**
+   - The on-chain check now also compares each contract's units with the units held in the record and
+     raises an ownership difference on the contract itself. A difference is read again after a short
+     wait (a purchase is minted a moment before its holding is saved) and flagged only if still there;
+     one wait covers every contract that differed.
+     A contract the RPC cannot read keeps its open difference.
+   - S4 tabs: per wallet (record against blockchain), per contract, and "Paid after the contract was
+     deployed, not issued on-chain". That list leaves out purchases made before the contract was
+     deployed or on another network (they settle in the ledger by design; their units reach the chain
+     by the holdings sync, checked per wallet and per contract). A contract with no deployment date
+     lists them rather than hide them.
+   - "Pending / failed purchases" keeps refunds apart (a refund marks the purchase failed).
+   - The certificate check counts only the purchases it checks (refunded ones are not).
+5. **Contract profile (S2).** Its blockchain transactions, holdings, readings per wallet, certificates,
+   its own difference and every ownership difference on its property (contract and wallets).
+6. **Trace (T).** Certificate → the purchase (or unit transfer) it certifies → the transaction that
+   issued its units (a gift, family or estate certificate: the transfer's delivery to the holder; units
+   bought on a market moved in the deal, shown under the holder's movements) → the holder's movements of
+   that property → the holding now. A purchase shows its
+   holding and the buyer's movements; a unit transfer shows its blockchain transactions.
+7. **Reports (D).**
+   - R-40 adds units held and the difference; its PDF prints held next to on-chain, not the offering.
+   - R-41 has explicit columns; its PDF adds wallet, other wallet and linked record.
+   - R-42 sections: open ownership differences; per contract; per wallet; open settlements pending or
+     failed; paid after the contract, not issued; purchases pending or failed (refunds apart); runs.
+   - Excel sheet names drop the characters Excel refuses (":" and others) and stay unique whatever the
+     case. This also fixes R-44's Excel download (M03), which failed on its "Developers: approved, …"
+     sections.
+8. **Wording.** "Smart contract" as the record type; Arabic spells blockchain "البلوكشين" across the
+   Control Center (backend and screens). The investor-facing PDFs (`apps/reports/doc_strings.py`) are
+   left as they are.
+
+Locally the on-chain check found a real difference: Marina Bay Tower's contract has 19 units issued
+against 17 held. Every wallet reading matches; the 2 units are the two June mints with no source
+record. The difference is open on the contract (CTR-2), as it should be. Three completed purchases
+without a certificate (S6) are local test data created directly in the database, not by the platform's
+purchase flow, which issues the certificate.
+
+**Independent review, round 1** (a read-only reviewer, given the code and not this write-up). No high
+findings. It confirmed that the units issued on a contract should equal the units held (no pre-mint;
+supply changes only by mint and clawback; transfers, splits, handovers, family and estate moves only
+move units). It found:
+- **"Paid, not issued on-chain" listed purchases settled in the ledger by design (medium).** Bought
+  before the contract was deployed, or the contract on another network. Fixed as above.
+- **The record page ignored the record's network (medium).** Fixed as above.
+- **Low:**
+  - R-42 listed resolved settlement failures and differences; it now lists open ones.
+  - Refunds counted as failed purchases.
+  - The R-40 PDF still compared with the offering.
+  - A purchase being minted while the check reads could raise a short-lived difference.
+  - One cause can show as two differences (wallet and contract); K-36 now says so.
+- **Nits:** the contract profile showed only its own difference (now also its property's); the
+  description of listed units.
+
+All fixed and tested.
+
+**Independent review, round 2** (the round-one fixes):
+- **A gift, family or estate certificate pointed its issuing transaction at the cost record the
+  transfer writes (medium)**, and a market buyer's at its cost record; both showed 0. The transfer now
+  comes first, on the holder's side; a market purchase shows its movements instead.
+- **Low:** one wait per differing contract (now one for all); real waits in tests; the sheet-name loop
+  could repeat a taken name (now counts up, case-blind, never ends on a quote).
+- **Nit:** the property's differences include resolved ones; the title says so.
+
+All fixed and tested.
+
+Tests: `test_m11_review.py` (21). `test_backend_review` expects the contract as a second "not
+checked" item when the RPC is down; `test_reporting` checks the shorter "Units held" header.
+- Full run, final: **936 OK** (12 apps).
+- Mutation checks: 12/12 on the first fixes, 9/9 and 1/1 (sheet names) on round one, 8/8 on round two.
+  Each run had survivors until the tests were strengthened: a sold holding in the supply test, a second
+  chain read that differs, refunds that are not as many as the failed purchases, and the exact sheet
+  names (openpyxl renames duplicates on its own).
+- Type check clean.
+- Browser:
+  - Arabic: S4 with its five tabs and the contract difference (CTR-2); the contract profile (offered
+    50,000, held 17, on-chain 19, difference 2; 14 transactions, 6 holdings, 6 readings, 8
+    certificates; the property's differences); explorer links on testnet.
+  - English: S1 (units offered, held, on-chain, difference, version, explorer links on testnet); S5;
+    a certificate traced to its purchase, the issuing transaction, the buyer's movements and the
+    holding; a plan-part certificate with no issuing transaction (its units moved in the deal); R-42
+    with its seven sections.
+  - Files: R-40 to R-43 in PDF, Excel and CSV, English and Arabic (24 files).
 
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),

@@ -595,7 +595,7 @@ class PendingCertificates(Dataset):
     default_sort = "created_at"
     columns = [
         ref_col("investment"),
-        Col("date", "Completed", "تاريخ الإكمال", type="datetime", field="created_at"),
+        Col("date", "Purchased", "تاريخ الشراء", type="datetime", field="created_at"),
         Col("investor", "Investor", "المستثمر", field="user__email", category="personal", link=("investor", "user_id")),
         Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
         Col("units", "Units", "الوحدات", type="int", field="token_amount", agg="sum"),
