@@ -2,6 +2,8 @@
 the jobs & downloads centre and the unified search."""
 from __future__ import annotations
 
+import re
+
 import mimetypes
 import os
 
@@ -146,7 +148,13 @@ class DatasetGroupView(ControlView):
 
 
 def job_json(job: ControlJob, lang="en"):
-    error = job.error if job.status == ControlJob.Status.FAILED else ""
+    # The reason in one line — the technical trace stays on the job (Django admin / logs), never on screen.
+    error = (job.error or "").strip().split("\n")[0][:300] if job.status == ControlJob.Status.FAILED else ""
+    if error:
+        # "SomeError: reason" / "DoesNotExist: reason" → "reason" (a plain "Stopped: …" keeps its word)
+        error = re.sub(r"^(?:[A-Za-z_]\w*\.)*(?:[A-Z][a-z0-9]+){2,}: ?|^[A-Za-z_]\w*(?:Error|Exception): ?", "", error)
+        error = error.strip() or "The file could not be prepared."
+
     if error and ds_base.LANG.get() == "ar":
         from apps.control.messages_ar import translate
 
@@ -154,7 +162,9 @@ def job_json(job: ControlJob, lang="en"):
     return {"id": str(job.pk), "ref": refs.ref(job), "kind": job.kind, "status": job.status, "title": job.title,
             "progress": job.progress, "file_name": job.file_name, "row_count": job.row_count,
             "has_file": bool(job.file), "error": error,
-            "result": job.result, "params": job.params,
+            "result": job.result,
+            # a template's own settings stay on the server (its search may be someone else's personal data)
+            "params": {k: v for k, v in (job.params or {}).items() if k != "template_config"},
             "requested_by": job.requested_by.email if job.requested_by_id else "",
             "created_at": job.created_at, "started_at": job.started_at, "finished_at": job.finished_at}
 
@@ -175,9 +185,13 @@ class DatasetExportView(ControlView):
             raise PermissionDenied(str(e))
         lang = "ar" if str(p.get("lang", self.lang())).startswith("ar") else "en"
         title = (p.get("title") or (ds.ar if lang == "ar" else ds.en))[:200]
+        query = query_params(request)
+        if len(query.get("ids") or ()) > ds_base.MAX_IDS:
+            # never a file that says "Selected rows: N" while holding fewer
+            bad("Select at most 5,000 rows — or download all the filtered results.", "ids")
         job = jobs.enqueue("export", user=request.user, title=title,
                            params={"dataset": ds.key, "format": fmt, "lang": lang, "title": title,
-                                   "query": query_params(request)})
+                                   "query": query})
         return Response(job_json(job), status=201)
 
 
@@ -186,7 +200,7 @@ class JobListView(ControlView):
 
     def get(self, request):
         qs = ControlJob.objects.select_related("requested_by")
-        if not (request.user.is_superuser or request.query_params.get("all") and self.grant.role_code == "general_manager"):
+        if not (request.query_params.get("all") and (request.user.is_superuser or self.grant.role_code == "general_manager")):
             qs = qs.filter(requested_by=request.user)
         if request.query_params.get("kind"):
             qs = qs.filter(kind=request.query_params["kind"])

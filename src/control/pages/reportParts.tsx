@@ -1,7 +1,7 @@
 // Shared pieces of the reports centre (M13): the library hook, a report's result view (tables,
 // grouped tables, KPI grids) and the export / save / approve action bar.
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Loader2, Save, Sheet } from "lucide-react";
 import { toast } from "sonner";
@@ -18,7 +18,8 @@ import { FiltersPopover, useDatasetMeta } from "../components/DataTable";
 import { KpiCard, useKpiDefs } from "../components/Kpi";
 import { AR_RECORDS, countLabel, fmtBucket, fmtCountry, fmtMoneyIn, fmtNumber, fmtUnit, humanize, rangeArrow } from "../format";
 import { useStartJob } from "../useJob";
-import type { Kpi, Period, Row } from "../types";
+import { bi, dataPath } from "../drill";
+import type { Kpi, Period, QueryParams, Row } from "../types";
 
 export interface LibraryReport {
   code: string;
@@ -87,6 +88,8 @@ export interface RunSection {
   params: Record<string, unknown>;
   /** The section's number in the report (sections can be left out of a run). */
   index?: number;
+  /** The section also searches for something this role may not see: applied on the server, never sent back. */
+  q_masked?: boolean;
   /** Scopes this section's list cannot take — it is then shown unscoped, and says so. */
   scope_not_applied?: string[];
   // table
@@ -222,6 +225,16 @@ function TableSection({ s, page, onPage, controls }: { s: RunSection; page?: num
         <span>
           {countLabel(total, ["record", "records"], AR_RECORDS)}
           {total > rows.length && ` · ${L("export the report for all of them", "صدّر التقرير للحصول عليها كلها")}`}
+          {/* M13-C4: the same records as a list, where rows and columns can be picked and exported —
+              offered only when the list can carry everything that narrows this section */}
+          {total > 0 && !s.params.scope && !s.q_masked && (
+            <>
+              {" · "}
+              <Link to={dataPath(s.dataset, s.params as QueryParams, bi(s))} className="font-medium text-cc-green-700 hover:underline">
+                {L("Pick rows or columns", "اختر صفوفاً أو أعمدة")}
+              </Link>
+            </>
+          )}
         </span>
       }
     >

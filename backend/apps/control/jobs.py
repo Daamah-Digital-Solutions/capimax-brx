@@ -36,11 +36,41 @@ HEARTBEAT_EVERY = 60  # seconds
 MAX_ATTEMPTS = 3
 
 
+DONE_HOOKS: dict[str, callable] = {}
+FAILED_HOOKS: dict[str, callable] = {}
+
+
 def handler(kind):
     def deco(fn):
         HANDLERS[kind] = fn
         return fn
     return deco
+
+
+def on_done(kind):
+    """Runs once a job of this kind is recorded as done by the run that owns it (never by a superseded one)."""
+    def deco(fn):
+        DONE_HOOKS[kind] = fn
+        return fn
+    return deco
+
+
+def on_failed(kind):
+    """Runs once a job of this kind is recorded as failed (by its run, or after the worker stopped three times)."""
+    def deco(fn):
+        FAILED_HOOKS[kind] = fn
+        return fn
+    return deco
+
+
+def _after(job):
+    hook = (DONE_HOOKS if job.status == ControlJob.Status.DONE else FAILED_HOOKS).get(job.kind)
+    if hook is None:
+        return
+    try:
+        hook(job)
+    except Exception:  # noqa: BLE001 — a notice never changes the job's outcome
+        log.exception("Control job %s: after-%s hook failed", job.pk, job.status)
 
 
 def _load_handlers():
@@ -165,6 +195,8 @@ def _execute(job):
     if not owned:
         log.warning("Control job %s attempt %s finished after being superseded — result discarded",
                     job.pk, job.attempts)
+    else:
+        _after(job)
     return job
 
 
@@ -189,7 +221,14 @@ def requeue_stuck() -> int:
             job.finished_at = timezone.now()
         else:
             job.status = ControlJob.Status.QUEUED
-        job.save(update_fields=["status", "error", "finished_at"])
+        # only if the run did not finish it in the meantime (it may have been slow, not dead)
+        moved = ControlJob.objects.filter(pk=job.pk, status=ControlJob.Status.RUNNING, attempts=job.attempts).update(
+            status=job.status, error=job.error, finished_at=job.finished_at)
+        if not moved:
+            continue
+        if job.status == ControlJob.Status.FAILED:
+            _load_handlers()
+            _after(job)
         n += 1
     return n
 

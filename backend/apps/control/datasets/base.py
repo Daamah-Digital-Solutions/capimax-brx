@@ -42,6 +42,8 @@ NUMERIC_TYPES = ("money", "number", "int", "percent")
 BLANKABLE_TYPES = ("text", "country", "email", "status", "ref")
 
 
+MAX_IDS = 5000   # rows picked by id (a selection or the records behind a figure)
+
 def _blank_is_null(ds, c) -> bool:
     """True when the column is a plain character field — there an empty string and NULL both
     mean "not set". Checked against the real model field, never just the declared type."""
@@ -529,7 +531,7 @@ def apply_filters(ds: Dataset, qs, params: dict, grant=None):
     # Drill-down: exact id list (records behind a KPI) or a field=value pin from a profile.
     ids = params.get("ids")
     if ids:
-        qs = qs.filter(**{f"{ds.id_field}__in": list(ids)[:5000]})
+        qs = qs.filter(**{f"{ds.id_field}__in": list(ids)[:MAX_IDS]})
     if params.get("dq"):  # data-quality drill-down: only the records failing that check
         from ..quality import apply_check
 

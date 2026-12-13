@@ -31,6 +31,8 @@ interface Schedule {
   last_run_at: string | null;
   last_job: Job | null;
   next_period: Period;
+  /** A report of current positions: it reads the position when it runs (the period does not apply). */
+  as_of?: boolean;
   created_by: string | null;
   created_at: string;
 }
@@ -42,7 +44,7 @@ const FREQ: Record<string, [string, string, string, string]> = {
   daily: ["Daily", "يومي", `Every morning at ${RUN_AT}, for the previous day`, `كل صباح الساعة ${RUN_AT} عن اليوم السابق`],
   weekly: ["Weekly", "أسبوعي", `Mondays at ${RUN_AT}, for the previous week`, `أيام الإثنين الساعة ${RUN_AT} عن الأسبوع السابق`],
   monthly: ["Monthly", "شهري", `On the 1st at ${RUN_AT}, for the previous month`, `يوم 1 الساعة ${RUN_AT} عن الشهر السابق`],
-  month_end: ["Month-end close", "إقفال نهاية الشهر", `On the 1st at ${RUN_AT}, for the month just closed`, `يوم 1 الساعة ${RUN_AT} عن الشهر المُقفل`],
+  month_end: ["Month-end close", "إقفال نهاية الشهر", "On the 1st at 00:00 UTC, right as the month closes — positions read at month end", "يوم 1 الساعة 00:00 UTC فور إقفال الشهر — الأرصدة كما هي في نهاية الشهر"],
   quarterly: ["Quarterly", "ربع سنوي", `First day of the quarter at ${RUN_AT}, for the previous quarter`, `أول يوم في الربع الساعة ${RUN_AT} عن الربع السابق`],
 };
 const FORMATS: [string, string][] = [
@@ -215,7 +217,13 @@ function ScheduleCard({
         <div>
           <dt className="text-[11px] text-cc-mist-400">{L("It will cover", "سيغطي")}</dt>
           <dd className="tabular-nums text-cc-mist-700">
-            {fmtDate(s.next_period.from)} {rangeArrow()} {fmtDate(s.next_period.to)}
+            {s.as_of ? (
+              L("The position when it runs", "الموقف وقت التشغيل")
+            ) : (
+              <>
+                {fmtDate(s.next_period.from)} {rangeArrow()} {fmtDate(s.next_period.to)}
+              </>
+            )}
           </dd>
         </div>
         <div className="col-span-2">
@@ -233,7 +241,7 @@ function ScheduleCard({
                 {u.email}
               </span>
             ))}
-            {!s.recipients.length && !s.notify_users.length && <span className="text-cc-mist-400">{L("Only you, in the downloads centre", "أنت فقط، في مركز التنزيلات")}</span>}
+            {!s.recipients.length && !s.notify_users.length && <span className="text-cc-mist-400">{L("Only you — by e-mail and in the downloads centre", "أنت فقط — بالبريد وفي مركز التنزيلات")}</span>}
           </dd>
         </div>
         <div className="col-span-2">
@@ -308,7 +316,7 @@ function ScheduleDialog({ s, presetTemplate, onClose, onSaved }: { s: Schedule |
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{s ? L("Edit schedule", "تعديل الجدولة") : L("Schedule a report", "جدولة تقرير")}</DialogTitle>
-          <DialogDescription>{L(`Each run covers the last complete period and is prepared at ${RUN_AT} (your time).`, `كل تشغيل يغطي آخر فترة مكتملة ويُجهَّز الساعة ${RUN_AT} بتوقيتك.`)}</DialogDescription>
+          <DialogDescription>{L("Each run covers the last complete period — a report of current positions reads the position when it runs. When it runs (UTC) is shown under How often.", "كل تشغيل يغطي آخر فترة مكتملة — وتقرير الأرصدة الحالية يقرأ الموقف وقت التشغيل. موعد التشغيل (بتوقيت UTC) يظهر تحت «التكرار».")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <Field label={L("Template", "القالب")}>

@@ -1,0 +1,7 @@
+# /etc/cron.d/capimax-control-jobs — Control Center worker (every minute): runs queued jobs (exports,
+# reports, packs), re-queues jobs whose worker stopped, and fires what is due (scheduled reports,
+# daily snapshot, nightly reconciliation). flock keeps one run at a time.
+# Install: cp deploy/backend/capimax-control-jobs /etc/cron.d/ && chmod 644 /etc/cron.d/capimax-control-jobs
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root flock -n /run/capimax-control-jobs.lock systemd-run --pipe --quiet --collect -p EnvironmentFile=/opt/capimax-brx/backend/.env -p WorkingDirectory=/opt/capimax-brx/backend -p User=capimax /opt/capimax-brx/backend/.venv/bin/python manage.py run_control_jobs >> /var/log/capimax-control-jobs.log 2>&1

@@ -226,8 +226,12 @@ class ApprovedListView(_Numbers):
         report = template = None
         if p.get("template"):
             template = ReportTemplate.objects.filter(pk=_uuid_or_404(p["template"])).first()
-            if template is None:
+            # only a template this approver can see (their own, a shared one, or any for the general manager)
+            if template is None or not (template.is_shared or template.owner_id == request.user.pk
+                                        or request.user.is_superuser or self.grant.role_code == "general_manager"):
                 raise NotFound("Unknown template.")
+            if reports.template_needs_personal(template.config) and self.grant.column_mode("personal") != "raw":
+                raise PermissionDenied("Your role cannot run a report narrowed to one person.")
         elif p.get("report"):
             report = reports.BY_CODE.get(str(p["report"]).upper())
             if report is None:

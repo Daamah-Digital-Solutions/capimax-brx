@@ -761,7 +761,7 @@ class ReportScopeTests(TestCase):
         text = data.decode("utf-8-sig") if isinstance(data, bytes) else data
         self.assertIn("Filters", text)
         self.assertIn(f"Property: {self.a.name}", text)
-        self.assertIn("crypto", text)
+        self.assertIn("Channel = Crypto", text)   # the filter value by its label (M13-C5)
         plain, _n2, _ = reports.build_report_file(reports.BY_CODE["R-11"], fin, "csv", "en", period=self.period)
         plain = plain.decode("utf-8-sig") if isinstance(plain, bytes) else plain
         self.assertIn("Filters,None", plain)
@@ -2110,7 +2110,7 @@ class DashboardFileTests(TestCase):
         text = data.decode("utf-8-sig")
         self.assertIn("Indicators", text)
         self.assertIn("Primary sales by investor residence", text)
-        self.assertIn("Scope,Residence: United Arab Emirates", text)
+        self.assertIn("Filters,Residence: United Arab Emirates", text)   # the scope is the file's filter line (M13-C5)
 
         c = APIClient()
         c.force_authenticate(gm_user)

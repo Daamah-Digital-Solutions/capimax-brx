@@ -358,7 +358,7 @@ LIBRARY: list[Report] = [
            "مزود سيولة واحد: الرصيد الافتتاحي والختامي، وكل حركة في حسابه مع السجل المصدر لها، وطلبات التخارج التي "
            "اشتراها، وما باعه، ومراكزه المفتوحة.",
            (Section("lp_transactions", "Account movements", "حركة الحساب", pin=lambda o: {"lp_id": o.pk},
-                    params={"filters": {"counted": True}, "sort": "created_at"}),
+                    params={"filters": {"counted": True}, "sort": "date"}),
             Section("lp_deals", "Exit requests it bought", "طلبات التخارج التي اشتراها", pin=lambda o: {"lp_id": o.pk},
                     params={"filters": {"status": ["completed"]}}, period_filter="completed",
                     columns=C("ref", "completed", "seller", "property", "units", "unit_price", "value", "cash", "fee",
@@ -659,7 +659,7 @@ LIBRARY: list[Report] = [
            "العملية التي أنشأته وحالتها وعقارها والطرف المقابل. والوحدات التي يملكها صاحبها مدرجة على حدة، مع ما قرأه "
            "آخر فحص على البلوكشين.",
            (Section("wallet_entries", "Wallet movements", "حركة المحفظة", pin=lambda w: {"balance_id": w.pk},
-                    params={"sort": "created_at"},
+                    params={"sort": "date"},
                     columns=C("ref", "date", "source", "type", "amount", "balance_after", "status", "linked",
                               "record_status", "property", "counterparty", "memo"),
                     pdf=("date", "source", "type", "amount", "balance_after", "linked", "record_status", "property",
@@ -802,6 +802,10 @@ def run_section(section: Section, grant, period, subject=None, page=1, page_size
     head = {"dataset": ds.key, "en": section.en or ds.en, "ar": section.ar or ds.ar,
             "grouped": bool(section.group_by), "params": {k: v for k, v in params.items()
                                                           if k not in ("group_by", "measures")}}
+    if head["params"].get("q") and grant is not None and grant.column_mode("personal") != "raw":
+        # a saved search is applied, never sent back to a role that does not see people
+        head["params"].pop("q")
+        head["q_masked"] = True
     if section.group_by:
         res = ds_base.group(ds, params, grant)
         # an average time reads to one decimal ("2.5" hours), as on screen — not the engine's four
@@ -976,9 +980,12 @@ def options_text(sections, options, lang, grant=None) -> str:
             if flt is not None and not ds_base.filter_usable(flt, grant):
                 continue   # never applied for this role, so never named
             label = (flt.ar if ar else flt.en) if flt else fk
-            val = ", ".join(map(str, fv)) if isinstance(fv, (list, tuple)) else (
-                "–".join(str(fv.get(x, "")) for x in ("from", "to", "min", "max") if fv.get(x) not in (None, ""))
-                if isinstance(fv, dict) else str(fv))
+            if flt is not None:
+                from .exports import _filter_text
+
+                val = _filter_text(flt, list(fv) if isinstance(fv, tuple) else fv, ar)
+            else:
+                val = ", ".join(map(str, fv)) if isinstance(fv, (list, tuple)) else str(fv)
             bits.append(f"{label} = {val}")
         if bits:
             parts.append(f"{title}: " + "; ".join(bits))
@@ -1151,6 +1158,24 @@ def balances_meta(b: dict | None, lang) -> list:
     return rows
 
 
+def template_filters_text(config: dict, lang: str, grant=None) -> str:
+    """A saved builder template's own filters and search, in words, for the file header (M13-C5)."""
+    from .exports import _filter_text
+
+    ar = lang == "ar"
+    ds = ds_base.get(config["dataset"])
+    parts = []
+    for f in ds.filters:
+        v = (config.get("filters") or {}).get(f.key)
+        if v in (None, "", [], {}) or not ds_base.filter_usable(f, grant):
+            continue
+        parts.append(f"{f.ar if ar else f.en}: {_filter_text(f, v, ar)}")
+    if config.get("q"):
+        shown = config["q"] if grant is None or grant.column_mode("personal") == "raw" else "•••"
+        parts.append(("بحث" if ar else "Search") + f": {shown}")
+    return "; ".join(parts)
+
+
 def template_section(config: dict) -> Section:
     """A saved template (report builder) is one section over one dataset."""
     ds = ds_base.get(config["dataset"])
@@ -1246,12 +1271,14 @@ def section_rows(section: Section, grant, period, subject, job=None, lang=None, 
     return section.en or ds.en, section.ar or ds.ar, cols, rows, totals, params
 
 
-def _meta(report_en, report_ar, period, subject, lang, subject_text="", filters_text="", as_of=False):
+def _meta(report_en, report_ar, period, subject, lang, subject_text="", filters_text="", as_of=False,
+          include_test=False, at=None):
     ar = lang == "ar"
     L = (lambda en, a: a if ar else en)
+    stamp = (at or timezone.localtime()).strftime("%Y-%m-%d %H:%M %Z")
     if as_of:
         # E18: every section is a current position — the requested period does not apply.
-        now = timezone.localtime().strftime("%Y-%m-%d %H:%M %Z")
+        now = stamp
         p = L(f"As of {now} (current position — the period does not apply)",
               f"في {now} (الموقف الحالي — لا تنطبق الفترة)")
     else:
@@ -1262,10 +1289,11 @@ def _meta(report_en, report_ar, period, subject, lang, subject_text="", filters_
         rows.append((L("Subject", "الموضوع"), subject_text))
     rows.append((L("Filters", "عوامل التصفية"), filters_text or L("None", "لا يوجد")))
     data = (L("Every record of this subject", "كل سجلات صاحب الكشف") if subject is not None
+            else L("Includes test data", "تشمل بيانات الاختبار") if include_test
             else L("Live data only (test data excluded)", "بيانات حية فقط (بدون بيانات الاختبار)"))
     rows += [(L("Data", "البيانات"), data),
              (L("Currencies", "العملات"), L("Amounts in USD (reporting currency)", "المبالغ بالدولار الأمريكي")),
-             (L("Extracted", "تاريخ الاستخراج"), timezone.localtime().strftime("%Y-%m-%d %H:%M %Z"))]
+             (L("Extracted", "تاريخ الاستخراج"), stamp)]
     return rows
 
 
@@ -1275,7 +1303,7 @@ def now_only(sections) -> bool:
 
 
 def build_report_file(report: Report | None, user, fmt, lang="en", period=None, subject_id=None,
-                      template_config=None, title=None, job=None, options=None):
+                      template_config=None, title=None, job=None, options=None, at=None):
     """Bytes, file name, row count — the whole report (every section, every row)."""
     grant = export_grant(grant_for(user))
     period = kpis.resolve_period(period) if period else None
@@ -1295,9 +1323,13 @@ def build_report_file(report: Report | None, user, fmt, lang="en", period=None, 
     # A grouped section prints its own group and measure columns, never a list's column choice.
     pdf_cols = [() if s.group_by else (s.pdf or PDF_COLUMNS.get((code, s.dataset), ()))
                 for i, s in enumerate(sections) if section_included(options, i)]
+    filters_text = options_text(sections, options, lang, grant)
+    if report is None:   # a builder template: its own filters and search, and whether it shows test data
+        filters_text = " · ".join(x for x in (template_filters_text(template_config, lang, grant), filters_text) if x)
     meta = _meta(name_en, name_ar, period, subject, lang,
                  subject_label(report, subject, grant, lang) if subject is not None else "",
-                 options_text(sections, options, lang, grant), as_of=bool(period) and now_only(sections))
+                 filters_text, as_of=bool(period) and now_only(sections),
+                 include_test=report is None and bool((template_config or {}).get("include_test")), at=at)
     if report is not None:
         bal = statement_balances(report, subject, period)
         if bal is not None:
@@ -1463,16 +1495,18 @@ def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
             return "—"
         return f"{v} {(unit_ar if ar else unit_en)[unit]}".strip()
 
+    # C5: platform, report, period, filters, data, currencies and extraction date — like every file
+    head_meta = _meta(report.en, report.ar, period, None, lang)
+    L_platform, L_report = ("المنصة", "التقرير") if ar else ("Platform", "Report")
+
     if fmt == "pdf":
         from apps.reports import brand
         from apps.reports.doc_lang import doc_language
 
         with doc_language(lang):
             doc = brand.Doc(title=name, ref=brand.doc_ref("CC"), subtitle=PLATFORM)
-            doc.summary([("الفترة" if ar else "Period", period_text(period['from'], period['to'], ar)),
-                         ("المستخرج" if ar else "Extracted by", who),
-                         ("تاريخ الاستخراج" if ar else "Extracted",
-                          timezone.localtime().strftime("%Y-%m-%d %H:%M"))], cols=3)
+            doc.summary([(k, v) for k, v in head_meta if k not in (L_platform, L_report)]
+                        + [("المستخرج" if ar else "Extracted by", who)], cols=2)
             doc.section("المؤشرات" if ar else "Indicators")
             cols = [brand.Col(key="code", header="الرمز" if ar else "Code", weight=0.6),
                     brand.Col(key="name", header="المؤشر" if ar else "Indicator", weight=2.2, wrap=True),
@@ -1506,8 +1540,9 @@ def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
 
         buf = io.StringIO()
         w = csv.writer(buf)
-        for row in ([PLATFORM], [name], ["الفترة" if ar else "Period", period_text(period['from'], period['to'], ar)],
-                    ["المستخرج" if ar else "Extracted by", who], [], head):
+        for k, v in head_meta:
+            w.writerow([k, v])
+        for row in (["المستخرج" if ar else "Extracted by", who], [], head):
             w.writerow(row)
         for v in values:
             w.writerow(line(v))
@@ -1520,9 +1555,8 @@ def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
     ws.title = "المؤشرات" if ar else "KPIs"
     if ar:
         ws.sheet_view.rightToLeft = True
-    ws.append([PLATFORM])
-    ws.append([name])
-    ws.append(["الفترة" if ar else "Period", period_text(period['from'], period['to'], ar)])
+    for k, v in head_meta:
+        ws.append([k, v])
     ws.append(["المستخرج" if ar else "Extracted by", who])
     ws.append([])
     ws.append(head)
@@ -1557,9 +1591,10 @@ def schedule_period(frequency: str, now=None) -> dict:
 
 
 def next_run(frequency: str, after=None):
-    """Next run time (07:00 local) strictly after `after`."""
+    """Next run time strictly after `after`: 07:00 UTC, or 00:00 UTC on the 1st for the month-end close
+    (right as the month closes, so a current-position report reads the position at month end)."""
     now = timezone.localtime(after) if after else timezone.localtime()
-    base = now.replace(hour=7, minute=0, second=0, microsecond=0)
+    base = now.replace(hour=0 if frequency == "month_end" else 7, minute=0, second=0, microsecond=0)
     if frequency == "daily":
         cand = base if base > now else base + dt.timedelta(days=1)
     elif frequency == "weekly":
@@ -1628,7 +1663,8 @@ def validate_library() -> list[str]:
 from django.core.files.base import ContentFile  # noqa: E402
 from django.db import transaction  # noqa: E402
 
-from .jobs import enqueue, handler, progress  # noqa: E402
+from .jobs import enqueue, handler, on_done, on_failed, progress  # noqa: E402
+from .models import ControlJob  # noqa: E402
 from .schedules import RECURRING  # noqa: E402
 
 
@@ -1653,12 +1689,42 @@ def recipients_of(schedule):
         # stored lower-cased; staff accounts may have capitals → compare case-insensitively
         for u in User.objects.annotate(_email_lc=Lower("email")).filter(_email_lc__in=emails):
             users[u.pk] = u
+    needs_personal = template_needs_personal(schedule.template.config)
     out = []
     for u in users.values():
         g = grant_for(u)
-        if g is not None and g.level("export") != Access.NONE:
-            out.append(u)
+        if g is None or g.level("export") == Access.NONE:
+            continue
+        if needs_personal and g.column_mode("personal") != "raw":
+            continue   # a report narrowed to one person never goes to a role that may not filter by a person
+        out.append(u)
     return out
+
+
+def template_now_only(tpl) -> bool:
+    """A saved template whose file reads current positions (the period does not apply): a library table
+    report whose sections are all current positions, or a builder template over a source with no date.
+    KPI reports and packs always report on their period."""
+    if (tpl.config or {}).get("dataset"):
+        return not ds_base.get(tpl.config["dataset"]).date_field
+    r = BY_CODE.get(tpl.library_code) if tpl.library_code else None
+    return bool(r and r.kind not in ("kpis", "pack") and r.sections and now_only(r.sections))
+
+
+def template_needs_personal(config) -> bool:
+    """A template narrowed to one person (scope 'party') may only be run by a role that sees personal data."""
+    scope = (config or {}).get("scope")
+    return bool(isinstance(scope, dict) and scope.get("party"))
+
+
+def _schedule_period_words(job, lang) -> str:
+    """'for 1–30 Nov 2026' — or, for a report of current positions, 'position as of <when it was built>'."""
+    r = job.result or {}
+    ar = lang == "ar"
+    if r.get("as_of"):
+        return (f"— الموقف في {r['as_of']} —" if ar else f"— position as of {r['as_of']} —")
+    p = r.get("period") or {}
+    return ("للفترة " if ar else "for ") + period_text(p.get("from"), p.get("to"), ar)
 
 
 @handler("scheduled_report")
@@ -1674,24 +1740,71 @@ def _scheduled_report_job(job):
     progress(job, 5)
     report = BY_CODE.get(tpl.library_code) if tpl.library_code and not tpl.config.get("dataset") else None
     lang = p.get("lang") or sched.language
-    data, name, n = build_report_file(report, job.requested_by, sched.file_format, lang,
+    at = timezone.localtime()   # one time for the file's "as of" and the e-mail that announces it
+    data, name, n = build_report_file(report, job.requested_by, sched.file_format, lang, at=at,
                                       period=period, subject_id=tpl.config.get("subject_id"),
                                       template_config=None if report else tpl.config, title=tpl.name, job=job,
                                       options=tpl.config if report else None)
     job.file.save(name, ContentFile(data), save=False)
     job.file_name = name
     job.row_count = n
-    # E18: the e-mail is in the schedule's language, like the file it announces
-    emailed = send_event_email(job.requested_by, "control_report_ready",
-                               {"report": tpl.name, "period": period_text(period["from"], period["to"], lang == "ar")},
-                               lang=lang)
+    as_of = at.strftime("%Y-%m-%d %H:%M %Z") if template_now_only(tpl) else None
+    # The ready e-mail is sent after the job is recorded as done by the run that owns it (on_done below).
     job.result = {"schedule": str(sched.pk), "template": str(tpl.pk), "report": tpl.library_code,
-                  "format": sched.file_format, "period": period, "rows": n, "emailed": bool(emailed)}
+                  "format": sched.file_format, "period": period, "rows": n, "lang": lang, "as_of": as_of}
     audit.log_event(AuditLog.Action.EXPORT, target_type="control.report", target_id=str(tpl.pk),
                     target_label=tpl.name, actor=job.requested_by,
                     meta={"format": sched.file_format, "rows": n, "period": period, "scheduled": True,
                           "schedule": str(sched.pk), "job": str(job.pk)})
     ReportSchedule.objects.filter(pk=sched.pk).update(last_run_at=timezone.now())
+
+
+@on_done("scheduled_report")
+def _scheduled_report_ready(job):
+    """E18: the e-mail is in the schedule's language, like the file it announces — sent once, by the run
+    whose result was kept."""
+    from apps.core.event_emails import send_event_email
+
+    r = job.result or {}
+    lang = r.get("lang") or "en"
+    emailed = send_event_email(job.requested_by, "control_report_ready",
+                               {"report": job.title, "period": _schedule_period_words(job, lang)}, lang=lang)
+    job.result = {**r, "emailed": bool(emailed)}
+    ControlJob.objects.filter(pk=job.pk).update(result=job.result)
+
+
+@on_failed("scheduled_report")
+def _scheduled_report_failed(job):
+    """A scheduled report that could not be prepared is never silent: its recipient is told, with the way
+    to send it again (the technical error stays on the job for the team)."""
+    from apps.core.event_emails import send_event_email
+
+    from .models import ReportSchedule
+
+    sched = ReportSchedule.objects.filter(pk=(job.params or {}).get("schedule")).first()
+    lang = sched.language if sched else "en"
+    send_event_email(job.requested_by, "control_report_failed", {"report": job.title}, lang=lang)
+
+
+def _notify_schedule_paused(s):
+    """A schedule stopped because its owner lost access: the general managers and the owner are told,
+    and it is in the audit log — never switched off silently."""
+    from django.contrib.auth import get_user_model
+
+    from apps.core.event_emails import send_event_email
+
+    from . import audit
+    from .models import AuditLog
+
+    User = get_user_model()
+    gms = User.objects.filter(Q(is_superuser=True) | Q(control_role__role__code="general_manager",
+                                                      control_role__is_active=True), is_active=True)
+    owner = s.created_by.email if s.created_by else ("موظف سابق" if s.language == "ar" else "a former staff member")
+    for u in {u.pk: u for u in list(gms) + ([s.created_by] if s.created_by else [])}.values():
+        send_event_email(u, "control_schedule_paused", {"report": s.template.name, "owner": owner}, lang=s.language)
+    audit.log_event(AuditLog.Action.UPDATE, target_type="control.schedule", target_id=str(s.pk),
+                    target_label=s.template.name, actor=None,
+                    meta={"is_active": False, "reason": "owner lost access to figures or downloads"})
 
 
 def enqueue_schedule(s, now=None, start_now=False):
@@ -1727,6 +1840,7 @@ def _enqueue_due_schedules(now):
                 # sending data on in their name.
                 s.is_active = False
                 s.save(update_fields=["is_active"])
+                transaction.on_commit(lambda s=s: _notify_schedule_paused(s))
                 continue
             enqueue_schedule(s, now)
             s.next_run_at = next_run(s.frequency, now)

@@ -36,6 +36,9 @@ interface Template {
   library_code: string;
   is_shared: boolean;
   mine: boolean;
+  /** The template also searches for something this role may not see (personal data): it is applied
+   *  on the server — the preview then runs the template itself, so the screen matches its files. */
+  q_masked?: boolean;
 }
 
 type Measure = { fn: string; column: string | null };
@@ -165,11 +168,16 @@ export default function ReportBuilderPage() {
   const ready = !!m && (mode === "list" || (groupBy.length > 0 && measuresValid));
   const runPeriod = usePeriod ? period : undefined;
 
+  const dirty = !templateId || JSON.stringify(normalise(config)) !== JSON.stringify(normalise(tpl.data?.config ?? {}));
+  const qMasked = !!tpl.data?.q_masked;
   const preview = useQuery({
-    queryKey: ["control", "builder-preview", config, runPeriod, page],
+    queryKey: ["control", "builder-preview", config, runPeriod, page, qMasked && !dirty],
     enabled: ready,
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<RunResult> => {
+      if (qMasked && !dirty) {
+        return capi<RunResult>(`/reports/templates/${templateId}/run/`, { body: { period: runPeriod, page, page_size: 25 } });
+      }
       const base: QueryParams = { filters: config.filters as QueryParams["filters"], q: config.q as string, include_test: includeTest, period: runPeriod };
       const head = { dataset, en: m!.en, ar: m!.ar, params: base as Record<string, unknown> };
       let section: RunSection;
@@ -195,7 +203,6 @@ export default function ReportBuilderPage() {
   });
 
   const savedConfig = tpl.data && !tpl.data.library_code ? JSON.stringify(tpl.data.config) : "";
-  const dirty = !templateId || JSON.stringify(normalise(config)) !== JSON.stringify(normalise(tpl.data?.config ?? {}));
   const title = templateId && tpl.data ? tpl.data.name : L("Custom report builder", "منشئ التقارير المخصصة");
 
   if (datasets.isLoading || (templateId && tpl.isLoading)) return <Loading />;
@@ -416,6 +423,14 @@ export default function ReportBuilderPage() {
               <p className="mt-1.5 text-[11px] text-cc-mist-400">
                 {L("The period is chosen each time the report runs; a schedule uses the period it covers.", "تُختار الفترة عند كل تشغيل؛ والجدولة تستخدم الفترة التي تغطيها.")}
               </p>
+            </div>
+          )}
+          {qMasked && (
+            <div className="mb-3 rounded-lg border border-cc-amber-600/20 bg-cc-amber-100/60 px-3 py-2 text-[12px] text-cc-amber-600">
+              {L(
+                "This template also searches for something your role cannot see. The preview, its files and its approval apply that search; a change made here starts a new report without it.",
+                "يبحث هذا القالب أيضاً عن قيمة لا يسمح دورك برؤيتها. المعاينة وملفاته واعتماده تطبّق هذا البحث؛ وأي تعديل هنا يبدأ تقريراً جديداً بدونه.",
+              )}
             </div>
           )}
           <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-cc-mist-500">

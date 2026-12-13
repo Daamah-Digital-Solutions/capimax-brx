@@ -273,10 +273,26 @@ EVENT_EMAIL_COPY: dict[str, dict] = {
     "control_report_ready": {
         "subject": "Report ready: {report}",
         "heading": "Your scheduled report is ready",
-        "intro": "{report} for {period} is ready in the Control Center downloads.",
+        "intro": "{report} {period} is ready in the Control Center downloads.",
         "cta_label": "Open downloads",
         "cta_path": "/control/downloads",
         "outro": "You get this because you are a recipient of this scheduled report.",
+    },
+    "control_report_failed": {
+        "subject": "Report not prepared: {report}",
+        "heading": "Your scheduled report could not be prepared",
+        "intro": "{report} could not be prepared this time. The reason is in your Control Center downloads; the person who set up the schedule (or the general manager) can send it again from Scheduled reports.",
+        "cta_label": "Open downloads",
+        "cta_path": "/control/downloads",
+        "outro": "You get this because you are a recipient of this scheduled report.",
+    },
+    "control_schedule_paused": {
+        "subject": "Scheduled report paused: {report}",
+        "heading": "A scheduled report was paused",
+        "intro": "{report}, set up by {owner}, was paused because that person no longer has access to figures or downloads. Nothing was sent in their name. The general manager can set it up again under another owner.",
+        "cta_label": "Open scheduled reports",
+        "cta_path": "/control/reports/schedules",
+        "outro": "You get this as the general manager or the owner of this schedule.",
     },
     "lp_exit_closed": {
         "subject": "Your liquidity exit request for {property} was closed",
@@ -526,10 +542,26 @@ EVENT_EMAIL_COPY_AR: dict[str, dict] = {
     "control_report_ready": {
         "subject": "التقرير جاهز: {report}",
         "heading": "تقريرك المجدول جاهز",
-        "intro": "تقرير {report} للفترة {period} جاهز في تنزيلات مركز التحكم.",
+        "intro": "تقرير {report} {period} جاهز في تنزيلات مركز التحكم.",
         "cta_label": "فتح التنزيلات",
         "cta_path": "/control/downloads",
         "outro": "وصلتك هذه الرسالة لأنك من مستلمي هذا التقرير المجدول.",
+    },
+    "control_report_failed": {
+        "subject": "تعذّر تجهيز التقرير: {report}",
+        "heading": "تعذّر تجهيز تقريرك المجدول",
+        "intro": "تعذّر تجهيز تقرير {report} هذه المرة. السبب في تنزيلاتك بمركز التحكم، ويمكن لمن أعدّ الجدولة (أو المدير العام) إرساله مرة أخرى من التقارير المجدولة.",
+        "cta_label": "فتح التنزيلات",
+        "cta_path": "/control/downloads",
+        "outro": "وصلتك هذه الرسالة لأنك من مستلمي هذا التقرير المجدول.",
+    },
+    "control_schedule_paused": {
+        "subject": "أُوقف تقرير مجدول: {report}",
+        "heading": "أُوقف تقرير مجدول",
+        "intro": "أُوقف تقرير {report} الذي أعدّه {owner} لأن هذا الشخص لم تعد لديه صلاحية الأرقام أو التنزيل، ولم يُرسل شيء باسمه. يمكن للمدير العام إعداده مرة أخرى باسم مالك آخر.",
+        "cta_label": "فتح التقارير المجدولة",
+        "cta_path": "/control/reports/schedules",
+        "outro": "وصلتك هذه الرسالة بصفتك المدير العام أو صاحب هذه الجدولة.",
     },
 }
 

@@ -154,10 +154,13 @@ def build_file(screen: str, user, fmt: str, lang: str = "en", period=None, scope
     p = data["period"]
     meta = [("الفترة" if ar else "Period", period_text(p["from"], p["to"], ar)),
             ("المستخرج" if ar else "Extracted by", who),
-            ("تاريخ الاستخراج" if ar else "Extracted", timezone.localtime().strftime("%Y-%m-%d %H:%M"))]
+            ("تاريخ الاستخراج" if ar else "Extracted", timezone.localtime().strftime("%Y-%m-%d %H:%M %Z"))]
     st = scope_text(data.get("scope"), ar)
-    if st:
-        meta.append(("النطاق" if ar else "Scope", st))
+    meta.append(("عوامل التصفية" if ar else "Filters", st or ("لا يوجد" if ar else "None")))
+    meta += [("البيانات" if ar else "Data", "بيانات حية فقط (بدون بيانات الاختبار)" if ar
+              else "Live data only (test data excluded)"),
+             ("العملات" if ar else "Currencies", "المبالغ بالدولار الأمريكي" if ar
+              else "Amounts in USD (reporting currency)")]
     stamp = timezone.localtime().strftime("%Y%m%d-%H%M")
     base = f"capimax-brx-dashboard-{screen}-{stamp}"
     n = sum(len(t[2]) for t in tabs)

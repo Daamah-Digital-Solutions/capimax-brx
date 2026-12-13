@@ -223,7 +223,17 @@ def validate_config(config) -> dict:
 def template_json(t: ReportTemplate, user, lang="en", grant=None):
     lib = reports.BY_CODE.get(t.library_code) if t.library_code else None
     ds = ds_base.get(t.config["dataset"]) if t.config.get("dataset") in all_datasets() else None
-    return {"id": str(t.pk), "name": t.name, "description": t.description, "config": t.config,
+    config, q_masked = t.config, False
+    if grant is not None and t.owner_id != user.pk and grant.column_mode("personal") != "raw":
+        # someone else's search or chosen person is personal data for a role that does not see people:
+        # left out (applied on the server), with a flag — never a fake value that could be searched or saved
+        config = dict(config)
+        if config.get("q"):
+            config.pop("q")
+            q_masked = True
+        if isinstance(config.get("scope"), dict) and config["scope"].get("party"):
+            config["scope"] = dict(config["scope"], party="•••")
+    return {"id": str(t.pk), "name": t.name, "description": t.description, "config": config, "q_masked": q_masked,
             "library_code": t.library_code, "library": reports.describe_report(lib, grant) if lib else None,
             "dataset": ds.key if ds else None, "dataset_en": ds.en if ds else None, "dataset_ar": ds.ar if ds else None,
             "is_shared": t.is_shared, "owner": t.owner.email if t.owner else None,
@@ -286,7 +296,12 @@ class _Templates(_Reports):
             out["library_code"], out["config"] = code, config
         return out
 
+    def check_party(self, t):
+        if reports.template_needs_personal(t.config) and self.grant.column_mode("personal") != "raw":
+            raise PermissionDenied("Your role cannot run a report narrowed to one person.")
+
     def run_template(self, t, p):
+        self.check_party(t)
         period = _period(p.get("period")) or (_period(t.config.get("period")) if t.config.get("period") else None)
         page, size = _int(p.get("page"), 1, 1, 100000), _int(p.get("page_size"), 50, 1, 500)
         if t.library_code:
@@ -338,6 +353,7 @@ class TemplateExportView(_Templates):
         t = self.get_template(pk)
         p = body(request)
         self.can_export()
+        self.check_party(t)
         fmt = (p.get("format") or "xlsx").lower()
         if fmt not in FORMATS:
             bad("Unknown file format.", "format")
@@ -365,6 +381,8 @@ def schedule_json(s: ReportSchedule):
             "is_active": s.is_active, "next_run_at": s.next_run_at, "last_run_at": s.last_run_at,
             "last_job": job_json(s.last_job) if s.last_job_id else None,
             "next_period": reports.schedule_period(s.frequency, s.next_run_at),
+            # a report of current positions reads the position when it runs — the period does not apply
+            "as_of": reports.template_now_only(s.template),
             "created_by": s.created_by.email if s.created_by else None, "created_at": s.created_at}
 
 
@@ -380,10 +398,14 @@ class _Schedules(_Templates):
             raise NotFound("Unknown schedule.")
         return s
 
-    def clean_schedule(self, p, partial=False):
+    def clean_schedule(self, p, partial=False, current=None, current_schedule=None):
         out, users = {}, None
         if "template" in p or not partial:
             out["template"] = self.get_template(p.get("template"))
+        tpl = out.get("template") or current
+        if tpl is not None:
+            self.check_party(tpl)
+        narrowed = tpl is not None and reports.template_needs_personal(tpl.config)
         if "frequency" in p or not partial:
             if p.get("frequency") not in ReportSchedule.Frequency.values:
                 bad("Choose how often the report is sent.", "frequency")
@@ -406,6 +428,8 @@ class _Schedules(_Templates):
             g = grant_for(u)
             if g is None or g.level("export") == Access.NONE:
                 bad(f"{u.email} cannot receive Control Center files.", field)
+            if narrowed and g.column_mode("personal") != "raw":
+                bad("This report is narrowed to one person — only roles that see personal data can receive it.", field)
             return u
 
         if "recipients" in p:
@@ -423,6 +447,14 @@ class _Schedules(_Templates):
                 _receiver(u, "recipients")
                 clean.append(u.email.lower())
             out["recipients"] = sorted(set(clean))
+        if narrowed and current_schedule is not None:
+            # people already on the schedule (kept when only the template changes) are checked too
+            if "recipients" not in p:
+                for u in User.objects.filter(email__in=current_schedule.recipients or []):
+                    _receiver(u, "recipients")
+            if "notify_users" not in p:
+                for u in current_schedule.notify_users.all():
+                    _receiver(u, "notify_users")
         if "notify_users" in p:
             ids = p.get("notify_users") or []
             if not isinstance(ids, list):
@@ -458,7 +490,7 @@ class ScheduleDetailView(_Schedules):
 
     def patch(self, request, pk):
         s = self.get_schedule(pk)
-        data, users = self.clean_schedule(body(request), partial=True)
+        data, users = self.clean_schedule(body(request), partial=True, current=s.template, current_schedule=s)
         if data.get("is_active") and s.created_by and grant_for(s.created_by) is None:
             bad("The person who set up this schedule no longer has access — create a new one.", "is_active")
         changed_freq = "frequency" in data and data["frequency"] != s.frequency
@@ -482,6 +514,7 @@ class ScheduleRunNowView(_Schedules):
     def post(self, request, pk):
         s = self.get_schedule(pk)
         self.can_export()
+        self.check_party(s.template)
         created = reports.enqueue_schedule(s, start_now=True)
         if not created:
             bad("Nobody on this schedule can receive files.", "recipients")

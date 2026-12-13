@@ -1564,6 +1564,98 @@ Tests: `test_m12_review.py` (20). `test_reporting` expects R-01 to R-60 and 10 c
   - Files: R-55 to R-60 in PDF, Excel and CSV, English and Arabic (36 files). R-60 lists by the day
     paid (1 row in October including test data).
 
+### M13 — Reports centre (proposal p. 13; 2026-12-13)
+Gap review against the proposal (code survey + a browser trace). Result before fixes: S1–S5, C1, C2,
+C6 and D met; C3, C4, C5 and the trace T partly. What was done:
+
+1. **The scheduler is not on the server (C3, C6, T).** /etc/cron.d on the VPS has backup,
+   installments, lp-exit, reconcile and transfers only — `run_control_jobs` was never installed, so
+   no schedule would fire and a job whose thread died would never be picked up. New
+   `deploy/backend/capimax-control-jobs` (every minute, flock, the same systemd-run pattern) and a
+   deploy note in BACKEND_REVIEW.md. Installed on "ارفع" only.
+2. **Every file states what it holds (C5).**
+   - A saved builder template wrote "Filters: None" and "Live data only" over a filtered file with
+     test data: its own filters, search and test-data choice are now in the header.
+   - Report filter values read as labels ("Status = Paid", not "paid").
+   - KPI reports (R-48/R-49, CSV/Excel/PDF) and dashboard files carry filters, data, currencies and
+     the extraction date in UTC like every other file.
+   - A drill-down file names its chart bar and data-quality check; selected rows say "only those
+     that also match the filters" when filters are on.
+3. **Scheduled reports are never silent (C3).**
+   - A report that could not be prepared e-mails its recipient (also after the worker stopped three
+     times), pointing to their downloads, where the reason shows in one plain line (translated).
+   - A schedule paused because its owner lost access e-mails the general managers and the owner and
+     is in the audit log.
+   - The ready e-mail is sent once, by the run whose result is kept (hooks after compare-and-set).
+4. **Current positions vs a period (T).** R-18 (and builder templates over sources with no date)
+   reads the position when it runs: the e-mail says "position as of …" and the schedule card "The
+   position when it runs" — no longer "for 1–30 Nov" over a file that says otherwise. KPI reports keep
+   their period.
+5. **Month-end close is its own timetable.** It was a copy of "Monthly": it now runs at 00:00 UTC on
+   the 1st, right as the month closes (monthly stays 07:00). The dialog no longer says "07:00 (your
+   time)".
+6. **A report narrowed to one person** (scope "party") is refused to roles that do not see personal
+   data — run, export, approve, schedule (as creator or recipient) — and someone else's search or
+   chosen person shows as "•••" to them.
+7. **Selected rows / columns of a library report (C4).** Each table section has "Pick rows or
+   columns": the same records in the list (same filters, columns, sort), where rows and columns are
+   picked and exported, off-page rows included. Over 5,000 selected rows is refused, not cut silently.
+8. **Downloads centre.** A superuser saw everyone's files without the owner column: own files unless
+   "All staff", which shows who requested each one.
+9. **Approving a saved template** froze platform-wide figures under the template's name (its scope was
+   dropped); it now freezes the template's own scope and filters, and a private template of someone
+   else cannot be approved.
+10. `validate_library()` returns no problems (R-25/R-54 sort by their column key).
+
+Decided, not changed: deleting a shared template removes others' schedules on it (the Templates page
+warns); old files stay in the downloads centre (no expiry yet).
+Deploy note: a month-end schedule saved before this change runs once more at 07:00, then at 00:00.
+
+**Independent review, round 1** (12 findings; 11 fixed, 1 a deploy note):
+- KPI reports were called "position as of" on the card and e-mail (they report on their period);
+  builder templates over a source with no date said "for 1–30 Nov" over a file saying "As of" — one
+  rule now decides it (`template_now_only`).
+- A builder template's search (which can be a person) reached roles that do not see people;
+  approving a saved template dropped its scope (platform-wide figures under its name) and a private
+  template of someone else could be approved; person-narrowed templates could be scheduled by or to
+  roles that cannot run them.
+- New messages had no Arabic and a failed job's reason kept its class name (so it was never
+  translated); failure / pause e-mails pointed to pages the reader cannot open; "set up by —".
+- Drill-down files did not name their chart bar or data-quality check; a stuck job could be failed
+  after its run had finished it; dashboard files' extraction time had no UTC.
+**Independent review, round 2** (8 findings; 7 fixed, 1 informational):
+- Someone else's search still came back in a template run and in the export job's parameters; the
+  "•••" stand-in was then searched for in the builder preview (screen ≠ file) and could be saved.
+  Now it is left out with a flag: the builder previews through the template itself and says so, and
+  the "Pick rows or columns" link is not offered for such a section.
+- An approver's extra options replaced the template's scope and filters; they now narrow it key by
+  key. A chart bar reads as on screen ("2026-11-01", "(none)", "a hidden column", Arabic units).
+  Any class name is dropped from a failure reason and an empty one reads "The file could not be
+  prepared." Moving a schedule to a person-narrowed template checks the people already on it. The
+  e-mail's "position as of" is the file's own time.
+- Informational, unchanged: a statement template's subject id is shown as before (masked roles may run
+  statements with masked labels).
+Two older tests now read the labels: "Channel = Crypto" (was "crypto") and the dashboard scope on the
+"Filters" line (was "Scope").
+
+Tests: `test_m13_review.py` (30).
+- Full run, final: **986 OK** (12 apps).
+- Mutation checks: 20/20 on the first fixes, 17/17 on round one, 14/14 on round two.
+- Type check clean.
+- Browser (English and Arabic):
+  - S5: own files only, then "All staff" with the owner column.
+  - S4: R-18 card "The position when it runs" / "الموقف وقت التشغيل"; switched to "Month-end
+    close" → next run 01 Jan 2027 00:00 UTC; "Send now" → one file per recipient, e-mails
+    "— الموقف في 2026-12-13 13:49 UTC —" to qa-admin and qa-finance.
+  - S1: R-18 "Pick rows or columns" → the same 2 overdue installments ($89.83), one row selected →
+    CSV with that one row, "Selected rows: 1".
+  - S2: as dd-qa (external due diligence) on a shared template with a search: notice shown, search
+    hidden, preview 0 = file 0 rows ("Search: •••"); as the general manager the same template
+    searches "split-buyer", 6 rows.
+- Trace (T): "QA M13-T month-end arrears" (R-18, shared) → monthly, then month-end close, Excel,
+  Arabic → sent to qa-admin and qa-finance (finance role) → each e-mailed when ready, each file
+  built with their own access, only their own downloadable.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1591,3 +1683,9 @@ M12 (2026-12-10, local DB only):
 - Its exception EXC-080BDBDBF273: resolved by qa-admin, with its result.
 - TKT-0001 assigned to qa-admin.
 - Migration control 0018 applied.
+M13 (2026-12-13, local DB only):
+- staff `qa-finance@example.test` (finance role, no password);
+- template "QA M13-T month-end arrears" (R-18, shared) and its schedule (month-end close, Excel,
+  Arabic, e-mail to qa-admin + qa-finance), sent now twice (4 files);
+- template "QA M13 search split-buyer" (installments, search, shared, by qa-admin);
+- one CSV export of one selected overdue installment.

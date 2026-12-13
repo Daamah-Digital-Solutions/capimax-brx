@@ -275,6 +275,24 @@ def fingerprint(figs: dict) -> str:
                                      default=str).encode()).hexdigest()
 
 
+def narrowed_options(base: dict, extra: dict | None) -> dict:
+    """A saved template's options with the approver's additions: the scope and each section's filters
+    are merged key by key (the template's own stay), a section choice replaces the template's."""
+    out = dict(base or {})
+    extra = extra or {}
+    if extra.get("scope"):
+        out["scope"] = {**(out.get("scope") or {}), **extra["scope"]}
+    if extra.get("section_filters"):
+        sf = {k: dict(v) for k, v in (out.get("section_filters") or {}).items()}
+        for i, f in extra["section_filters"].items():
+            sf[str(i)] = {**sf.get(str(i), {}), **(f or {})}
+        out["section_filters"] = sf
+    for k in ("only", "section_pages", "section_sort"):
+        if extra.get(k):
+            out[k] = extra[k]
+    return out
+
+
 def approve(*, user, grant, report=None, template=None, period=None, subject_id=None, title="", note="", lang="en",
             options=None, dashboard=None, scope=None):
     """Freeze a report: exact figures + PDF copy, by an approver (who sees the numbers raw)."""
@@ -291,7 +309,7 @@ def approve(*, user, grant, report=None, template=None, period=None, subject_id=
         if template.library_code:
             report = reports.BY_CODE[template.library_code]
             subject_id = subject_id or template.config.get("subject_id")
-            options = options or template.config
+            options = narrowed_options(template.config, options)
         else:
             tpl_config = template.config
         title = title or template.name

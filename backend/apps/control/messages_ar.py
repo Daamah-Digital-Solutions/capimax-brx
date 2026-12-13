@@ -37,6 +37,13 @@ EXACT: dict[str, str] = {
         "العقار الذي ينتمي إلى مشروع يُربط بحساب مطور ذلك المشروع. اختر مطور المشروع، أو انقل العقار إلى أحد مشاريع هذا المطور.",
     **{f"Your role does not allow this ({c}).": f"صلاحيات دورك لا تسمح بذلك ({ar})." for c, ar in _CAPS.items()},
     "Your role cannot download data.": "صلاحيات دورك لا تسمح بتنزيل البيانات.",
+    "Select at most 5,000 rows — or download all the filtered results.":
+        "اختر 5,000 صف كحد أقصى — أو نزّل كل النتائج المطابقة للفلاتر.",
+    "Your role cannot run a report narrowed to one person.": "صلاحيات دورك لا تسمح بتشغيل تقرير مقصور على شخص واحد.",
+    "Stopped: the worker stopped responding three times.": "توقف: توقّف المعالج عن الاستجابة ثلاث مرات.",
+    "The file could not be prepared.": "تعذّر تجهيز الملف.",
+    "This report is narrowed to one person — only roles that see personal data can receive it.":
+        "هذا التقرير مقصور على شخص واحد — لا يستلمه إلا من يرى دوره البيانات الشخصية.",
     "Your role cannot start a reconciliation.": "صلاحيات دورك لا تسمح ببدء المطابقة.",
     "Your role cannot prepare distributions.": "صلاحيات دورك لا تسمح بإعداد التوزيعات.",
     "Your role cannot record corrections.": "صلاحيات دورك لا تسمح بتسجيل التصحيحات.",

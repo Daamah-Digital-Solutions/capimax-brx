@@ -161,8 +161,35 @@ def describe(ds, params: dict, lang: str, grant=None) -> list[tuple[str, str]]:
         parts.append(f"{f.ar if ar else f.en}: {_filter_text(f, v, ar)}")
     if params.get("q"):
         parts.append(("بحث" if ar else "Search") + f": {params['q']}")
+    units = {"day": ("day", "اليوم"), "week": ("week", "الأسبوع"), "month": ("month", "الشهر"),
+             "quarter": ("quarter", "الربع"), "year": ("year", "السنة")}
+    none = "(غير محدد)" if ar else "(none)"
+    for key, val in (params.get("where") or {}).items():
+        if key.startswith("period:"):
+            unit = key.split(":", 1)[1].partition("@")[0]
+            u = units.get(unit, (unit, unit))[1 if ar else 0]
+            shown = (("بدون تاريخ" if ar else "no date") if val in (None, "")
+                     else str(val)[:10])
+            parts.append((f"شريحة الرسم ({u})" if ar else f"Chart bar ({u})") + f": {shown}")
+            continue
+        c = ds.col(key)
+        if c is None:
+            continue
+        if grant is not None and grant.column_mode(c.cap) != "raw":
+            parts.append(("شريحة الرسم: عمود محجوب" if ar else "Chart bar: a hidden column"))
+            continue
+        parts.append(((c.ar if ar else c.en) + f" = {none if val in (None, '') else _label(val, c, lang)}"))
+    if params.get("dq"):
+        from .quality import BY_CODE as DQ
+
+        chk = DQ.get(str(params["dq"]))
+        parts.append(("فحص جودة البيانات" if ar else "Data-quality check") + f": {(chk.ar if ar else chk.en) if chk else params['dq']}")
     if params.get("ids"):
-        parts.append(("صفوف محددة" if ar else "Selected rows") + f": {len(params['ids'])}")
+        n = len(params["ids"])
+        narrowed = any(params.get(k) for k in ("filters", "q", "where", "dq", "pin")) or bool(period)
+        parts.append(("صفوف محددة" if ar else "Selected rows") + f": {n}"
+                     + ((" (ما يطابق منها الفلاتر فقط)" if ar else " (only those that also match the filters)")
+                        if narrowed else ""))
     if params.get("pin"):
         parts.append(("مقيد بالسجل" if ar else "Limited to record") + f": {', '.join(map(str, params['pin'].values()))}")
     filters = "; ".join(parts) or ("بدون" if ar else "None")

@@ -239,19 +239,19 @@ Capabilities:
 - [x] M12-D Download: statements of operations, requests, exceptions by status and period
 
 ## M13 — Reports center (5 screens)
-- [ ] M13-S1 Reports library
-- [ ] M13-S2 Custom report builder
-- [ ] M13-S3 Saved templates
-- [ ] M13-S4 Scheduled reports
-- [ ] M13-S5 Downloads center
-- [ ] M13-C1 Ready library of 50+ reports covering every platform section
-- [ ] M13-C2 Report builder: staff picks category, columns, period, filters, grouping, previews, saves as template
-- [ ] M13-C3 Schedule periodic reports and notify owners when ready
-- [ ] M13-C4 Download the whole report, or all results matching filters, or selected rows/columns only — including what is outside the displayed page
-- [ ] M13-C5 Excel & CSV for statements, PDF for approved summaries; each file states platform name, period, filters, currencies, extraction date
-- [ ] M13-C6 Large files built in the background so the panel stays usable
-- [ ] M13-T Trace: "month-end arrears" template → monthly schedule → email to finance when ready
-- [ ] M13-D Download: Excel, CSV, PDF
+- [x] M13-S1 Reports library
+- [x] M13-S2 Custom report builder
+- [x] M13-S3 Saved templates
+- [x] M13-S4 Scheduled reports
+- [x] M13-S5 Downloads center
+- [x] M13-C1 Ready library of 50+ reports covering every platform section
+- [x] M13-C2 Report builder: staff picks category, columns, period, filters, grouping, previews, saves as template
+- [x] M13-C3 Schedule periodic reports and notify owners when ready
+- [x] M13-C4 Download the whole report, or all results matching filters, or selected rows/columns only — including what is outside the displayed page
+- [x] M13-C5 Excel & CSV for statements, PDF for approved summaries; each file states platform name, period, filters, currencies, extraction date
+- [x] M13-C6 Large files built in the background so the panel stays usable
+- [x] M13-T Trace: "month-end arrears" template → monthly schedule → email to finance when ready
+- [x] M13-D Download: Excel, CSV, PDF
 
 ## M14 — Data quality & history (4 screens)
 - [ ] M14-S1 Data dictionary
