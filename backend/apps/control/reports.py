@@ -1374,7 +1374,12 @@ def _sheet_name(title: str) -> str:
     """Excel refuses : \\ / ? * [ ] in a sheet name (and more than 31 characters)."""
     for ch in ":\\/?*[]":
         title = title.replace(ch, " -" if ch == ":" else " ")
-    return " ".join(title.split())[:28].strip(" '") or "Sheet"
+    title = " ".join(title.split())
+    if len(title) > 28 and " (" in title and title.endswith(")"):   # "Arrears ageing (as of …)": the name
+        title = title.rsplit(" (", 1)[0]
+    if len(title) > 28:                            # cut at a word, never mid-word
+        title = title[:28].rsplit(" ", 1)[0] if " " in title[:28] else title[:28]
+    return title.strip(" '") or "Sheet"
 
 
 def _xlsx(parts, meta, lang, who):

@@ -33,9 +33,9 @@ import { KpiCard, useKpiDefs } from "../components/Kpi";
 import { Card, Empty, ErrorBox, Field, Loading, PageHeader } from "../components/Page";
 import { PeriodPicker, presetPeriod, type Preset } from "../components/PeriodPicker";
 import { StatusBadge } from "../components/StatusBadge";
-import type { Drill, Job, Kpi, Period } from "../types";
+import type { Drill, Job, Kpi, KpiDefinition, Period } from "../types";
 
-type Which = "internal" | "external" | "tables";
+type Which = "internal" | "external" | "tables" | "external_tables";
 
 interface Pack {
   id: string;
@@ -62,6 +62,8 @@ interface PackDetail extends Pack {
   figures: {
     period?: Period;
     kpis?: Record<string, PackKpi>;
+    /** each KPI's definition and source as they were when the figures were computed */
+    definitions?: Record<string, Partial<KpiDefinition>>;
     funnel?: { key: string; en: string; ar: string; value: number | null; conversion_pct: number | string | null; of_registered_pct: number | string | null; drill: Drill | null }[];
     counts?: { en: string; ar: string; value: number | string | null; drill: Drill | null }[];
     reconciliation?: {
@@ -83,7 +85,9 @@ interface PackDetail extends Pack {
     dictionary_approved: number;
   } | null;
   document_index: {
-    archived_documents?: { document_type: string; archive_status: string; n: number }[];
+    archived_documents?: { document_type: string; archive_status: string; n: number; type_en?: string; type_ar?: string; status_en?: string; status_ar?: string }[];
+    /** the external version: the total only, without the breakdown */
+    archived_total?: number;
     supporting_tables?: { key: string; en: string; ar: string; external: boolean }[];
     reports?: { code: string; en: string; ar: string }[];
   } | null;
@@ -94,7 +98,7 @@ const busyJob = (j: Job | null | undefined) => !!j && (j.status === "queued" || 
 function useDownload() {
   const { L } = useControl();
   return (p: Pack, which: Which) =>
-    cdownload(`/packs/${p.id}/file/${which}/`, `capimax-brx-pack-${which}.${which === "tables" ? "xlsx" : "pdf"}`).catch((e) =>
+    cdownload(`/packs/${p.id}/file/${which}/`, `capimax-brx-pack-${which.replace("_", "-")}.${which.endsWith("tables") ? "xlsx" : "pdf"}`).catch((e) =>
       toast.error(errorMessage(e) || L("Download failed", "تعذّر التنزيل")),
     );
 }
@@ -240,10 +244,16 @@ export function PacksPage() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
                 {view !== "internal" && (
-                  <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={!p.files.external} onClick={() => download(p, "external")}>
-                    <FileDown className="h-3.5 w-3.5" />
-                    {L("External PDF", "PDF الخارجية")}
-                  </Button>
+                  <>
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={!p.files.external} onClick={() => download(p, "external")}>
+                      <FileDown className="h-3.5 w-3.5" />
+                      {L("External PDF", "PDF الخارجية")}
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={!p.files.external_tables} onClick={() => download(p, "external_tables")}>
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      {L("External tables", "الجداول الخارجية")}
+                    </Button>
+                  </>
                 )}
                 {view !== "external" && p.internal_allowed && (
                   <>
@@ -253,7 +263,7 @@ export function PacksPage() {
                     </Button>
                     <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={!p.files.tables} onClick={() => download(p, "tables")}>
                       <FileSpreadsheet className="h-3.5 w-3.5" />
-                      {L("Supporting tables", "الجداول الداعمة")}
+                      {L("Internal tables", "الجداول الداخلية")}
                     </Button>
                   </>
                 )}
@@ -286,7 +296,7 @@ function Seg<T extends string | null>({ options, value, onChange }: { options: [
   );
 }
 
-/** M16: prepare a pack for a period — the figures are computed and the three files built in the background. */
+/** M16: prepare a pack for a period — the figures are computed and its four files built in the background. */
 export function PackNewPage() {
   const { L, lang, can } = useControl();
   const navigate = useNavigate();
@@ -338,8 +348,8 @@ export function PackNewPage() {
         title={L("Prepare a funding pack", "تجهيز حزمة تمويل")}
         crumbs={[{ label: L("Funding packs", "حزم التمويل"), to: "/control/packs" }, { label: L("New", "جديدة") }]}
         intro={L(
-          "Choose the period. The system computes every figure from the live data, then builds the internal PDF, the external PDF and the supporting tables workbook.",
-          "اختر الفترة. يحسب النظام كل رقم من البيانات الفعلية، ثم يبني ملف PDF الداخلي وملف PDF الخارجي ومصنف الجداول الداعمة.",
+          "Choose the period. The system computes every figure from the live data, then builds the internal and external PDFs and the internal and external supporting-tables workbooks (Excel).",
+          "اختر الفترة. يحسب النظام كل رقم من البيانات الفعلية، ثم يبني ملفَي PDF الداخلي والخارجي ومصنفَي الجداول الداعمة الداخلي والخارجي (Excel).",
         )}
       />
       {!canPrepare ? (
@@ -485,7 +495,7 @@ export function PackDetailPage() {
   const completion = p.completion;
   const dictPct = completion && completion.dictionary_total ? Math.round((completion.dictionary_approved / completion.dictionary_total) * 100) : null;
   const funnelMax = Math.max(1, ...(figs.funnel ?? []).map((s) => Number(s.value) || 0));
-  const archivedTotal = (p.document_index?.archived_documents ?? []).reduce((a, x) => a + x.n, 0);
+  const archivedTotal = p.document_index?.archived_total ?? (p.document_index?.archived_documents ?? []).reduce((a, x) => a + x.n, 0);
 
   return (
     <div>
@@ -500,6 +510,10 @@ export function PackDetailPage() {
               <FileDown className="h-4 w-4" />
               {L("External PDF", "PDF الخارجية")}
             </Button>
+            <Button size="sm" variant="outline" className="gap-1.5" disabled={!p.files.external_tables || running} onClick={() => download(p, "external_tables")}>
+              <FileSpreadsheet className="h-4 w-4" />
+              {L("External tables (Excel)", "الجداول الخارجية (Excel)")}
+            </Button>
             {p.internal_allowed && (
               <>
                 <Button size="sm" variant="outline" className="gap-1.5" disabled={!p.files.internal || running} onClick={() => download(p, "internal")}>
@@ -508,7 +522,7 @@ export function PackDetailPage() {
                 </Button>
                 <Button size="sm" variant="outline" className="gap-1.5" disabled={!p.files.tables || running} onClick={() => download(p, "tables")}>
                   <FileSpreadsheet className="h-4 w-4" />
-                  {L("Tables (Excel)", "الجداول (Excel)")}
+                  {L("Internal tables (Excel)", "الجداول الداخلية (Excel)")}
                 </Button>
               </>
             )}
@@ -608,7 +622,14 @@ export function PackDetailPage() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 {s.kpis.map((code) => {
                   const k = figs.kpis?.[code];
-                  return k ? <KpiCard key={code} k={toKpi(k)} def={defBy[code]} /> : null;
+                  // the definition the pack was built with (an approved pack keeps its meaning), else today's
+                  const kept = figs.definitions?.[code];
+                  const def = kept && k
+                    ? ({ code, group: "", group_en: "", group_ar: "", en: k.en, ar: k.ar, unit: k.unit, dataset: "", definition_en: "",
+                         definition_ar: "", source_en: "", source_ar: "", method_en: "", method_ar: "", refresh_en: "", refresh_ar: "",
+                         ...defBy[code], ...kept } as KpiDefinition)
+                    : defBy[code];
+                  return k ? <KpiCard key={code} k={toKpi(k)} def={def} /> : null;
                 })}
               </div>
             </section>
@@ -616,7 +637,7 @@ export function PackDetailPage() {
 
           <div className="grid gap-5 xl:grid-cols-2">
             {figs.funnel && figs.funnel.length > 0 && (
-              <Card title={L("Investor funnel", "مسار المستثمرين")}>
+              <Card title={L("Investor funnel — investors registered in the period", "مسار المستثمرين — المسجلون في الفترة")}>
                 <div className="space-y-2.5">
                   {figs.funnel.map((s, i) => {
                     const to = drillPath(s.drill, bi(s));
@@ -768,7 +789,7 @@ export function PackDetailPage() {
                             {fmtNumber(c.failing)} / {fmtNumber(c.records)}
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-full bg-cc-mist-100 px-2 py-0.5 text-[11px] text-cc-mist-500">{L("No data yet", "لا بيانات بعد")}</span>
+                          <span className="shrink-0 rounded-full bg-cc-mist-100 px-2 py-0.5 text-[11px] text-cc-mist-500">{L("Not measurable yet", "غير قابل للقياس بعد")}</span>
                         )}
                       </li>
                     ))}
@@ -820,9 +841,11 @@ export function PackDetailPage() {
                     <ul className="space-y-1 text-xs">
                       {(p.document_index.archived_documents ?? []).map((x, i) => (
                         <li key={i} className="flex items-center justify-between gap-2">
-                          <span className="text-cc-mist-600">{valueLabel(x.document_type) ?? x.document_type.replace(/_/g, " ")}</span>
+                          <span className="text-cc-mist-600">
+                            {x.type_en ? L(x.type_en, x.type_ar ?? x.type_en) : (valueLabel(x.document_type) ?? x.document_type.replace(/_/g, " "))}
+                          </span>
                           <span className="flex items-center gap-2">
-                            <StatusBadge value={x.archive_status} label={x.archive_status.replace(/_/g, " ")} />
+                            <StatusBadge value={x.archive_status} label={x.status_en ? L(x.status_en, x.status_ar ?? x.status_en) : x.archive_status.replace(/_/g, " ")} />
                             <span className="w-8 text-end tabular-nums text-cc-mist-700" dir="ltr">{fmtNumber(x.n)}</span>
                           </span>
                         </li>
@@ -849,8 +872,8 @@ export function PackDetailPage() {
             </DialogHeader>
             <p className="text-sm text-cc-mist-600">
               {L(
-                "Approving freezes the figures and the three files as they are now. The pack can no longer be edited or rebuilt — for newer figures, prepare a new pack.",
-                "الاعتماد يجمّد الأرقام والملفات الثلاثة كما هي الآن. لا يمكن بعدها تعديل الحزمة أو إعادة بنائها — للأرقام الأحدث جهّز حزمة جديدة.",
+                "Approving freezes the figures and tables as they are now; its files (both PDFs and both Excel tables) are marked approved with the date — and your name in the internal version — nothing is recomputed. The pack can no longer be edited or rebuilt — for newer figures, prepare a new pack.",
+                "الاعتماد يجمّد الأرقام والجداول كما هي الآن، وتُعلَّم ملفاتها (ملفا PDF وجدولا Excel) بأنها معتمدة مع التاريخ — واسمك في النسخة الداخلية — دون إعادة حساب أي رقم. لا يمكن بعدها تعديل الحزمة أو إعادة بنائها — للأرقام الأحدث جهّز حزمة جديدة.",
               )}
             </p>
             <DialogFooter>

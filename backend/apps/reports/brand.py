@@ -362,6 +362,7 @@ class Col:
     tone: str = ""  # "signed": negatives red, positives green; "status": coloured status
     fmt: str = ""  # "money" | "signed" | "date" | "pct" | "int" — how a raw value is shown
     raw: bool = False  # shown as stored, never translated (names, e-mails, references)
+    max_lines: int | None = 2  # with wrap: lines before an ellipsis (None = the whole text, e.g. a definition)
 
 
 _RIGHT_KEYS = re.compile(r"amount|total|balance|gross|net|fee|value|commission|investment|price|"
@@ -604,6 +605,13 @@ class Doc:
             draw(c, x, yy, str(tr(label)).upper(), "Helvetica", 6.6, MUTED)
             text = tr_value(value)
             size = fit_size(text, "Helvetica-Bold", 10.5, cw - 22, 7)
+            if width(text, "Helvetica-Bold", size) > cw - 22:
+                # too long even at the smallest size: two lines rather than an ellipsis
+                for k, ln in enumerate(wrap(text, "Helvetica-Bold", 7, cw - 22, max_lines=2)):
+                    # a single word wider than the box (an e-mail) is still kept inside it
+                    draw(c, x, yy - 12 - k * 8.5, clip(ln, "Helvetica-Bold", 7, cw - 22), "Helvetica-Bold", 7,
+                         GREEN_D if strong else INK)
+                continue
             draw(c, x, yy - 14, clip(text, "Helvetica-Bold", size, cw - 22),
                  "Helvetica-Bold", size, GREEN_D if strong else INK)
         self.y = top - ph - 18
@@ -701,12 +709,20 @@ class Doc:
                     if long_date:
                         size = 6.6
                     lines = [clip(ln, "Helvetica", size, cw - 2 * pad)
-                             for ln in wrap(val, "Helvetica", size, cw - 2 * pad, max_lines=2)]
+                             for ln in wrap(val, "Helvetica", size, cw - 2 * pad,
+                                            max_lines=2 if long_date else col.max_lines)]
                 else:
                     # a figure may shrink further than text: it must never be cut ("170,…")
                     numeric = col.fmt in ("money", "signed", "int", "pct")
-                    size = fit_size(val, "Helvetica", size, cw - 2 * pad, 5.4 if numeric else 6.6)
-                    lines = [clip(val, "Helvetica", size, cw - 2 * pad)]
+                    # an e-mail or a reference (shown as stored) shrinks like a figure rather than being cut
+                    size = fit_size(val, "Helvetica", size, cw - 2 * pad, 5.4 if numeric or col.raw else 6.6)
+                    at = val.find("@")
+                    if at > 0 and width(val, "Helvetica", size) > cw - 2 * pad:
+                        # an e-mail too long for its column: two lines at the "@", never cut
+                        lines = [clip(val[:at + 1], "Helvetica", size, cw - 2 * pad),
+                                 clip(val[at + 1:], "Helvetica", size, cw - 2 * pad)]
+                    else:
+                        lines = [clip(val, "Helvetica", size, cw - 2 * pad)]
                 n_lines = max(n_lines, len(lines))
                 cells.append((lines, size))
             rh = 8 + 10.5 * n_lines

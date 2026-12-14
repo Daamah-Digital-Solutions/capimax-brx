@@ -15,7 +15,7 @@ from .. import audit, jobs
 from ..exports import ExportError, export_grant
 from ..funding import KPI_SECTIONS
 from ..models import Access, AuditLog, ControlJob, FundingPack
-from ..permissions import FILE_CATEGORIES, sees_at_least
+from ..permissions import FILE_CATEGORIES, mask_value, sees_at_least
 from .common import ControlView, bad, body
 from .core import job_json
 
@@ -31,20 +31,37 @@ def _pack_or_404(pk):
     return p
 
 
+def _prepared_at(pack):
+    at = (pack.figures or {}).get("built_at")
+    return at or pack.prepared_at
+
+
 def _last_job(pack):
     return ControlJob.objects.filter(kind="funding_pack", params__pack=str(pack.pk)).order_by("-created_at").first()
+
+
+def _staff(user, grant):
+    """Who prepared or approved a pack, at the reader's level for people (as an approval request's maker and
+    checker): an external reviewer reads the external version without the staff's e-mails, as its PDF does."""
+    if user is None:
+        return None
+    mode = grant.column_mode("personal")
+    return user.email if mode == "raw" else (mask_value(user.email, "personal") if mode == "masked" else None)
 
 
 def pack_json(p: FundingPack, grant, detail=False):
     raw = grant.column_mode("numbers") == "raw" and grant.column_mode("personal") == "raw"
     job = _last_job(p)
     out = {"id": str(p.pk), "title": p.title, "period": {"from": p.period_start.isoformat(), "to": p.period_end.isoformat()},
-           "status": p.status, "prepared_by": p.prepared_by.email if p.prepared_by_id else None,
-           "prepared_at": p.prepared_at, "built_at": (p.figures or {}).get("built_at"), "approved_by": p.approved_by.email if p.approved_by_id else None,
+           "status": p.status, "prepared_by": _staff(p.prepared_by, grant),
+           # M16-C6: the preparation date is when its figures were last built (with who built them), not
+           # when the pack record was first created
+           "prepared_at": _prepared_at(p), "created_at": p.prepared_at, "built_at": (p.figures or {}).get("built_at"), "approved_by": _staff(p.approved_by, grant),
            "approved_at": p.approved_at, "data_completion_notes": p.data_completion_notes,
            "files": {"internal": bool(p.internal_file), "external": bool(p.external_file), "tables": bool(p.tables_file),
                      "external_tables": bool(p.external_tables_file)},
-           "job": job_json(job) if job else None, "internal_allowed": raw,
+           "job": ({**job_json(job), "requested_by": _staff(job.requested_by, grant) or ""} if job else None),
+           "internal_allowed": raw,
            # M15-C5: the staff member who prepared it does not approve it
            "prepared_by_me": bool(p.prepared_by_id) and p.prepared_by_id == grant.user_id}
     if detail:
@@ -55,7 +72,10 @@ def pack_json(p: FundingPack, grant, detail=False):
         out.update({"version": version, "sections": [{"key": k, "en": en, "ar": ar, "kpis": list(c)}
                                                         for k, en, ar, c in KPI_SECTIONS],
                     "figures": figs, "completion": (p.figures or {}).get("completion"),
-                    "document_index": p.document_index})
+                    # the external version (its PDF and screen) gives the archived documents' total only
+                    "document_index": p.document_index if raw else
+                    {**(p.document_index or {}), "archived_documents": [],
+                     "archived_total": sum(x.get("n", 0) for x in (p.document_index or {}).get("archived_documents") or [])}})
     return out
 
 
@@ -145,12 +165,26 @@ class PackApproveView(_Packs):
         job = _last_job(pack)
         if job is not None and job.status in (ControlJob.Status.QUEUED, ControlJob.Status.RUNNING):
             bad("The pack is being rebuilt — approve it when it is ready.", "status")
+        from .. import funding
+
         pack.status = FundingPack.Status.APPROVED
         pack.approved_by, pack.approved_at = request.user, timezone.now()
-        pack.save(update_fields=["status", "approved_by", "approved_at"])
+        try:
+            # M16-C6: the files say approved, when and by whom — printed again from the stored figures
+            replaced = funding.stamp_approved(pack)
+        except ValueError as e:
+            bad(str(e), "status")
+        pack.save(update_fields=["status", "approved_by", "approved_at", "internal_file", "external_file",
+                                 "tables_file", "external_tables_file"])
+        for name in replaced:     # the draft files the approved ones replace
+            try:
+                pack.internal_file.storage.delete(name)
+            except OSError:
+                pass
         audit.log_event(AuditLog.Action.APPROVE, target=pack, actor=request.user,
                         meta={"period": f"{pack.period_start} → {pack.period_end}",
-                              "prepared_at": pack.prepared_at.isoformat()})
+                              "prepared_at": str(_prepared_at(pack)),
+                              "prepared_by": pack.prepared_by.email if pack.prepared_by_id else ""})
         return Response(pack_json(pack, self.grant, detail=True))
 
 

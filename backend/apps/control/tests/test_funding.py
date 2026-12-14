@@ -153,6 +153,10 @@ class FundingPackTests(TestCase):
             self.assertNotIn(needle, text)
         self.assertIn("Primary sales by property", text)
         self.assertTrue(client(self.dd).get(f"/api/control/packs/{pack.pk}/").json()["files"]["external_tables"])
+        # the staff who prepared it are people too: the external reviewer reads them at its level, as the PDF does
+        self.assertNotIn("@ex.com", str(client(self.dd).get(f"/api/control/packs/{pack.pk}/").json()))
+        self.assertNotIn("@ex.com", str(client(self.dd).get("/api/control/packs/").json()))
+        self.assertIn("@ex.com", str(client(self.gm).get(f"/api/control/packs/{pack.pk}/").json()["prepared_by"]))
         # (a) current-position KPIs say so: stored mode, the Basis column and the PDF note
         self.assertEqual(pack.figures["internal"]["kpis"]["K-04"]["mode"], "stock")
         kpi_sheet = wb["KPIs"]

@@ -1843,6 +1843,90 @@ Tests: `test_m15_review.py` (18) + updated `test_m14_review` (diffs as before/af
   header (report, period, filters, live data, extraction time UTC, extracted by and role), the changes and
   details in words.
 
+### M16 — Funding & acquisition pack (proposal p. 15; 2026-12-14)
+Gap review against the proposal: the four screens (builder, internal version, external version, approved
+register) were present, the files were built in the background and the external version held no
+identities. The gaps were in what the files said and in one missing download. What was done:
+
+1. **A figure that cannot be computed says so (C1, C4).** In the PDF a KPI with no value for a stated
+   reason (e.g. K-05 for a quarter with no closing snapshot) reads "Unavailable †", with "† K-05: reason"
+   under its section, never a dash that reads like "nothing"; one note explains the dash (nothing to
+   average or compare — a true zero is printed as 0). In Excel such a value reads "Unavailable — reason".
+2. **Definitions print whole and are kept (C4).** The definitions and sources table no longer cuts a
+   definition after two lines (K-05's ran to "For a peri…"). The pack stores each KPI's definition,
+   source, method and refresh as they were when its figures were computed; its PDF, Excel and screen
+   print those, so an approved pack keeps the meaning its figures had even if the dictionary changes.
+3. **The statement of data still being completed (C4).** A check with nothing to read is "not measurable
+   yet (nothing to check)", not "no data yet"; the others read "X of Y".
+4. **The index of supporting documents (C4).** The internal version lists the archived documents by type
+   and archive status in words in both languages (was "broker license / archived"); the external version
+   keeps the total only.
+5. **Readable figures (C1, C2).** The change against the previous period is signed ("+12.5%",
+   "-100.0%"); the funnel is titled "investors registered in the period" (it is a cohort, unlike K-01,
+   which is cumulative); in Excel the KPI values are numbers that add up, with the unit in words (USD,
+   Count, Days…); sheet names are cut at a word and drop a trailing "(as of …)" (was "Arrears ageing (as
+   of 2026-12-1").
+6. **Arabic files (C4, D).** A date inside an Arabic sentence is spelled out ("30 سبتمبر 2026"): the
+   layout re-ordered an ISO date (2026-12-14 printed as 14-12-2026). The build time in the summary, the
+   "as of" headings and the Excel summary are spelled out the same way.
+7. **PDF engine (shared with investor documents).** A summary value too long for its box wraps to a
+   second line instead of being cut ("identities redacted"); a long e-mail or reference in a table
+   shrinks, and an e-mail still too long breaks at the "@", never cut with "…".
+8. **Both Excel files can be downloaded (D, S3).** The screen offered only the internal tables; the
+   external (aggregated) workbook, which the server already built and served, had no button, so an
+   external reviewer could not download any supporting tables. The register and the pack page now offer
+   "External tables (Excel)" next to the external PDF, and "Internal tables (Excel)" to roles that see
+   the internal version. The builder and the approval dialog say four files (was "three").
+9. **The preparation date (C6).** The register and the pack page date a pack by its last build (with who
+   built it), not by when the record was first created; a rebuilt pack shows when its current figures
+   were computed.
+10. **Staff names follow the reader's level (C5, M15).** Who prepared and who approved a pack, and the
+    requester of its last build job, are shown at the reader's level for people (as an approval
+    request's maker and checker): the external reviewer reads the external version without staff
+    e-mails, as the external PDF already did.
+
+**Independent review, round 1** (1 medium + 1 low-medium + 5 low, all fixed):
+- an approved pack's PDFs still read "Status: Draft" and named no approver (the files were built before
+  approval and never touched again). The build now keeps, with the pack, the supporting tables exactly as
+  printed, the document references and who built it; approval prints both PDFs again from those stored
+  figures and tables — nothing recomputed, the same references — marked "Approved" with the date (and the
+  approver in the internal version only), adds the same to both workbooks' summary, and removes the draft
+  files. A pack built before this change is asked to be rebuilt first. A draft reads "Draft — not
+  approved yet". The register's title and the files now match after a title edit;
+- the PDF engine: a single word too wide for a summary box (a long "Extracted by" e-mail on any Control
+  Center PDF) ran into the next box after the summary wrap — every wrapped line is clipped to its box;
+- a definition printed whole could in theory run past a page: capped at 14 lines (sources 6), far above
+  the longest definition today;
+- the pack's API gave a role on the external version the archived documents by type (counts only), which
+  its PDF and screen give as a total: the external version now gets the total only;
+- a KPI the reader's role may not see printed as a blank or "—": it reads "Not shown in this version" in
+  the PDF and in Excel;
+- the stored definitions were not shown on screen if today's dictionary entry had not loaded;
+- a sheet name lost everything after any " (" (e.g. "Sales (USD) by …" → "Sales"): only a trailing
+  bracket is dropped; "-0.0%" reads "0.0%".
+
+Tests: `test_m16_review.py` (10) + `test_funding` (the staff e-mails at the reader's level).
+- Mutation checks: 18/18 killed on the fixes, 12/12 on the review fixes.
+- Type check clean. Full run (14 apps) before the review fixes: **1140 OK**; after: **1143 OK**.
+- Browser (Arabic and English):
+  - S1 builder: refused to the external due-diligence role ("needs full access to the figures and
+    export"); in English as finance, "Prepare pack" for last quarter → the pack page while it builds, then
+    its figures, with four downloads;
+  - S2 internal version (finance, general manager): KPI cards with comparison, "Unavailable" K-05 with its
+    reason, funnel "investors registered in the period", reconciliation, completion checks ("not
+    measurable yet" / "X / Y"), archived documents in words («رخصة الوسيط — محفوظ لدى كابيماكس»);
+  - S3 external version (local `dd-qa@example.test`, external due diligence): only "External PDF" and
+    "External tables (Excel)", no investor, document or staff e-mail on the page;
+  - S4 register (`?status=approved`): "Prepared 14 Dec 2026 14:24 UTC · qa-finance · Approved 14 Dec 2026
+    14:26 UTC · qa-admin"; the preparer is told a different staff member approves.
+- Trace (T): the Q3 2026 pack → K-01 "Registered investors" 8 (vs 8) → its definition (definition, source
+  M02, method, refresh, last computed) → "Open records" → the investors list, 8 records.
+- Download (D): read from the files on the server side (no browser download): internal PDF 8 pages,
+  external PDF 7 pages (no "@", no document types); internal workbook 11 sheets (incl. top 20 investors
+  and referral channels), external 9 sheets; Arabic sheet names whole; the approved pack's PDFs and
+  workbooks read «الحالة: معتمدة» and «تاريخ الاعتماد: 14 ديسمبر 2026، 15:30 UTC · qa-admin…» (the
+  external without the name).
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1891,3 +1975,10 @@ M15 (2026-12-14):
   read the change in the audit log; the entry was already awaiting approval);
 - migrations control 0020 (role levels as enforced) and 0021 (dictionary edited by) applied;
 - two CSV exports (audit log, access log) built by qa-finance in Arabic.
+M16 (2026-12-14):
+- funding pack "QA M16 Q3 2026 funding pack" (3bfc67b3…, 1 Jul–30 Sep 2026): built by qa-admin, rebuilt
+  in Arabic by qa-finance and approved by qa-admin at 14:26 UTC — before approval stamped the files, so
+  its PDFs still read "Draft"; kept as it is (an approved pack is frozen);
+- funding pack "Q3 2026 funding pack" (30ac1cc4…): prepared from the builder in English by qa-finance,
+  rebuilt in Arabic, approved by qa-admin at 15:30 UTC — its files read «معتمدة» with the approval date;
+- the local `dd-qa@example.test` (external due diligence) signed in to check the external version.

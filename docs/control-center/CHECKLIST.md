@@ -281,18 +281,18 @@ Capabilities:
 - [x] M15-D Download: audit log and access log
 
 ## M16 — Funding & acquisition pack (4 screens)
-- [ ] M16-S1 Pack builder
-- [ ] M16-S2 Detailed internal version
-- [ ] M16-S3 Redacted external version
-- [ ] M16-S4 Approved packs register
-- [ ] M16-C1 Growth, sales, collection, revenue, property portfolio, investor activity KPIs
-- [ ] M16-C2 Installments & arrears, secondary market, liquidity and brokerage performance
-- [ ] M16-C3 Financial reconciliation and digital ownership reconciliation results
-- [ ] M16-C4 KPI definitions and sources, statement of data still being completed, index of supporting operating documents
-- [ ] M16-C5 Aggregated external version with identity data, personal documents and bank accounts redacted
-- [ ] M16-C6 Every approved version recorded with its preparation date
-- [ ] M16-T Trace: Q3 pack → growth KPI → its definition → records that made it
-- [ ] M16-D Download: PDF pack, Excel supporting tables
+- [x] M16-S1 Pack builder
+- [x] M16-S2 Detailed internal version
+- [x] M16-S3 Redacted external version
+- [x] M16-S4 Approved packs register
+- [x] M16-C1 Growth, sales, collection, revenue, property portfolio, investor activity KPIs
+- [x] M16-C2 Installments & arrears, secondary market, liquidity and brokerage performance
+- [x] M16-C3 Financial reconciliation and digital ownership reconciliation results
+- [x] M16-C4 KPI definitions and sources, statement of data still being completed, index of supporting operating documents
+- [x] M16-C5 Aggregated external version with identity data, personal documents and bank accounts redacted
+- [x] M16-C6 Every approved version recorded with its preparation date
+- [x] M16-T Trace: Q3 pack → growth KPI → its definition → records that made it
+- [x] M16-D Download: PDF pack, Excel supporting tables
 
 ## KPI — 36 approved KPIs (§06) — each: definition, source, method, update time, drill-down
 Growth: - [ ] K-01 Registered investors - [ ] K-02 Completed verification - [ ] K-03 Completed first purchase - [ ] K-04 Current unit holders - [ ] K-05 Active investors in period - [ ] K-06 Repeat purchase rate
