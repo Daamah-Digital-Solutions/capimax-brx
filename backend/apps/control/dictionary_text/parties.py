@@ -499,6 +499,13 @@ FIELDS = {
         "created from a role application.",
         "البريد الإلكتروني للتواصل كما ورد في طلب الوساطة؛ والبريد الذي يدخل به الحساب إذا أُنشئ السجل من طلب دور.",
     ),
+    "brokers.residence": (
+        "The country the broker lives in; blank when it has not been given.",
+        "الدولة التي يقيم فيها الوسيط، وتكون فارغة إذا لم تُذكر.",
+        "The country given in the broker's identity verification form; when that is empty, the country in its "
+        "account settings.",
+        "الدولة المذكورة في نموذج التحقق من هوية الوسيط؛ وإن كانت فارغة فالدولة المذكورة في إعدادات حسابه.",
+    ),
     "brokers.status": (
         "Whether the broker is approved: pending, approved, rejected or suspended. An admin approves its role "
         "application, or approves its licence once its identity verification is approved; commissions are credited "

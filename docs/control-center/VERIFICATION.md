@@ -2060,6 +2060,61 @@ Tests: `test_m01_review.py` (14).
   own choices (`choices_of`), so a new one shows in every filter and label; a new data source is a new
   dataset the report builder and every list read at once (R-ANY).
 
+### DF — Data foundation, 20 developments (proposal §05; 2026-12-14)
+Each development exists in the data and was exercised in the module that uses it (local counts on
+2026-12-14 in brackets):
+- **DF-01** Stable references (`apps/control/refs.py`: one prefix per record type, from the immutable key;
+  a business reference — WD-…, CERT-…, a ticket or transfer reference — kept as is). Found in review:
+  20 lists of records that have a reference did not show it (archived documents, leads, platform ledger,
+  gateway events, bank lines, rent periods, wallets, positions, prices, contracts, audit and access log,
+  jobs…), and property documents and valuations had no reference or record page. Every such list now
+  shows the reference first and opens the record (one rule in `datasets/__init__.py`, so a list added
+  later gets it too; certificates and tickets already lead with theirs); property documents are
+  `PDC-…` and valuations `VAL-…`, each with a record page. Search could not find a reference with a
+  short number (`AUD-413`, `VAL-7` — the pattern wanted 4 characters, meant for UUIDs only): it does now,
+  and a partial UUID reference still needs 4. Each new reference has its meaning in the data dictionary
+  (built from the record's UUID, or from its number); the audit-log reports R-46 / R-47 print the entry's
+  reference first. Test: `test_df_review.py` (3); mutation checks 6/6 killed (with G-05).
+- **DF-02** Projects (`control.Project`) and each property linked to its developer account and its
+  owners through records (`developer_account`, `owner_links`), not free text — M04/M05.
+- **DF-03** One wallet ledger: every entry (`BalanceTransaction`, 45) names the record that created it
+  (`source_type` / `source_id`), with its status and currency; reserved balance on the balance — M10.
+- **DF-04** Platform revenue & fees in their own ledger (`PlatformLedgerEntry`, 29), apart from client
+  balances and amounts owed to parties — M09.
+- **DF-05** Platform bank accounts registered (`PlatformBankAccount`, number encrypted and masked); deposits
+  and withdrawals carry the account (`platform_account`); a bank movement without one is an exception — M09.
+- **DF-06** Every Stripe and NOWPayments notification stored (`PaymentEvent`, with its external reference
+  and status), used by the gateway reconciliation and its duplicate / reversed checks — M09.
+- **DF-07** Original amount, rate and rate date kept with every converted amount (`amount_usd`, `fx_rate`,
+  `fx_date` on payments and ledger entries; the rates table `FxRate`: `rate_to_usd`, `rate_date`) — M09.
+- **DF-08** Commission lifecycle accrued → approved → paid, with the dates — M06.
+- **DF-09** Rent periods: collected (`rent_collected_usd`), distributed (its distribution) and what remains;
+  realised vs expected yield (R-14) — M04 / M09.
+- **DF-10** Every unit price with its effective date and offering phase (`PropertyPrice`), its history in
+  R-13 — M04.
+- **DF-11** Each certificate linked to its property and to the purchase or unit transfer that created it —
+  M11.
+- **DF-12** Support requests with their owner, first response, close date and linked transaction — M12.
+- **DF-13** Archived document copies with issue date, expiry date and archive status (`ArchivedDocument`) —
+  M03.
+- **DF-14** Audit log of who did what and when, each change before → after, document access and exports
+  (append-only, control 0009) — M15.
+- **DF-15** Roles with levels per data type, dual approval of sensitive operations (`ApprovalRequest`) —
+  M15.
+- **DF-16** Daily closing snapshots of balances, holdings and arrears (`Snapshot`), past-dated reports
+  from them — M14.
+- **DF-17** Every reconciliation result stored, its differences in the exceptions list with an owner
+  (`ReconException`, 14 locally) — M09 / M11 / M14.
+- **DF-18** Test data flagged (`is_test` on accounts and properties) and left out of live reports unless
+  included on purpose — every module.
+- **DF-19** Background jobs (`ControlJob`): a file is built in a thread as soon as it is asked for (the
+  panel is never blocked) and appears in the downloads centre; scheduled reports and recovery of an
+  interrupted job run from the worker's cron (`deploy/backend/capimax-control-jobs`, to install at the
+  next deploy) — M13.
+- **DF-20** The data & KPI dictionary (`DataDictionaryEntry`): an approved definition, source, method and
+  owning team for every field and KPI, in both languages — M14.
+- Full run (14 apps) after the DF-01 change: **1162 OK**.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

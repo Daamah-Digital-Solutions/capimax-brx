@@ -36,6 +36,31 @@ def _apply_categories(registry):
             c.category = category
 
 
+# Lists whose records are not shown by their own DF-01 reference: their business reference is already
+# their first column (certificate number, ticket reference), or each row is another list's record seen
+# from elsewhere (a referral is an investor), or a computed row (a snapshot line, a check result).
+NO_OWN_REF = {"certificates", "tickets", "referrals", "snapshot_rows", "quality_results", "chain_reads"}
+
+
+def _apply_refs(registry):
+    """DF-01: every list of properties, parties, transactions and documents shows the record's stable
+    reference first — the one search finds, files print and staff quote — and opens its record."""
+    from ..refs import REF_SPEC, ref
+    from .base import Col
+
+    for key, ds in registry.items():
+        if key in NO_OWN_REF or ds.col("ref") is not None:
+            continue
+        try:
+            label = ds.base_queryset().model._meta.label_lower
+        except Exception:      # a dataset not over one model
+            continue
+        if label not in REF_SPEC:
+            continue
+        ds.columns.insert(0, Col("ref", "Reference", "المرجع", type="ref", value=ref,
+                                 link=(ds.entity, "pk") if ds.entity else None))
+
+
 def load_all():
     global _LOADED
     if _LOADED:
@@ -44,6 +69,7 @@ def load_all():
     from .base import REGISTRY
 
     _apply_categories(REGISTRY)
+    _apply_refs(REGISTRY)
     _LOADED = True
 
 

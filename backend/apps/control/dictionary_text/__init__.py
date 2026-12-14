@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from importlib import import_module
 
-MODULES = ("parties", "properties", "transactions", "markets", "control", "history")
+MODULES = ("parties", "properties", "transactions", "markets", "control", "history", "refs")
 
 DATASETS: dict[str, tuple[str, str]] = {}
 FIELDS: dict[str, tuple] = {}

@@ -70,13 +70,16 @@ REF_SPEC: dict[str, tuple[str, str | None]] = {
     "control.reporttemplate": ("TPL", None),
     "control.datadictionaryentry": ("DIC", None),
     "properties.propertyprice": ("PRC", None),
+    "properties.propertydocument": ("PDC", None),
+    "properties.valuationreport": ("VAL", None),
     "properties.tokenmetadata": ("CTR", None),
     "wallets.userbalance": ("BAL", None),
     "core.profile": ("PRF", None),
 }
 PREFIX_TO_LABEL = {prefix: label for label, (prefix, _f) in REF_SPEC.items()}
 
-_REF_RE = re.compile(r"^([A-Z]{2,4})-([0-9A-Z]{4,})$")
+# the body: 4–12 hex characters of a UUID (checked below), or any number for an integer key (AUD-413, VAL-7)
+_REF_RE = re.compile(r"^([A-Z]{2,4})-([0-9A-Z]+)$")
 
 
 def label_of(obj_or_model) -> str:

@@ -225,7 +225,8 @@ def _property_choices():
 # C11 — what the data room, the valuation section and the insurance section of each property hold.
 @register
 class PropertyDocuments(Dataset):
-    key, en, ar, module, entity = "property_documents", "Property documents", "مستندات العقارات", "M04", ""
+    key, en, ar, module, entity = "property_documents", "Property documents", "مستندات العقارات", "M04", \
+        "property_document"
     date_field = "date"
     test_field = "property__is_test"
     default_sort = "-date"
@@ -326,7 +327,7 @@ class ConstructionMilestones(Dataset):
 
 @register
 class Valuations(Dataset):
-    key, en, ar, module, entity = "valuations", "Valuations", "التقييمات", "M04", ""
+    key, en, ar, module, entity = "valuations", "Valuations", "التقييمات", "M04", "valuation"
     date_field = "date"
     test_field = "property__is_test"
     default_sort = "-date"

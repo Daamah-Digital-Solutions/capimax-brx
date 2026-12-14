@@ -28,26 +28,26 @@ Evidence for each ticked item goes in `VERIFICATION.md` (test name / screenshot 
 - [x] P-06 Extensible: add a country / currency / transaction type / data source without rebuilding core reports
 
 ## DF — Data foundation, 20 developments (§05)
-- [ ] DF-01 Stable unified identifiers for every property, party, transaction, document — used by all screens and reports
-- [ ] DF-02 Projects table; each property linked to the developer account and the actual owners (not free text)
-- [ ] DF-03 Unified ledger: every entry linked to the transaction that created it; status, currency, reserved balance
-- [ ] DF-04 Client money separated from revenue: independent platform revenue & fees ledger, separate from client balances and party payables
-- [ ] DF-05 Platform bank accounts registered in the system; every deposit and withdrawal linked to one
-- [ ] DF-06 Payment gateway events log: every Stripe and NOWPayments notification stored, used for reconciliation and duplicate/reversed detection
-- [ ] DF-07 Currencies & exchange rates: original currency + rate + rate date kept for every transaction converted to the reporting currency
-- [ ] DF-08 Commission status lifecycle: accrued → approved → paid
-- [ ] DF-09 Rent collected vs distributed: per period collected, distributed, remaining; realised vs expected yield
-- [ ] DF-10 Price effective dates: every unit price has an effective date, linked to the offering phase
-- [ ] DF-11 Certificate linkage: every certificate linked to the property and to the unit-transfer / purchase transaction directly
-- [ ] DF-12 Support data: owner (assignee), handling time, close date, linked transaction
-- [ ] DF-13 Document archive: copies archived at Capimax with issue date, expiry date and archive status
-- [ ] DF-14 Comprehensive audit log: who did what and when, values before/after, document access, export
-- [ ] DF-15 Permissions & dual approval: permissions by role and data type; independent approval for sensitive operations
-- [ ] DF-16 Historical snapshots: periodic snapshots of balances, holdings, arrears to re-extract any past-dated report
-- [ ] DF-17 Reconciliation results & exceptions: every financial and on-chain reconciliation result stored in an exceptions list with an owner
-- [ ] DF-18 Test data separation: clear flag on test data, excluded automatically from live operating reports
-- [ ] DF-19 Background & scheduled jobs engine: build large files and scheduled reports without blocking the panel
-- [ ] DF-20 Data & KPI dictionary: approved definition for every field and KPI, its source and calculation method
+- [x] DF-01 Stable unified identifiers for every property, party, transaction, document — used by all screens and reports
+- [x] DF-02 Projects table; each property linked to the developer account and the actual owners (not free text)
+- [x] DF-03 Unified ledger: every entry linked to the transaction that created it; status, currency, reserved balance
+- [x] DF-04 Client money separated from revenue: independent platform revenue & fees ledger, separate from client balances and party payables
+- [x] DF-05 Platform bank accounts registered in the system; every deposit and withdrawal linked to one
+- [x] DF-06 Payment gateway events log: every Stripe and NOWPayments notification stored, used for reconciliation and duplicate/reversed detection
+- [x] DF-07 Currencies & exchange rates: original currency + rate + rate date kept for every transaction converted to the reporting currency
+- [x] DF-08 Commission status lifecycle: accrued → approved → paid
+- [x] DF-09 Rent collected vs distributed: per period collected, distributed, remaining; realised vs expected yield
+- [x] DF-10 Price effective dates: every unit price has an effective date, linked to the offering phase
+- [x] DF-11 Certificate linkage: every certificate linked to the property and to the unit-transfer / purchase transaction directly
+- [x] DF-12 Support data: owner (assignee), handling time, close date, linked transaction
+- [x] DF-13 Document archive: copies archived at Capimax with issue date, expiry date and archive status
+- [x] DF-14 Comprehensive audit log: who did what and when, values before/after, document access, export
+- [x] DF-15 Permissions & dual approval: permissions by role and data type; independent approval for sensitive operations
+- [x] DF-16 Historical snapshots: periodic snapshots of balances, holdings, arrears to re-extract any past-dated report
+- [x] DF-17 Reconciliation results & exceptions: every financial and on-chain reconciliation result stored in an exceptions list with an owner
+- [x] DF-18 Test data separation: clear flag on test data, excluded automatically from live operating reports
+- [x] DF-19 Background & scheduled jobs engine: build large files and scheduled reports without blocking the panel
+- [x] DF-20 Data & KPI dictionary: approved definition for every field and KPI, its source and calculation method
 
 ## M01 — Executive management dashboard (8 screens)
 Screens:

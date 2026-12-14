@@ -55,6 +55,9 @@ PDF_MAX_COLS = 9   # what an A4 page shows legibly; a section may name its own (
 # then the figures and statuses the report is read for. A one-subject report leaves out the subject
 # itself (it is in the header). Keyed by (report code, section dataset); grouped sections never use it.
 PDF_COLUMNS = {
+    # the entry's own reference first (DF-01); the record acted on is named by its label
+    ("R-46", "audit"): ("ref", "at", "actor", "role", "action", "target_type", "label", "changes", "source"),
+    ("R-47", "access_log"): ("ref", "at", "actor", "role", "action", "target_type", "label", "source", "detail"),
     ("R-01", "investors"): ("ref", "name", "email", "residence", "kyc", "joined", "purchases", "invested", "balance"),
     ("R-03", "investors"): ("ref", "name", "email", "joined", "kyc", "first_deposit", "first_purchase", "stage",
                             "invested"),
