@@ -112,5 +112,5 @@ class DatasetEngineTests(TestCase):
     def test_audit_changes_masked_for_roles_without_personal_access(self):
         ds = all_datasets()["audit"]
         res = query(ds, {"columns": ["changes"], "include_test": True, "page_size": 3}, grant_for(self.dd))
-        for r in res["rows"]:
-            self.assertTrue(all(v == "•••" for v in (r["changes"] or {}).values()))
+        # M15-C1: an external due-diligence party does not open the audit trail at all
+        self.assertEqual(res["total"], 0)

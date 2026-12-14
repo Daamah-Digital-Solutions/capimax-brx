@@ -70,7 +70,7 @@ def _blank_is_null(ds, c) -> bool:
     except Exception:  # noqa: BLE001 - an unexpected path simply keeps the exact grouping
         return False
 TYPES = ("text", "ref", "money", "number", "int", "percent", "date", "datetime", "status", "bool", "email",
-         "country", "address", "hash")
+         "country", "address", "hash", "changes")
 
 
 @dataclass
@@ -153,6 +153,8 @@ class Dataset:
     # the record a row opens when it is not the row itself (several rows of one person or report): the row
     # keeps its own id, so selecting or exporting one row never takes its siblings
     open_field: str | None = None
+    # M15-C1: a list only some roles may open at all, as (capability, minimum level) — e.g. the audit trail
+    requires: tuple | None = None
     date_field: str | None = None     # the period filter applies to this field
     chain_field: str | None = None     # M11-C2: ORM path to the row's chain id — its explorer links open there
     property_field: str | None = None  # ORM path to Property (FK) or slug field ("slug:property_id")
@@ -167,6 +169,8 @@ class Dataset:
     columns: list[Col] = []
     filters: list[Filter] = []
     search_fields: tuple = ()
+    # a search path that also needs other categories raw, e.g. a description that carries an amount
+    search_requires: dict = {}
     # Drill-down pins the dataset answers itself: {pin key: (queryset, value) → queryset}.
     pin_hooks: dict = {}
     # How a drill-down pin reads to staff: {pin key: (en, ar, fn(value) -> (name en, name ar) | None)}.
@@ -333,6 +337,7 @@ def search_fields_for(ds: Dataset, grant) -> tuple:
         return tuple(ds.search_fields)
     return tuple(f for f in ds.search_fields
                  if grant.column_mode(search_cap(ds, f)) == "raw"
+                 and all(grant.column_mode(c) == "raw" for c in ds.search_requires.get(f, ()))
                  and not (any(h in f for h in PERSONAL_SEARCH_HINTS) and grant.column_mode("personal") != "raw"))
 
 
@@ -448,8 +453,20 @@ def test_q(ds: Dataset) -> Q:
     return cond
 
 
+def allowed(ds: Dataset, grant) -> bool:
+    """Whether the role may open this list at all (M15-C1); every list without `requires` is open to all."""
+    if grant is None or not ds.requires:
+        return True
+    from apps.control.permissions import LEVEL_RANK
+
+    cap, minimum = ds.requires
+    return LEVEL_RANK[grant.level(cap)] >= LEVEL_RANK[minimum]
+
+
 def apply_filters(ds: Dataset, qs, params: dict, grant=None):
     params = params or {}
+    if not allowed(ds, grant):
+        return qs.none()   # never its records, whatever path reads it (screens, files, reports)
     if params.get("scope"):
         qs, _a, _u = apply_scope(ds, qs, params["scope"])
     # Period
@@ -625,6 +642,8 @@ def visible_columns(ds: Dataset, grant, requested=None):
     from apps.control.permissions import mask_value  # noqa: F401  (import check)
 
     out = []
+    if not allowed(ds, grant):
+        return out
     keys = requested or [c.key for c in ds.columns if c.default]
     for k in keys:
         c = ds.col(k)

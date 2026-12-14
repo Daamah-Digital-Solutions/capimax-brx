@@ -107,7 +107,8 @@ class ReportLibraryView(_Reports):
         return Response({
             "categories": [{"key": k, "en": en, "ar": ar} for k, (en, ar) in reports.CATEGORIES.items()],
             "subjects": [{"key": k, "dataset": d, "en": en, "ar": ar} for k, (d, en, ar) in reports.SUBJECTS.items()],
-            "reports": [reports.describe_report(r, self.grant) for r in reports.LIBRARY],
+            "reports": [reports.describe_report(r, self.grant) for r in reports.LIBRARY
+                        if reports.report_allowed(r, self.grant)],
             "frequencies": [{"key": v, "label": str(lbl)} for v, lbl in ReportSchedule.Frequency.choices],
             "formats": list(FORMATS),
         })

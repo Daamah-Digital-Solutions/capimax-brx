@@ -43,6 +43,8 @@ interface Pack {
   period: { from: string; to: string };
   status: "draft" | "approved" | string;
   prepared_by: string | null;
+  /** M15-C5: you prepared it — a different staff member approves it */
+  prepared_by_me?: boolean;
   prepared_at: string;
   approved_by: string | null;
   approved_at: string | null;
@@ -516,7 +518,12 @@ export function PackDetailPage() {
                 {L("Rebuild", "إعادة البناء")}
               </Button>
             )}
-            {draft && canApprove && (
+            {draft && canApprove && p.prepared_by_me && (
+              <span className="self-center text-xs text-cc-mist-500">
+                {L("You prepared this pack — a different staff member approves it.", "أنت من أعدّ هذه الحزمة — يعتمدها موظف آخر.")}
+              </span>
+            )}
+            {draft && canApprove && !p.prepared_by_me && (
               <Button size="sm" className="gap-1.5 bg-cc-green-700 hover:bg-cc-green-700" disabled={!ready || busy} onClick={() => setConfirmApprove(true)}>
                 <BadgeCheck className="h-4 w-4" />
                 {L("Approve pack", "اعتماد الحزمة")}

@@ -105,6 +105,10 @@ class FundingPackTests(TestCase):
                                                format="json").status_code, 400)
         pack = self._prepare(self.fin)
         self.assertEqual(client(self.ops).post(f"/api/control/packs/{pack.pk}/approve/").status_code, 403)
+        # M15-C5: the staff member who prepared the pack does not approve it
+        mine = client(self.fin).get(f"/api/control/packs/{pack.pk}/").json()
+        self.assertTrue(mine["prepared_by_me"])
+        self.assertEqual(client(self.fin).post(f"/api/control/packs/{pack.pk}/approve/").status_code, 403)
         a = client(self.exe).post(f"/api/control/packs/{pack.pk}/approve/")
         self.assertEqual(a.status_code, 200, a.content)
         self.assertEqual(a.json()["status"], "approved")

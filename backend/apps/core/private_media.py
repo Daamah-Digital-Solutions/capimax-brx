@@ -81,9 +81,10 @@ def _allowed(user, folder: str) -> bool:
         return True
     from apps.control.permissions import Access, grant_for
 
-    need = "id_documents" if folder in ID_DOCUMENT_PREFIXES else "bank" if folder in BANK_PREFIXES else None
-    if need is None:
-        return True
+    # M15-C2: every other private folder (broker leads, certificates, deliverables, submissions, sukuk
+    # certificates) names people — a role that sees personal data, never a staff account with no
+    # Control Center role at all
+    need = "id_documents" if folder in ID_DOCUMENT_PREFIXES else "bank" if folder in BANK_PREFIXES else "personal"
     g = grant_for(user)
     return bool(g and g.at_least(need, Access.VIEW))
 

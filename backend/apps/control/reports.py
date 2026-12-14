@@ -826,6 +826,17 @@ def run_section(section: Section, grant, period, subject=None, page=1, page_size
     return head
 
 
+def report_allowed(r: Report | None, grant, sections=None) -> bool:
+    """Whether the role may open every list the report reads (M15-C1: the audit trail and access log)."""
+    secs = sections if sections is not None else (r.sections if r is not None else ())
+    return all(ds_base.allowed(ds_base.get(s.dataset), grant) for s in secs)
+
+
+def assert_report_allowed(r: Report | None, grant, sections=None):
+    if not report_allowed(r, grant, sections):
+        raise ReportError("Your role cannot open this report.")
+
+
 def describe_report(r: Report, grant=None):
     return {"code": r.code, "category": r.category, "category_en": CATEGORIES[r.category][0],
             "category_ar": CATEGORIES[r.category][1], "en": r.en, "ar": r.ar, "description_en": r.desc_en,
@@ -997,6 +1008,7 @@ def options_text(sections, options, lang, grant=None) -> str:
 
 
 def run(report: Report, grant, period=None, subject_id=None, page=1, page_size=50, options=None):
+    assert_report_allowed(report, grant)
     period = kpis.resolve_period(period) if period else None
     subject = subject_object(report, subject_id)
     options = clean_options(report.sections, options)
@@ -1313,6 +1325,8 @@ def build_report_file(report: Report | None, user, fmt, lang="en", period=None, 
         raise ExportError("The funding pack is prepared in Funding & acquisition packs.")
     subject = subject_object(report, subject_id) if report is not None else None
     sections = report.sections if report is not None else (template_section(template_config),)
+    if not report_allowed(report, grant, sections):
+        raise ExportError("Your role cannot open this report.")
     name_en = title or (report.en if report else "Custom report")
     name_ar = title or (report.ar if report else "تقرير مخصص")
     options = clean_options(sections, options if report is not None else

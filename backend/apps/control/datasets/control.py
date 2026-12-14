@@ -29,7 +29,34 @@ def audit_description(o) -> str:
     label = o.target_label or ""
     if _DEFAULT_STR.match(label):
         return o.target_ref or ""
+    if o.target_type == "control.staffroleassignment":
+        return _assignment_label(label)
     return label
+
+
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_ASSIGNMENT = re.compile(r"^(.+) → (.*)$")
+
+
+def _assignment_label(label: str) -> str:
+    """"<staff> → <role>": the role named in the reader's language. Entries written before the assignment
+    named itself read "<user id> → <role id>" and are named here when both still exist (the description is
+    personal data, like the e-mail)."""
+    m = _ASSIGNMENT.match(label)
+    if not m:
+        return label
+    from django.contrib.auth import get_user_model
+
+    from apps.control.models import StaffRole
+
+    from .base import LANG
+
+    who, role_key = m.group(1), m.group(2)
+    if re.fullmatch(rf"{_UUID}|\d+", who):
+        who = get_user_model().objects.filter(pk=who).values_list("email", flat=True).first() or who
+    q = StaffRole.objects.filter(pk=role_key) if re.fullmatch(_UUID, role_key) else StaffRole.objects.filter(code=role_key)
+    role = q.values_list("name_ar" if LANG.get() == "ar" else "name_en", flat=True).first()
+    return f"{who} → {role or role_key}"
 
 
 # Field values inside an audit diff / access detail belong to different permission categories: an
@@ -70,6 +97,57 @@ def mask_fields(values, grant, target_type: str = ""):
     return out
 
 
+def _link_label(obj) -> str:
+    """A linked record as a reader knows it: a person by e-mail, a named record in the reader's language,
+    otherwise its readable name or reference (never a bare id)."""
+    from apps.control.record_types import default_label
+
+    from .base import LANG
+
+    if getattr(obj, "email", None):
+        return obj.email
+    if getattr(obj, "name_en", None) and getattr(obj, "name_ar", None) is not None:
+        return obj.name_ar if LANG.get() == "ar" and obj.name_ar else obj.name_en
+    if not default_label(obj):
+        try:
+            return str(obj)[:120]
+        except Exception:  # a broken __str__ never breaks the trail
+            pass
+    return ref(obj)
+
+
+def name_links(changes, target_type: str):
+    """M15-C3: in a diff, a link to another record ("role_id": uuid → uuid) reads by that record's name
+    ("role": Auditor → Finance); a value the role may not read stays •••. The record's own id is left out."""
+    if not isinstance(changes, dict):
+        return changes
+    from django.apps import apps as django_apps
+
+    try:
+        model = django_apps.get_model(target_type)
+    except (LookupError, ValueError):
+        model = None
+    out = {}
+    for k, v in changes.items():
+        if k == "id":
+            continue
+        field = None
+        if model is not None and k.endswith("_id"):
+            try:
+                field = model._meta.get_field(k[:-3])
+            except Exception:
+                field = None
+        if field is None or not getattr(field, "is_relation", False) or not isinstance(v, dict):
+            out[k] = v
+            continue
+        rel = field.related_model
+        named = {}
+        for side, pk in v.items():
+            obj = rel._base_manager.filter(pk=pk).first() if pk not in (None, "") else None
+            named[side] = _link_label(obj) if obj is not None else pk
+        out[field.name] = named
+    return out
+
 
 # Reconciliation runs by what they compare — "bank" is the bank run, not a bank transfer
 RECON_RUN_KINDS = {**choices_of(ReconciliationRun, "kind"),
@@ -87,6 +165,9 @@ def actor_name(v, lang):
 @register
 class Audit(Dataset):
     key, en, ar, module, entity = "audit", "Audit trail", "سجل التدقيق", "M15", "audit"
+    # M15-C1: the trail carries staff, their addresses and values before and after — the oversight roles that
+    # see figures read it (not customer service, not an external due-diligence party); the access log too
+    requires = ("numbers", "view")
     date_field = "at"
     default_sort = "-at"
     search_fields = ("actor_label", "target_ref", "target_label", "target_type", "target_id")
@@ -98,8 +179,9 @@ class Audit(Dataset):
         Col("target_type", "Record type", "نوع السجل", field="target_type", choices=RECORD_TYPES),
         Col("target", "Record", "السجل", type="ref", field="target_ref"),
         Col("label", "Description", "الوصف", field="target_label", value=audit_description, category="personal"),
-        Col("changes", "Changes (before → after)", "التغييرات (قبل ← بعد)", value=lambda o: o.changes, default=False,
-            grant_value=lambda o, g: mask_fields(o.changes, g, o.target_type),
+        # M15-C3: the values before and after are part of every audit row on screen, not an extra column
+        Col("changes", "Changes (before → after)", "التغييرات (قبل ← بعد)", type="changes", value=lambda o: o.changes,
+            grant_value=lambda o, g: name_links(mask_fields(o.changes, g, o.target_type), o.target_type),
             category="personal", masker=lambda v: {k: "•••" for k in (v or {})},
             description_en="Field values may contain personal data — shown masked without full personal-data access.",
             description_ar="قد تحتوي القيم على بيانات شخصية — تظهر مقنّعة لمن لا يملك صلاحية البيانات الشخصية كاملة."),
@@ -124,7 +206,8 @@ class AccessLog(Audit):
     """Who viewed / downloaded sensitive documents and who exported what (M15 access log)."""
     key, en, ar = "access_log", "Sensitive access & exports", "سجل الوصول الحساس والتصدير"
     columns = [c for c in Audit.columns if c.key != "changes"] + [
-        Col("detail", "Detail", "التفاصيل", value=lambda o: o.meta, category="personal",
+        # M15-C4: what was opened or exported, read as "field: value" like the audit changes
+        Col("detail", "Detail", "التفاصيل", type="changes", value=lambda o: o.meta, category="personal",
             grant_value=lambda o, g: mask_fields(o.meta, g, o.target_type),
             masker=lambda v: {k: "•••" for k in (v or {})}),
     ]
@@ -141,20 +224,26 @@ class Approvals(Dataset):
     date_field = "created_at"
     default_sort = "-created_at"
     search_fields = ("target_ref", "target_label", "maker__email", "checker__email", "reason")
+    search_requires = {"target_label": ("numbers",)}     # the description can carry an amount
     columns = [
         ref_col("approval"),
         Col("date", "Requested", "تاريخ الطلب", type="datetime", field="created_at"),
         Col("kind", "Operation", "العملية", type="status", field="kind", choices=choices_of(ApprovalRequest, "kind")),
         Col("target", "Record", "السجل", type="ref", field="target_ref"),
-        Col("label", "Description", "الوصف", field="target_label"),
+        # P-05 / M15-C1: the record's own description names a person (an e-mail) or an amount — shown to roles
+        # that see people, and only with its amount to those that also see figures (as on the queue screen)
+        Col("label", "Description", "الوصف", field="target_label", category="personal",
+            grant_value=lambda o, g: o.target_label if g.column_mode("numbers") == "raw" else ""),
         Col("amount", "Amount (USD)", "المبلغ (دولار)", type="money",
             value=lambda o: (o.payload or {}).get("amount") or (o.payload or {}).get("pool_amount_usd")),
-        Col("maker", "Requested by", "مقدم الطلب", field="maker__email"),
-        Col("reason", "Reason", "السبب", field="reason"),
+        Col("maker", "Requested by", "مقدم الطلب", field="maker__email", category="personal"),
+        # free text written by staff can name people or amounts: shown to roles that see people
+        Col("reason", "Reason", "السبب", field="reason", category="personal", masker=lambda v: "•••" if v else ""),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(ApprovalRequest, "status")),
-        Col("checker", "Decided by", "صاحب القرار", field="checker__email"),
+        Col("checker", "Decided by", "صاحب القرار", field="checker__email", category="personal"),
         Col("decided", "Decided", "تاريخ القرار", type="datetime", field="decided_at"),
-        Col("note", "Decision note", "ملاحظة القرار", field="decision_note", default=False),
+        Col("note", "Decision note", "ملاحظة القرار", field="decision_note", default=False, category="personal",
+            masker=lambda v: "•••" if v else ""),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(ApprovalRequest, "status")),
                Filter("kind", "Operation", "العملية", "multi", field="kind", choices=choices_of(ApprovalRequest, "kind"))]

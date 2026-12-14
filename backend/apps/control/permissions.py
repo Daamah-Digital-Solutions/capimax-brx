@@ -24,11 +24,30 @@ BUILTIN_ROLES = (
     ("executive", "Executive management", "الإدارة التنفيذية", (F, V, N, M, N, F, F)),
     ("finance", "Finance", "المالية", (F, V, N, F, F, F, F)),
     ("compliance", "Compliance & verification", "الامتثال والتحقق", (F, F, F, V, F, F, F)),
-    ("operations", "Operations", "العمليات", (F, V, N, M, F, N, V)),
+    ("operations", "Operations", "العمليات", (F, V, N, M, F, N, F)),
     ("customer_service", "Customer service", "خدمة العملاء", (N, V, N, M, F, N, N)),
-    ("auditor", "Auditor", "المدقق", (F, V, V, V, N, N, V)),
+    ("auditor", "Auditor", "المدقق", (F, V, V, V, N, N, F)),
     ("external_dd", "External due-diligence party", "جهة الفحص الخارجية", (M, M, N, N, N, N, M)),
 )
+
+# M15-C1: the levels that mean something for each capability — the matrix offers only these, so it says
+# exactly what is enforced. Acting and approving are all-or-nothing; a file is full, masked
+# (aggregated, identity hidden) or refused. Each data category reads full · view · masked · hidden.
+ALLOWED_LEVELS = {
+    "numbers": (F, V, M, N), "personal": (F, V, M, N), "id_documents": (F, V, M, N), "bank": (F, V, M, N),
+    "edit": (F, N), "approve": (F, N), "export": (F, M, N),
+}
+
+
+def effective_level(capability: str, level: str) -> str:
+    """A stored level as enforced: a level the capability does not offer reads as what the code does with it
+    (edit / approve below full → none; export view → full)."""
+    if level in ALLOWED_LEVELS.get(capability, (level,)):
+        return level
+    if capability == "export" and level == V:
+        return F
+    return N
+
 
 ROLE_DESCRIPTIONS = {
     "general_manager": ("Full access to every number, record, document and action.",

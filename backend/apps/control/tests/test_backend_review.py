@@ -297,16 +297,15 @@ class AuditMaskingTests(TestCase):
         ds = _ds("audit")
         cols = ["changes"]
         only = {"filters": {"target_type": "bankstatementline"}}
-        cs = grant_for(staff("cs@ex.com", "customer_service"))       # numbers none, bank masked
-        ch = ds_base.query(ds, {"columns": cols, **only}, cs)["rows"][0]["changes"]
-        self.assertEqual(ch["amount"], "•••")
-        self.assertEqual(ch["reference"], "•••")
-        self.assertEqual(ch["counterparty"], "•••")
-        self.assertEqual(ch["matched_type"], {"before": "", "after": "wallets.deposit"})
+        # M15-C1: a role without figures (customer service) no longer opens the audit trail at all
+        cs = grant_for(staff("cs@ex.com", "customer_service"))
+        self.assertEqual(ds_base.query(ds, {"columns": cols, **only}, cs)["total"], 0)
         ex = grant_for(staff("ex@ex.com", "executive"))               # numbers full, bank masked
         ch = ds_base.query(ds, {"columns": cols, **only}, ex)["rows"][0]["changes"]
         self.assertEqual(ch["amount"], {"before": "0", "after": "500.00"})
         self.assertEqual(ch["reference"], "•••")
+        self.assertEqual(ch["counterparty"], "•••")
+        self.assertEqual(ch["matched_type"], {"before": "", "after": "wallets.deposit"})
         fin = grant_for(staff("fn@ex.com", "finance"))                # numbers + bank full
         ch = ds_base.query(ds, {"columns": cols, **only}, fin)["rows"][0]["changes"]
         self.assertEqual(ch["reference"], {"before": "", "after": "UNKNOWN-REF-77"})

@@ -44,7 +44,9 @@ def pack_json(p: FundingPack, grant, detail=False):
            "approved_at": p.approved_at, "data_completion_notes": p.data_completion_notes,
            "files": {"internal": bool(p.internal_file), "external": bool(p.external_file), "tables": bool(p.tables_file),
                      "external_tables": bool(p.external_tables_file)},
-           "job": job_json(job) if job else None, "internal_allowed": raw}
+           "job": job_json(job) if job else None, "internal_allowed": raw,
+           # M15-C5: the staff member who prepared it does not approve it
+           "prepared_by_me": bool(p.prepared_by_id) and p.prepared_by_id == grant.user_id}
     if detail:
         # Internal figures only for staff who see figures and identities raw; others get the
         # aggregated external version (M16-C5).
@@ -106,6 +108,8 @@ class PackDetailView(_Packs):
             pack.title = str(p["title"]).strip()[:200]
         if "data_completion_notes" in p:
             pack.data_completion_notes = str(p["data_completion_notes"] or "")[:4000]
+        # M15-C5: whoever last wrote the pack is its preparer — they cannot also approve it
+        pack.prepared_by = request.user
         pack.save()
         return Response(pack_json(pack, self.grant, detail=True))
 
@@ -121,6 +125,8 @@ class PackRebuildView(_Packs):
         if pack.status == FundingPack.Status.APPROVED:
             bad("An approved pack is frozen — prepare a new one.", "status")
         lang = "ar" if str(body(request).get("lang", self.lang())).startswith("ar") else "en"
+        pack.prepared_by = request.user          # rebuilt files are prepared by whoever rebuilt them
+        pack.save(update_fields=["prepared_by"])
         job = jobs.enqueue("funding_pack", user=request.user, title=pack.title, params={"pack": str(pack.pk), "lang": lang})
         return Response(job_json(job), status=201)
 
@@ -131,6 +137,9 @@ class PackApproveView(_Packs):
         pack = _pack_or_404(pk)
         if pack.status == FundingPack.Status.APPROVED:
             bad("Already approved.", "status")
+        if pack.prepared_by_id == request.user.pk:
+            # M15-C5: what goes to a funder is approved by someone other than who prepared it
+            raise PermissionDenied("A pack is approved by a different staff member than the one who prepared it.")
         if not (pack.internal_file and pack.external_file):
             bad("The pack files are still being prepared.", "status")
         job = _last_job(pack)

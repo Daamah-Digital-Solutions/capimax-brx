@@ -17,6 +17,7 @@ from .. import audit, jobs, refs
 from ..datasets import all_datasets
 from ..datasets import base as ds_base
 from ..exports import FORMATS, ExportError, export_grant
+from ..field_names import FIELD_NAMES
 from ..models import CAPABILITIES, AuditLog, ControlJob
 from ..permissions import grant_for
 from .common import ControlView, bad, body
@@ -56,11 +57,14 @@ def dataset_for_label(label: str):
     return None
 
 
-def dataset_or_404(key):
+def dataset_or_404(key, grant=None):
     try:
-        return ds_base.get(key)
+        ds = ds_base.get(key)
     except KeyError:
         raise NotFound("Unknown dataset.")
+    if not ds_base.allowed(ds, grant):
+        raise PermissionDenied("Your role cannot open this list.")
+    return ds
 
 
 def query_params(request) -> dict:
@@ -83,6 +87,8 @@ class MeView(ControlView):
             "maker_checker": getattr(settings, "CONTROL_MAKER_CHECKER", True),
             "explorer": _explorer_base(),
             "labels": _value_labels(),
+            # M15-C3: the names of the fields an audit diff or access detail names, in both languages
+            "field_labels": {k: list(v) for k, v in FIELD_NAMES.items()},
         })
 
 
@@ -91,7 +97,12 @@ def _value_labels():
     the same words the exported files use, so the screen and the files never disagree."""
     from apps.control.datasets.helpers import AR, value_en
 
-    return {k: [value_en(k), ar] for k, ar in AR.items()}
+    from apps.control.field_names import team_names
+
+    out = {k: [value_en(k), ar] for k, ar in AR.items()}
+    for code, (en, ar) in team_names().items():
+        out.setdefault(code, [en, ar])
+    return out
 
 
 def _explorer_base() -> str:
@@ -109,6 +120,8 @@ class DatasetListView(ControlView):
         g = self.grant
         out = []
         for ds in all_datasets().values():
+            if not ds_base.allowed(ds, g):
+                continue
             out.append({"key": ds.key, "en": ds.en, "ar": ds.ar, "module": ds.module, "entity": ds.entity,
                         "description_en": ds.description_en, "description_ar": ds.description_ar,
                         "has_period": bool(ds.date_field),
@@ -118,12 +131,12 @@ class DatasetListView(ControlView):
 
 class DatasetMetaView(ControlView):
     def get(self, request, key):
-        return Response(dataset_or_404(key).meta(self.grant))
+        return Response(dataset_or_404(key, self.grant).meta(self.grant))
 
 
 class DatasetQueryView(ControlView):
     def post(self, request, key):
-        ds = dataset_or_404(key)
+        ds = dataset_or_404(key, self.grant)
         try:
             return Response(ds_base.query(ds, query_params(request), self.grant))
         except (ValueError, TypeError) as e:
@@ -138,7 +151,7 @@ class DatasetGroupView(ControlView):
         # service) works on records one by one, it gets no breakdowns.
         if not self.grant.can("numbers"):
             raise PermissionDenied("Your role has no access to figures and statistics.")
-        ds = dataset_or_404(key)
+        ds = dataset_or_404(key, self.grant)
         try:
             return Response(ds_base.group(ds, query_params(request), self.grant))
         except (ValueError, TypeError) as e:
@@ -174,15 +187,19 @@ class DatasetExportView(ControlView):
     requester with the masking of their role (P-05) and appears in the downloads centre."""
 
     def post(self, request, key):
-        ds = dataset_or_404(key)
+        ds = dataset_or_404(key, self.grant)
         p = body(request)
         fmt = (p.get("format") or "xlsx").lower()
         if fmt not in FORMATS:
             bad("Unknown file format.", "format")
         try:
-            export_grant(self.grant)
+            eg = export_grant(self.grant)
         except ExportError as e:
             raise PermissionDenied(str(e))
+        if not ds_base.allowed(ds, eg):
+            # M15-C1: a list that needs figures in view (the audit trail) is not built masked — refused
+            # here rather than a file with no rows
+            raise PermissionDenied("Your role cannot download this list.")
         lang = "ar" if str(p.get("lang", self.lang())).startswith("ar") else "en"
         title = (p.get("title") or (ds.ar if lang == "ar" else ds.en))[:200]
         query = query_params(request)
@@ -286,7 +303,7 @@ class SearchView(ControlView):
         if found:
             label, qs = found
             ds = dataset_for_label(label)
-            if ds is not None:
+            if ds is not None and ds_base.allowed(ds, g):     # M15-C1: never a hit in a list the role cannot open
                 pks = list(qs.values_list("pk", flat=True)[:5])
                 cols = ds_base.visible_columns(ds, g)
                 for obj in ds.queryset(profile=True).filter(pk__in=pks):

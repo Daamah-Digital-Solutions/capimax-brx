@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { capi } from "./api";
 import { ControlProvider, useControl } from "./ControlContext";
-import { MODULES, type Module, type Screen } from "./nav";
+import { MODULES, screenVisible, type Module, type Screen } from "./nav";
 import type { Job } from "./types";
 import "./theme.css";
 
@@ -134,7 +134,7 @@ function isHere(s: Screen, path: string, pathname: string) {
 }
 
 function Sidebar() {
-  const { me, pick, L, lang, toggleLang } = useControl();
+  const { me, pick, L, lang, toggleLang, can } = useControl();
   const { signOut } = useAuth();
   const navigate = useNavigate();
   const loc = useLocation();
@@ -173,6 +173,8 @@ function Sidebar() {
             <div className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-white/35">{L(sec.en, sec.ar)}</div>
             {sec.modules.map((code) => {
               const m = byCode[code] as Module;
+              const shown = m.screens.filter((x) => screenVisible(x, can));
+              if (!shown.length) return null;   // a module with nothing this role may open is not listed
               const Icon = m.icon;
               const isOpen = !!open[code];
               const active = activeModule === code;
@@ -202,7 +204,7 @@ function Sidebar() {
                   </button>
                   {isOpen && (
                     <div className="relative mb-1.5 ms-[26px] mt-0.5 space-y-px border-s border-white/[0.08] ps-3">
-                      {m.screens.map((s) => {
+                      {shown.map((s) => {
                         const here = isHere(s, path, loc.pathname);
                         return (
                           <Link
@@ -319,7 +321,7 @@ function Topbar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void
 
 /** ⌘K — jump to any screen, or search every record. */
 function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { L, pick, me } = useControl();
+  const { L, pick, me, can } = useControl();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -351,7 +353,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
           const Icon = m.icon;
           return (
             <CommandGroup key={m.code} heading={names[m.code] ? pick(names[m.code]) : m.code}>
-              {m.screens.map((s) => (
+              {m.screens.filter((x) => screenVisible(x, can)).map((s) => (
                 <CommandItem key={s.code} value={`${s.en} ${s.ar} ${s.code}`} onSelect={() => go(s.to)} className="gap-2">
                   <Icon className="h-4 w-4 text-cc-mist-400" />
                   <span>{pick(s)}</span>

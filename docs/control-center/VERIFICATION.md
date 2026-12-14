@@ -1747,6 +1747,102 @@ Tests: `test_m14_review.py` (46).
 - Local: `control_backfill` rebuilt 6 month ends (30 Jun – 30 Nov 2026) and refilled the ledger
   projections; no other counts changed.
 
+### M15 — Permissions, audit & approvals (proposal p. 14; 2026-12-14)
+Gap review against the proposal (a read-only code survey of every permission path, the Django admin and
+private files, plus a browser pass of S1–S5). Before fixes: S1–S5 present and the maker–checker flow
+sound; C1–C5 partly. What was done:
+
+1. **What each role may open (C1).** A list can now require a level (`Dataset.requires`): the audit trail
+   and the access log need figures in view — customer service and an external due-diligence party no
+   longer open them on any path (list, screen, record page, a record's history section, file, R-46/R-47 in
+   the library, run or file). The approvals list classifies its columns: the description, requester,
+   reason, decider and note are personal data; a description that can carry an amount needs figures too
+   (on the list and on the queue).
+2. **The matrix says what is enforced (C1).** Acting and approving are full or none; a file is full,
+   masked or refused (export "view" always built the full file). The matrix offers only those levels and
+   the server refuses any other; migration control 0020 reads stored roles that way (operations and the
+   auditor export in full, as before — nothing anyone can do changes). The general manager counts the
+   superusers who act as it (was "0 staff"), and a superuser shows as general manager whatever role row
+   they hold.
+3. **Bank data and identity documents (C2).** In the platform's own back office (Django admin):
+   - a liquidity provider's payout account follows the staff member's Control Center bank level (full →
+     editable, view → read-only, masked/none → not shown, not searchable) and each opening is in the
+     Control Center access log;
+   - a withdrawal's full beneficiary details need the bank level as well as the admin permission, and are
+     in the access log;
+   - private folders not yet covered (broker leads, certificates, deliverables, submissions, sukuk
+     certificates) need a role that sees personal data — never a staff account with no role.
+4. **Audit (C3).** The values before and after are shown on every audit row ("Changes" no longer hidden),
+   read as "field: before → after" in the reader's language — field names from `field_names.py`, coded
+   values by their labels, dates as dates, a linked record by its name ("Role: Auditor → Finance", never
+   two ids); files read the same. A staff role assignment is described by the person and the role. Group
+   and permission changes on an account (many-to-many, never in a save) are audited with before and after.
+5. **Access log (C4).** Admin views of bank details are written to it; its "Detail" column reads in words.
+6. **Independent approval (C5).**
+   - A checker who cannot see figures cannot approve a money request (the queue does not offer it).
+   - "New request" shows only to roles the server lets file (full edit and figures).
+   - A balance adjustment's result keeps the balance before and after **at execution** (the request keeps
+     them at filing too).
+   - A dictionary definition is approved by someone other than whoever last changed it (control 0021 adds
+     who changed it; bulk approval leaves those for a colleague and says how many), and a funding pack by
+     someone other than who prepared it.
+   - In the admin, only a superuser grants superuser, staff status, groups or permissions (a superuser
+     approves anything as general manager); family transactions and a member's returns share are
+     read-only there (changing them by hand moved money with no second approval).
+   - The operations under maker–checker: manual settlement, balance adjustment, distribution, commission
+     approval, and from the admin withdrawals, bank deposits, estate claims, provider withdrawals and
+     transfer cancellations. Anything else the client wants under it is the client's call (open).
+7. **Menu by role (RL).** A screen the role cannot open is not in its menu (figures screens for roles
+   without figures, the audit and access logs), a module with nothing left is not listed, and a role
+   without figures lands on unified search instead of a dashboard that refuses it. Arabic labels added on
+   the approvals page (provider balance, returned to, beneficiaries, transfer statuses).
+
+Decided, not changed: role edits and staff role assignments stay with the general manager alone (no second
+approval — not in the proposal's list); `CONTROL_MAKER_CHECKER` is a code setting that is on unless a
+settings file turns it off (no staff member can).
+
+**Independent review, round 1** (2 medium + 4 low, all fixed):
+- a pack edited (title, notes for the funder) or rebuilt by a colleague could be approved by that colleague:
+  whoever last writes or rebuilds a pack is now its preparer;
+- in the admin, a staff member allowed to change users could set a superuser's password or e-mail (the
+  login) and sign in as the general manager, and one allowed to change groups could give their own group
+  any permission: a superuser's account is changed by a superuser only, groups are managed by a superuser
+  only, and a group's permissions are audited;
+- searching the approvals list for an amount found the requests whose description holds it, for roles
+  that do not see figures (a search path can now need other categories too);
+- a change kept as [before, after] (dictionary edits and approvals, bank matching, report corrections) read
+  as raw JSON: those writers now keep before/after, and older rows read the same way on screen and in files;
+- an approved copy of the audit-trail report was listed and opened by roles that cannot open the trail
+  (now refused, and its figures are not recomputed for them); the exact search is guarded the same way
+  (an audit entry's number is not resolved by it today);
+- a role reading the trail but exporting masked got a file with no rows: refused with a reason.
+
+Tests: `test_m15_review.py` (18) + updated `test_m14_review` (diffs as before/after), `test_funding`, `test_backend_review`, `test_datasets`,
+`wallets/tests_beneficiary`.
+- Mutation checks: 38/43 killed on the first pass; the 5 survivors: two equivalent (the approvals
+  requester is already classified as personal data in the central list `SENSITIVE_COLUMNS` — confirmed by
+  running the list with the column's own category removed; the seeded auditor export level is corrected
+  by migration 0020), two redundant layers of the admin bank hiding (killed together), and the stored
+  assignment description (assertion added, killed). Second pass 6/6; review fixes 15/15 (two after
+  added assertions); team and field names 3/3.
+- Type check clean. Full run (14 apps, apps.family added): **1133 OK**; after the team and field names,
+  apps.control + core + wallets + lp + family again: **708 OK**.
+- Browser (Arabic and English):
+  - matrix: "General manager 3 staff"; approve offers Full / Hidden, export Full / Masked / Hidden, bank
+    all four.
+  - customer service (local `qa-cs@example.test`): lands on unified search; no dashboards, reports, packs,
+    audit or access log in the menu; the audit log by URL says "This list is not available for your role";
+    no "New request".
+  - audit log (297 records) and access log (173) in Arabic: «الحالة: قيد الانتظار ← معتمد»،
+    «الرصيد الحالي: 4960.00 ← 4965.00»، «الدور: خدمة العملاء».
+- Trace (T): qa-admin files APR-F59FCA1C5BBF, a $5 credit to qa-investor ($4,960.00 → $4,965.00) →
+  "waits for a second staff member" → qa-finance approves from the Arabic screen → history: filed by
+  qa-admin, decided by qa-finance → result: balance before $4,960.00 and after $4,965.00 at execution,
+  ledger entry ENT-273734DFE834 → the audit trail holds the request, the approval and the balance change.
+- Download (D): the audit log (297 rows) and the access log (173 rows) built as CSV by finance in Arabic:
+  header (report, period, filters, live data, extraction time UTC, extracted by and role), the changes and
+  details in words.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1786,3 +1882,12 @@ M14 (2026-12-14, local DB only):
   correction for the trace);
 - `control_backfill` run: 6 month ends rebuilt;
 - a late daily reading taken for 2026-12-13 14:00 UTC (snapshot 111cd11e…).
+M15 (2026-12-14):
+- staff user `qa-cs@example.test` (customer service, no password) to check the screens of a role without
+  figures;
+- approval request APR-F59FCA1C5BBF: a $5.00 balance adjustment to `qa-investor` filed by qa-admin and
+  approved by qa-finance (ledger entry ENT-273734DFE834; balance $4,960.00 → $4,965.00);
+- data dictionary entry kpi.k-07: owner team changed to finance and back to executive by qa-finance (to
+  read the change in the audit log; the entry was already awaiting approval);
+- migrations control 0020 (role levels as enforced) and 0021 (dictionary edited by) applied;
+- two CSV exports (audit log, access log) built by qa-finance in Arabic.

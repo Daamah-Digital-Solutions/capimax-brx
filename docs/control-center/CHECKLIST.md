@@ -267,18 +267,18 @@ Capabilities:
 - [x] M14-D Download: data dictionary and quality reports
 
 ## M15 — Permissions, audit & approvals (5 screens)
-- [ ] M15-S1 Users & roles
-- [ ] M15-S2 Permissions matrix
-- [ ] M15-S3 Audit log
-- [ ] M15-S4 Sensitive documents access log
-- [ ] M15-S5 Approvals queue
-- [ ] M15-C1 View / edit / approve / download permissions separated by role and data type
-- [ ] M15-C2 Viewing ID documents and full bank data restricted to authorised staff
-- [ ] M15-C3 Audit log: who executed or approved, when, record reference, values before and after
-- [ ] M15-C4 Logging of sensitive document previews/downloads and report exports
-- [ ] M15-C5 Independent approval from a second staff member for manual settlements, balance adjustments, distribution approval, and whatever you define
-- [ ] M15-T Trace: balance adjustment → approval request → who approved → value before/after
-- [ ] M15-D Download: audit log and access log
+- [x] M15-S1 Users & roles
+- [x] M15-S2 Permissions matrix
+- [x] M15-S3 Audit log
+- [x] M15-S4 Sensitive documents access log
+- [x] M15-S5 Approvals queue
+- [x] M15-C1 View / edit / approve / download permissions separated by role and data type
+- [x] M15-C2 Viewing ID documents and full bank data restricted to authorised staff
+- [x] M15-C3 Audit log: who executed or approved, when, record reference, values before and after
+- [x] M15-C4 Logging of sensitive document previews/downloads and report exports
+- [x] M15-C5 Independent approval from a second staff member for manual settlements, balance adjustments, distribution approval, and whatever you define
+- [x] M15-T Trace: balance adjustment → approval request → who approved → value before/after
+- [x] M15-D Download: audit log and access log
 
 ## M16 — Funding & acquisition pack (4 screens)
 - [ ] M16-S1 Pack builder

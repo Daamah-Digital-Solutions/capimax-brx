@@ -170,11 +170,17 @@ class WithdrawalAdmin(admin.ModelAdmin):
 
         from .services import open_destination
 
-        if not request.user.has_perm("wallets.view_payout_details"):
+        from apps.control.admin_guard import log_view, sees
+
+        # M15-C2: the Django permission AND the Control Center role's bank level (full or view)
+        if not request.user.has_perm("wallets.view_payout_details") or not sees(request.user, "bank"):
             raise PermissionDenied
         wd = get_object_or_404(Withdrawal, pk=object_id)
         details = open_destination(wd)
         self.log_change(request, wd, "Viewed the full beneficiary details.")
+        # M15-C4: and in the Control Center access log, beside every other view of bank details
+        log_view(request.user, wd, "full beneficiary details (admin)",
+                 [k for k, v in (details or {}).items() if k != "type" and v])
         labels = {
             "account_holder_name": "Account holder", "bank_name": "Bank", "bank_code": "Bank code",
             "account_number": "Account number", "iban": "IBAN", "swift_code": "SWIFT / BIC",

@@ -198,7 +198,8 @@ def seed_dictionary(entries=None) -> dict:
                 continue
             if e.approved and any(f in APPROVED_TEXT for f, _, _ in changed):
                 e.approved, e.approved_by, e.approved_at = False, None, None
-                withdrawn.append({"key": e.key, "changed": {f: [a, b] for f, a, b in changed if f in APPROVED_TEXT}})
+                withdrawn.append({"key": e.key, "changed": {f: {"before": a, "after": b} for f, a, b in changed
+                                                                 if f in APPROVED_TEXT}})
             e.save()
             updated += 1
         stale = [e.pk for e in existing.values() if not e.approved]
@@ -409,6 +410,7 @@ def figures(report, grant, period, subject_id=None, template_config=None, title=
                             if r.get("unavailable_en") else {})}
         return out
     sections = report.sections if report is not None else (reports.template_section(template_config),)
+    reports.assert_report_allowed(report, grant, sections)      # M15-C1: e.g. the audit trail
     subject = reports.subject_object(report, subject_id) if report is not None else None
     options = reports.clean_options(sections, options if report is not None else
                                     {"scope": (template_config or {}).get("scope")})
@@ -439,6 +441,21 @@ def figures(report, grant, period, subject_id=None, template_config=None, title=
                 out[f"s{i}.{key}"] = {"en": f"{sec_en} — {c.en}", "ar": f"{sec_ar} — {c.ar}",
                                       "value": _num(val), "unit": c.type, "basis": basis}
     return out
+
+
+def copy_allowed(a, grant) -> bool:
+    """M15-C1: an approved copy of a report the role may not open (the audit trail, the access log) is
+    not theirs to read either — its figures are that report's."""
+    cfg = a.config or {}
+    if cfg.get("dashboard"):
+        return True
+    if a.library_code:
+        r = reports.BY_CODE.get(a.library_code)
+        return r is None or r.kind == "kpis" or reports.report_allowed(r, grant)
+    try:
+        return reports.report_allowed(None, grant, (reports.template_section(cfg.get("template_config")),))
+    except Exception:
+        return True
 
 
 def period_open(period: dict | None, at=None) -> bool:
@@ -681,7 +698,7 @@ def record_correction(a: ApprovedReport, *, user, figure: str, value_now: str, e
     c = ReportCorrection.objects.create(report=a, figure=figure, value_as_approved=str(f["value"]),
                                         value_now=str(value_now)[:120], explanation=explanation, recorded_by=user)
     row = audit.log_event(AuditLog.Action.UPDATE, target=a, actor=user,
-                          changes={figure: [f["value"], str(value_now)]},
+                          changes={figure: {"before": f["value"], "after": str(value_now)}},
                           meta={"correction": str(c.pk), "explanation": explanation})
     if row is not None:
         from .refs import ref

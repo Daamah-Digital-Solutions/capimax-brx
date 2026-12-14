@@ -113,6 +113,8 @@ def entry_json(e: DataDictionaryEntry, grant):
             "approved": e.approved, "definition_edited": e.definition_edited,
             # P-05: the approver's e-mail as the reader's role sees personal data (like the dictionary list)
             "approved_by": _person(e.approved_by, grant) if e.approved_by_id else None, "approved_at": e.approved_at,
+            # M15-C5: a definition you changed is approved by someone else
+            "edited_by_me": bool(e.edited_by_id) and e.edited_by_id == grant.user_id,
             "updated_at": e.updated_at}
 
 
@@ -183,13 +185,15 @@ class DictionaryEntryView(ControlView):
             if "definition_en" in fields or "definition_ar" in fields:
                 e.definition_edited = True
                 fields.append("definition_edited")
-            # an approval covers the meaning AND the team that answers for it
+            # an approval covers the meaning AND the team that answers for it — given by someone else (M15-C5)
+            e.edited_by = request.user
+            fields.append("edited_by")
             _withdraw(e, fields)
             e.save(update_fields=fields + ["updated_at"])
-            changes = {f: [before[f], getattr(e, f)] for f in ("owner_team", "definition_en", "definition_ar")
-                       if before[f] != getattr(e, f)}
+            changes = {f: {"before": before[f], "after": getattr(e, f)}
+                       for f in ("owner_team", "definition_en", "definition_ar") if before[f] != getattr(e, f)}
             if before["approved"] and not e.approved:
-                changes["approved"] = [True, False]
+                changes["approved"] = {"before": True, "after": False}
             audit.log_event(AuditLog.Action.UPDATE, target_type="control.dictionary", target_id=e.key,
                             target_label=e.key, changes=changes)
         return Response(entry_json(e, self.grant))
@@ -204,6 +208,8 @@ class DictionaryApproveView(ControlView):
         approve = body(request).get("approved", True) not in (False, "false", "0", 0)
         if approve and not e.owner_team:
             bad("Choose the team that owns this entry before approving it.", "owner_team")
+        if approve and not e.approved and e.edited_by_id == request.user.pk:
+            raise PermissionDenied("A definition you changed is approved by a different staff member.")
         if approve != e.approved:
             e.approved = approve
             e.approved_by = request.user if approve else None
@@ -211,7 +217,7 @@ class DictionaryApproveView(ControlView):
             e.save(update_fields=["approved", "approved_by", "approved_at", "updated_at"])
             audit.log_event(AuditLog.Action.APPROVE if approve else AuditLog.Action.UPDATE,
                             target_type="control.dictionary", target_id=e.key, target_label=e.key,
-                            changes={"approved": [not approve, approve]})
+                            changes={"approved": {"before": not approve, "after": approve}})
         return Response(entry_json(e, self.grant))
 
 
@@ -226,8 +232,11 @@ class DictionaryBulkApproveView(ControlView):
         params = {k: p[k] for k in ("filters", "q", "ids") if p.get(k) not in (None, "", [], {})}
         qs = ds_base.apply_filters(ds, ds.queryset(), params, self.grant)
         todo = qs.filter(approved=False).exclude(owner_team="")
-        keys = list(todo.values_list("key", flat=True)[:5000])
+        own = todo.filter(edited_by=request.user).count()   # M15-C5: what you changed, someone else approves
+        keys = list(todo.exclude(edited_by=request.user).values_list("key", flat=True)[:5000])
         if not keys:
+            if own:
+                bad("Every entry left to approve in this list was changed by you — a different staff member approves it.")
             bad("Nothing to approve in this list — every entry shown is approved already or has no owning team.")
         now = timezone.now()
         n = DataDictionaryEntry.objects.filter(key__in=keys, approved=False).update(
@@ -236,7 +245,7 @@ class DictionaryBulkApproveView(ControlView):
                         target_label=f"{n} dictionary entries",
                         meta={"count": n, "keys": keys[:200], "more": max(0, len(keys) - 200),
                               "filters": params.get("filters"), "q": params.get("q")})
-        return Response({"approved": n})
+        return Response({"approved": n, "skipped_own": own})
 
 
 # --------------------------------------------------------------------------- #
@@ -325,6 +334,9 @@ class ApprovedListView(_Numbers):
     def get(self, request):
         """The archive, newest first, a page at a time — searched by title, report, period or note."""
         qs = ApprovedReport.objects.select_related("approved_by").annotate(n_corr=Count("corrections"))
+        hidden = [r.code for r in reports.LIBRARY if r.kind != "kpis" and not reports.report_allowed(r, self.grant)]
+        if hidden:
+            qs = qs.exclude(library_code__in=hidden)
         q = (request.query_params.get("q") or "").strip()
         if q:
             cond = (Q(title__icontains=q) | Q(library_code__icontains=q) | Q(period_label__icontains=q)
@@ -391,6 +403,8 @@ class ApprovedDetailView(_Numbers):
         a = ApprovedReport.objects.select_related("approved_by").filter(pk=_uuid_or_404(pk)).first()
         if a is None:
             raise NotFound()
+        if not history.copy_allowed(a, self.grant):
+            raise PermissionDenied("Your role cannot open this report.")
         out = approved_json(a, detail=True, grant=self.grant)
         if request.query_params.get("compare") not in (None, "0", "false"):
             cmp = history.compare(a, self.grant)
@@ -407,6 +421,8 @@ class ApprovedCorrectionView(_Numbers):
         a = ApprovedReport.objects.filter(pk=_uuid_or_404(pk)).first()
         if a is None:
             raise NotFound()
+        if not history.copy_allowed(a, self.grant):
+            raise PermissionDenied("Your role cannot open this report.")
         p = body(request)
         explanation = str(p.get("explanation") or "").strip()
         if len(explanation) < 10:
@@ -427,6 +443,8 @@ class ApprovedFileView(_Numbers):
 
     def get(self, request, pk):
         a = ApprovedReport.objects.filter(pk=_uuid_or_404(pk)).first()
+        if a is not None and not history.copy_allowed(a, self.grant):
+            raise PermissionDenied("Your role cannot open this report.")
         if a is None or not a.file:
             raise NotFound()
         try:

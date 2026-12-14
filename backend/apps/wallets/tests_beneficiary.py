@@ -100,6 +100,11 @@ class BeneficiaryDetailsTests(APITestCase):
         staff.user_permissions.add(Permission.objects.get(codename="view_payout_details"))
         staff = User.objects.get(pk=staff.pk)
         self.client.force_login(staff)
+        # M15-C2: the Django permission alone is not enough — the Control Center role must see bank details
+        self.assertEqual(self.client.get(url).status_code, 403)
+        from apps.control.models import StaffRole, StaffRoleAssignment
+
+        StaffRoleAssignment.objects.create(user=staff, role=StaffRole.objects.get(code="finance"))
         page = self.client.get(url)
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, "1012345678904321")

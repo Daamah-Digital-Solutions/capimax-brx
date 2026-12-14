@@ -82,7 +82,9 @@ class StaffRoleAssignment(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return f"{self.user_id} → {self.role_id}"
+        # the audit trail's description: who holds which role, never two bare ids (M15-C3)
+        user = getattr(self.user, "email", "") or str(self.user_id)
+        return f"{user} → {self.role.code if self.role_id else ''}"
 
 
 # --------------------------------------------------------------------------- #
@@ -741,6 +743,8 @@ class DataDictionaryEntry(models.Model):
     # approved entry's text takes effect and withdraws the approval (history.seed_dictionary).
     definition_edited = models.BooleanField(default=False)
     owner_team = models.CharField(max_length=80, blank=True, default="")
+    # M15-C5: who last changed its meaning or team — approved by someone else (blank for the text the code wrote)
+    edited_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     approved = models.BooleanField(default=False)
     approved_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     approved_at = models.DateTimeField(null=True, blank=True)

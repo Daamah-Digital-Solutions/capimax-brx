@@ -4,7 +4,9 @@ sole back-office surface, and (GOVERNING PRINCIPLES) an exception handler, not a
 required step in any flow.
 """
 from django.contrib import admin
+from django.contrib.auth.admin import GroupAdmin as DjangoGroupAdmin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.contrib.auth.models import Group
 from django.utils.translation import gettext_lazy as _
 
 from .models import Profile, User
@@ -41,6 +43,29 @@ class UserAdmin(DjangoUserAdmin):
     search_fields = ("email",)
     readonly_fields = ("date_joined", "last_login")
 
+    # M15-C5: a superuser acts as the general manager (full access, approves anything). Only a superuser
+    # grants superuser status, groups or Django permissions — otherwise any staff member allowed to change
+    # users could make themselves (or a colleague) a superuser and approve their own requests.
+    PRIVILEGE_FIELDS = ("is_superuser", "groups", "user_permissions")
+
+    def get_readonly_fields(self, request, obj=None):
+        ro = list(super().get_readonly_fields(request, obj))
+        if not request.user.is_superuser:
+            ro += [f for f in (*self.PRIVILEGE_FIELDS, "is_staff") if f not in ro]
+        return ro
+
+    # ...nor changes a superuser's account: setting its password or its e-mail (the login) would be signing
+    # in as the general manager. The password form checks this same permission.
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_delete_permission(request, obj)
+
     fieldsets = (
         (None, {"fields": ("email", "password")}),
         (_("Status"), {"fields": ("is_email_verified",)}),
@@ -70,3 +95,26 @@ class ProfileAdmin(admin.ModelAdmin):
     search_fields = ("full_name", "user__email", "phone")
     autocomplete_fields = ("user",)
     readonly_fields = ("role_verified_at",)
+
+
+# M15-C5: a group's permissions are granted to all its members — only a superuser manages groups, so no
+# staff member can give themselves (through a group they belong to) a permission their role does not hold.
+admin.site.unregister(Group)
+
+
+@admin.register(Group)
+class GroupAdmin(DjangoGroupAdmin):
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser

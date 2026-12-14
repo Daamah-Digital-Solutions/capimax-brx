@@ -24,6 +24,8 @@ interface Ctx {
   toggleLang: () => void;
   /** The label of a stored value (status, method, kind) in the current language, when one is known. */
   valueLabel: (v: string) => string | undefined;
+  /** A record field's name (an audit diff key) in the current language — humanized when not known. */
+  fieldLabel: (key: string) => string;
 }
 
 const ControlCtx = createContext<Ctx | null>(null);
@@ -66,6 +68,13 @@ export function ControlProvider({ children }: { children: ReactNode }) {
   );
   const can = useCallback((cap: Capability, min: Level = "view") => RANK[level(cap)] >= RANK[min], [level]);
   const sees = useCallback((cap: Capability) => RANK[level(cap)] >= RANK.view, [level]);
+  const fieldLabel = useCallback(
+    (k: string) => {
+      const l = meQ.data?.field_labels?.[k];
+      return l ? (lang === "ar" ? l[1] : l[0]) : k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    },
+    [meQ.data, lang],
+  );
   const valueLabel = useCallback(
     (v: string) => {
       const l = meQ.data?.labels?.[String(v ?? "").toLowerCase()];
@@ -88,8 +97,9 @@ export function ControlProvider({ children }: { children: ReactNode }) {
       sees,
       toggleLang: () => setLanguage(lang === "ar" ? "en" : "ar"),
       valueLabel,
+      fieldLabel,
     }),
-    [lang, L, pick, meQ.data, meQ.isLoading, meQ.error, level, can, sees, setLanguage, valueLabel],
+    [lang, L, pick, meQ.data, meQ.isLoading, meQ.error, level, can, sees, setLanguage, valueLabel, fieldLabel],
   );
   return <ControlCtx.Provider value={value}>{children}</ControlCtx.Provider>;
 }

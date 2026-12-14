@@ -133,7 +133,7 @@ class DictionaryTests(TestCase):
         log = AuditLog.objects.filter(target_type="control.dictionary", target_id="kpi.k-07",
                                       action=AuditLog.Action.UPDATE).latest("at")
         self.assertTrue(log.meta.get("approval_withdrawn"))
-        self.assertEqual(log.changes["method"][1], "A new calculation.")
+        self.assertEqual(log.changes["method"]["after"], "A new calculation.")
 
     def test_staff_edits_and_team_changes_are_audited_and_withdraw_the_approval(self):
         history.seed_dictionary()
@@ -143,8 +143,8 @@ class DictionaryTests(TestCase):
         self.assertFalse(out["approved"])               # an approval covers the team too
         log = AuditLog.objects.filter(target_type="control.dictionary", target_id="kpi.k-07",
                                       action=AuditLog.Action.UPDATE).latest("at")
-        self.assertEqual(log.changes["owner_team"], ["executive", "finance"])
-        self.assertEqual(log.changes["approved"], [True, False])
+        self.assertEqual(log.changes["owner_team"], {"before": "executive", "after": "finance"})
+        self.assertEqual(log.changes["approved"], {"before": True, "after": False})
         self.assertEqual(log.actor, self.ops)
         # saving the same values changes nothing and logs nothing
         n = AuditLog.objects.filter(target_type="control.dictionary").count()

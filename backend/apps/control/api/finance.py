@@ -226,7 +226,7 @@ class StatementLineMatchView(_Finance):
         except bank.StatementError as e:
             bad(str(e), "id")
         audit.log_event(AuditLog.Action.UPDATE, target=line, actor=request.user,
-                        changes={"matched": [":".join(before), f"{line.matched_type}:{line.matched_id}"]})
+                        changes={"matched": {"before": ":".join(before), "after": f"{line.matched_type}:{line.matched_id}"}})
         return Response({"id": str(line.pk), "matched_type": line.matched_type, "matched_id": line.matched_id})
 
 

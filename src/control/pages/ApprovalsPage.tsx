@@ -53,6 +53,7 @@ const VALUE_LABELS: Record<string, [string, string]> = {
   count: ["Number of commissions", "عدد العمولات"],
   total: ["Total", "الإجمالي"],
   amount: ["Amount", "المبلغ"],
+  balance_before: ["Balance before (at execution)", "الرصيد قبل (عند التنفيذ)"],
   balance_after: ["Balance after", "الرصيد بعد"],
   entry_ref: ["Ledger entry", "قيد الدفتر"],
   distribution_ref: ["Distribution", "التوزيع"],
@@ -61,6 +62,9 @@ const VALUE_LABELS: Record<string, [string, string]> = {
   code: ["Error code", "رمز الخطأ"],
   reference: ["Reference", "المرجع"],
   updated: ["Records updated", "السجلات المحدّثة"],
+  lp_balance: ["Liquidity provider balance", "رصيد مزوّد السيولة"],
+  returned_to: ["Returned to", "يُعاد إلى"],
+  beneficiaries: ["Beneficiaries", "المستفيدون"],
 };
 
 const STATUS_LABELS: Record<string, [string, string]> = {
@@ -78,8 +82,18 @@ const STATUS_VALUE: Record<string, [string, string]> = {
   accrued: ["Accrued", "مستحقة"],
   approved: ["Approved", "معتمدة"],
   paid: ["Paid", "مدفوعة"],
+  cancelled: ["Cancelled — returned", "ملغى — أُعيد"],
+  submitted: ["Submitted", "مقدَّم"],
+  rejected: ["Rejected", "مرفوض"],
+  scheduled: ["Scheduled", "مجدول"],
+  waiting: ["Waiting for recipient", "بانتظار المستلم"],
+  delivered: ["Delivered", "تم التسليم"],
+  expired: ["Expired — returned", "منتهي — أُعيد"],
+  sender: ["The sender", "المرسل"],
+  "paid through Stripe (sent on approval)": ["Paid through Stripe (sent on approval)", "يُدفع عبر Stripe (يُرسل عند الاعتماد)"],
+  "sending through Stripe": ["Sending through Stripe", "جارٍ الإرسال عبر Stripe"],
 };
-const MONEY_KEYS = new Set(["balance", "distributed", "total", "amount", "balance_after"]);
+const MONEY_KEYS = new Set(["balance", "distributed", "total", "amount", "balance_before", "balance_after", "lp_balance"]);
 
 const TARGET_ENTITY: Record<string, string> = {
   "wallets.deposit": "deposit",
@@ -101,7 +115,8 @@ export default function ApprovalsPage() {
     enabled: tab !== "history",
   });
   const kinds = useQuery({ queryKey: ["control", "approval-kinds"], queryFn: () => capi<{ maker_checker: boolean }>("/approvals/kinds/") });
-  const canRequest = can("edit", "full") || can("approve", "full");
+  // M15-C5: filing a request is making — full edit and the figures it moves, exactly as the server checks
+  const canRequest = can("edit", "full") && can("numbers", "view");
   return (
     <div>
       <PageHeader
@@ -317,7 +332,7 @@ function show(v: unknown, key?: string, L?: (en: string, ar: string) => string):
   if (v === null || v === undefined || v === "") return "—";
   if (key && MONEY_KEYS.has(key) && (typeof v === "string" || typeof v === "number") && !Number.isNaN(Number(v))) return fmtMoney(v);
   if (typeof v === "boolean" && L) return v ? L("Yes", "نعم") : L("No", "لا");
-  if (key === "status" && typeof v === "string" && STATUS_VALUE[v] && L) return L(STATUS_VALUE[v][0], STATUS_VALUE[v][1]);
+  if ((key === "status" || key === "returned_to") && typeof v === "string" && STATUS_VALUE[v] && L) return L(STATUS_VALUE[v][0], STATUS_VALUE[v][1]);
   if (Array.isArray(v)) return v.map((x) => show(x, key, L)).join(", ");
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);

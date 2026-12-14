@@ -4,7 +4,7 @@ the same dataset the module screens use, pinned to this record — one definitio
 from __future__ import annotations
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
 from .. import audit, refs
@@ -405,6 +405,8 @@ class ProfileView(ControlView):
             raise NotFound("Record not found.")
         ds, obj, resolved_from = found
         g = self.grant
+        if not ds_base.allowed(ds, g):      # e.g. an audit entry, for a role that cannot read the trail
+            raise PermissionDenied("Your role cannot open this list.")
         cols = ds_base.visible_columns(ds, g, [c.key for c in ds.columns])
         row = ds_base.render_row(ds, obj, cols)
         meta = {c["key"]: c for c in ds.meta(g)["columns"]}
@@ -425,7 +427,8 @@ class ProfileView(ControlView):
             if pins is None:      # not applicable to this record (e.g. no buyer yet, no installment plan)
                 continue
             sections.append(section_summary(g, key, all_datasets()[dkey], pins))
-        sections.append(section_summary(g, "audit", all_datasets()["audit"], _audit(label)(obj)))
+        if ds_base.allowed(all_datasets()["audit"], g):     # the record's own history, for roles that read the trail
+            sections.append(section_summary(g, "audit", all_datasets()["audit"], _audit(label)(obj)))
         by_key = {f["key"]: f["value"] for f in fields}
         title = None
         if ds.title_col and by_key.get(ds.title_col) not in (None, "", "•••"):

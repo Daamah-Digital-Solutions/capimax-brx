@@ -28,11 +28,18 @@ import MoneyPage from "./pages/MoneyPage";
 import FxPage from "./pages/FxPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import RentPeriodsPage from "./pages/RentPeriodsPage";
+import { useControl } from "./ControlContext";
+
+/** M15 / RL: the landing screen — the executive dashboard, or for a role without figures its unified search. */
+function Home() {
+  const { can } = useControl();
+  return <Navigate to={can("numbers", "masked") ? "/control/dashboard/summary" : "/control/search"} replace />;
+}
 
 /** The Control Center (/control/…): its own shell, navigation and permissions. */
 export const controlRoutes = (
   <Route path="/control" element={<ControlRoot />}>
-    <Route index element={<Navigate to="/control/dashboard/summary" replace />} />
+    <Route index element={<Home />} />
     {/* M01 */}
     <Route path="dashboard/:screen" element={<DashboardPage />} />
     <Route path="kpis" element={<KpisPage />} />
@@ -82,6 +89,6 @@ export const controlRoutes = (
     <Route path="packs" element={<PacksPage />} />
     <Route path="packs/new" element={<PackNewPage />} />
     <Route path="packs/:id" element={<PackDetailPage />} />
-    <Route path="*" element={<Navigate to="/control/dashboard/summary" replace />} />
+    <Route path="*" element={<Home />} />
   </Route>
 );

@@ -16,7 +16,9 @@ class FamilyAccountAdmin(admin.ModelAdmin):
                     "access_level", "allocated_returns_percent", "created_at")
     list_filter = ("status", "access_level")
     search_fields = ("member_name", "member_email", "investor__email")
-    readonly_fields = ("id", "investor", "linked_at", "created_at", "updated_at")
+    # the returns share is the investor's own choice, checked to total at most 100% (family/services.py) —
+    # never set by hand here, where that check does not run (M15-C5)
+    readonly_fields = ("id", "investor", "allocated_returns_percent", "linked_at", "created_at", "updated_at")
 
 
 @admin.register(FamilyBankAccount)
@@ -42,7 +44,12 @@ class FamilyTransactionAdmin(admin.ModelAdmin):
                     "reference_number", "created_at")
     list_filter = ("transaction_type", "status")
     search_fields = ("reference_number", "family_account__member_name")
-    readonly_fields = ("id", "created_at")
+    # a money record — READ-ONLY in admin, like the accrual ledger (an amount or status changed by hand
+    # moves money with no second approval, M15-C5)
+    readonly_fields = tuple(f.name for f in FamilyTransaction._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(FamilyAccrual)

@@ -51,13 +51,14 @@ KINDS = {
 def approval_json(req: ApprovalRequest, grant, user):
     show_people = grant.column_mode("personal") == "raw"
     show_numbers = grant.column_mode("numbers") == "raw"
-    can_decide = (grant.level("approve") == Access.FULL and req.status == ApprovalRequest.Status.PENDING
-                  and req.maker_id != user.pk)
+    can_decide = (grant.level("approve") == Access.FULL and show_numbers
+                  and req.status == ApprovalRequest.Status.PENDING and req.maker_id != user.pk)
     data = {
         "id": str(req.pk), "ref": refs.ref(req), "kind": req.kind, "status": req.status,
         "kind_en": KINDS.get(req.kind, (req.kind,))[0], "kind_ar": KINDS.get(req.kind, ("", req.kind))[1],
         "target": {"type": req.target_type, "id": req.target_id, "ref": req.target_ref,
-                   "label": req.target_label if show_people else ""},
+                   # the description can carry an amount (a deposit's own label): only with figures too
+                   "label": req.target_label if show_people and show_numbers else ""},
         # free text written by staff can name people or amounts: shown to roles that see people raw
         "reason": req.reason if show_people else ("•••" if req.reason else ""),
         "decision_note": req.decision_note if show_people else ("•••" if req.decision_note else ""),
@@ -170,17 +171,33 @@ def role_json(role: StaffRole):
     return {"id": str(role.pk), "code": role.code, "name_en": role.name_en, "name_ar": role.name_ar,
             "description_en": role.description_en, "description_ar": role.description_ar,
             "permissions": {c: role.level(c) for c in CAPABILITIES}, "is_builtin": role.is_builtin,
-            "members": role.assignments.filter(is_active=True).count()}
+            "members": _members(role)}
+
+
+def _members(role: StaffRole) -> int:
+    """Staff who act with this role: its active assignments — and, for the general manager, every active
+    superuser too (a superuser acts as the general manager whatever role row they hold)."""
+    from django.contrib.auth import get_user_model
+    from django.db.models import Q
+
+    if role.code != "general_manager":
+        # a superuser on another role still acts as the general manager — not counted here
+        return role.assignments.filter(is_active=True, user__is_active=True, user__is_superuser=False,
+                                       user__is_staff=True).count()
+    return get_user_model().objects.filter(is_active=True).filter(
+        Q(is_superuser=True) | Q(is_staff=True, control_role__is_active=True, control_role__role=role)).count()
 
 
 def _clean_permissions(raw) -> dict:
     if not isinstance(raw, dict):
         bad("permissions must be an object.", "permissions")
-    levels = {a.value for a in Access}
+    from apps.control.permissions import ALLOWED_LEVELS
+
     out = {}
     for c in CAPABILITIES:
         v = str(raw.get(c, Access.NONE))
-        if v not in levels:
+        if v not in ALLOWED_LEVELS[c]:
+            # M15-C1: only a level the code enforces — e.g. approving is full or none, never "view"
             bad(f"{c}: unknown level {v}.", "permissions")
         out[c] = v
     return out
@@ -188,7 +205,10 @@ def _clean_permissions(raw) -> dict:
 
 class RoleListView(ControlView):
     def get(self, request):
+        from apps.control.permissions import ALLOWED_LEVELS
+
         return Response({"capabilities": list(CAPABILITIES), "levels": [a.value for a in Access],
+                         "allowed": {c: [str(x) for x in ALLOWED_LEVELS[c]] for c in CAPABILITIES},
                          "can_manage": _is_gm(request, self.grant),
                          "roles": [role_json(r) for r in StaffRole.objects.all()]})
 
@@ -248,9 +268,10 @@ class RoleDetailView(ControlView):
 def staff_json(u, a):
     return {"id": str(u.pk), "email": u.email, "name": getattr(getattr(u, "profile", None), "full_name", "") or "",
             "is_superuser": u.is_superuser, "is_active": u.is_active, "last_login": u.last_login,
-            "role": (a.role.code if a else ("general_manager" if u.is_superuser else None)),
-            "role_name_en": a.role.name_en if a else ("General manager" if u.is_superuser else ""),
-            "role_name_ar": a.role.name_ar if a else ("المدير العام" if u.is_superuser else ""),
+            # a superuser acts as the general manager whatever role row they hold (grant_for) — shown as such
+            "role": "general_manager" if u.is_superuser else (a.role.code if a else None),
+            "role_name_en": "General manager" if u.is_superuser else (a.role.name_en if a else ""),
+            "role_name_ar": "المدير العام" if u.is_superuser else (a.role.name_ar if a else ""),
             "assignment_active": bool(a and a.is_active) or u.is_superuser}
 
 

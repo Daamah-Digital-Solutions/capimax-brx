@@ -51,3 +51,74 @@ def _property_names_changed(sender, **kwargs):
 
 post_save.connect(_property_names_changed, sender="properties.Property", dispatch_uid="control_property_names")
 post_delete.connect(_property_names_changed, sender="properties.Property", dispatch_uid="control_property_names_del")
+
+
+# M15-C3: a user's groups and Django permissions are many-to-many — a save never carries them, so their
+# changes are audited here (who gained or lost which group or permission, before and after).
+from django.db.models.signals import m2m_changed  # noqa: E402
+
+
+def _user_privileges_changed(sender, instance, action, pk_set, model, reverse, **kwargs):
+    if action not in ("post_add", "post_remove", "post_clear") or reverse:
+        return
+    from django.contrib.auth.models import Group, Permission
+
+    from .models import AuditLog
+
+    field = _M2M_FIELD.get(sender)
+    if field is None:
+        return
+    def names(pks):
+        if model is Group:
+            return sorted(Group.objects.filter(pk__in=pks).values_list("name", flat=True))
+        return sorted(f"{a}.{c}" for a, c in Permission.objects.filter(pk__in=pks)
+                      .values_list("content_type__app_label", "codename"))
+    now = names(getattr(instance, field).values_list("pk", flat=True))
+    changed = names(pk_set or ())
+    if action == "post_add":
+        before = sorted(set(now) - set(changed))
+    elif action == "post_remove":
+        before = sorted(set(now) | set(changed))
+    else:
+        before = getattr(instance, "_audit_m2m_before", {}).get(field, [])
+    if before == now:
+        return
+    audit.log_event(AuditLog.Action.UPDATE, target=instance, changes={field: {"before": before, "after": now}},
+                    meta={"note": f"{field} changed"})
+
+
+def _user_privileges_before_clear(sender, instance, action, model, reverse, **kwargs):
+    if action != "pre_clear" or reverse:
+        return
+    from django.contrib.auth.models import Group, Permission
+
+    field = _M2M_FIELD.get(sender)
+    if field is None:
+        return
+    rel = getattr(instance, field)
+    if model is Group:
+        names = sorted(rel.values_list("name", flat=True))
+    else:
+        names = sorted(f"{a}.{c}" for a, c in rel.values_list("content_type__app_label", "codename"))
+    instance._audit_m2m_before = {**getattr(instance, "_audit_m2m_before", {}), field: names}
+
+
+_M2M_FIELD: dict = {}
+
+
+def _wire_user_privileges():
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.models import Group
+
+    User = get_user_model()
+    # a group's own permissions too: adding a permission to a group grants it to every member
+    _M2M_FIELD.update({User.groups.through: "groups", User.user_permissions.through: "user_permissions",
+                       Group.permissions.through: "permissions"})
+    for through in _M2M_FIELD:
+        m2m_changed.connect(_user_privileges_before_clear, sender=through,
+                            dispatch_uid=f"control_audit_m2m_pre_{through._meta.label_lower}")
+        m2m_changed.connect(_user_privileges_changed, sender=through,
+                            dispatch_uid=f"control_audit_m2m_{through._meta.label_lower}")
+
+
+_wire_user_privileges()

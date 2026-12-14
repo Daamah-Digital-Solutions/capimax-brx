@@ -37,6 +37,15 @@ EXACT: dict[str, str] = {
         "العقار الذي ينتمي إلى مشروع يُربط بحساب مطور ذلك المشروع. اختر مطور المشروع، أو انقل العقار إلى أحد مشاريع هذا المطور.",
     **{f"Your role does not allow this ({c}).": f"صلاحيات دورك لا تسمح بذلك ({ar})." for c, ar in _CAPS.items()},
     "Your role cannot download data.": "صلاحيات دورك لا تسمح بتنزيل البيانات.",
+    "Your role cannot open this list.": "صلاحيات دورك لا تسمح بفتح هذه القائمة.",
+    "Your role cannot download this list.": "صلاحيات دورك لا تسمح بتنزيل هذه القائمة.",
+    "A definition you changed is approved by a different staff member.":
+        "التعريف الذي عدّلته يعتمده موظف آخر.",
+    "Every entry left to approve in this list was changed by you — a different staff member approves it.":
+        "كل البنود المتبقية للاعتماد في هذه القائمة عدّلتها أنت — يعتمدها موظف آخر.",
+    "A pack is approved by a different staff member than the one who prepared it.":
+        "تعتمد الحزمة من موظف غير الذي أعدّها.",
+    "Your role cannot open this report.": "صلاحيات دورك لا تسمح بفتح هذا التقرير.",
     "Select at most 5,000 rows — or download all the filtered results.":
         "اختر 5,000 صف كحد أقصى — أو نزّل كل النتائج المطابقة للفلاتر.",
     "Your role cannot run a report narrowed to one person.": "صلاحيات دورك لا تسمح بتشغيل تقرير مقصور على شخص واحد.",
@@ -57,6 +66,8 @@ EXACT: dict[str, str] = {
     "Your role cannot file this request.": "صلاحيات دورك لا تسمح بتقديم هذا الطلب.",
     "Your role cannot see financial figures, so it cannot file money requests.":
         "صلاحيات دورك لا تسمح بالاطلاع على الأرقام المالية، لذا لا يمكنه تقديم طلبات مالية.",
+    "Your role cannot see financial figures, so it cannot approve money requests.":
+        "صلاحيات دورك لا تسمح بالاطلاع على الأرقام المالية، لذا لا يمكنه اعتماد طلبات مالية.",
     "Your role cannot see this breakdown (it groups by data your role sees masked).":
         "صلاحيات دورك لا تسمح بعرض هذا التفصيل (فهو مجمَّع حسب بيانات تظهر لدورك مخفية).",
     "Only the general manager can manage roles.": "إدارة الأدوار متاحة للمدير العام فقط.",

@@ -58,6 +58,8 @@ interface Entry {
   definition_edited: boolean;
   approved_by: string | null;
   approved_at: string | null;
+  /** M15-C5: you changed it — a different staff member approves it */
+  edited_by_me?: boolean;
   updated_at: string;
 }
 
@@ -327,13 +329,21 @@ function BulkApproveDialog({
         if (bulk.params.filters) body.filters = bulk.params.filters;
         if (bulk.params.q) body.q = bulk.params.q;
       }
-      const r = await capi<{ approved: number }>("/dictionary/approve/", { body });
+      const r = await capi<{ approved: number; skipped_own?: number }>("/dictionary/approve/", { body });
       toast.success(
         L(
           `${fmtNumber(r.approved)} definitions approved`,
           `تم اعتماد ${countLabel(r.approved, ["definition", "definitions"], ["تعريف واحد", "تعريفين", "تعريفات", "تعريفاً", "تعريف"])}`,
         ),
       );
+      // M15-C5: definitions you changed yourself wait for a different staff member
+      if (r.skipped_own)
+        toast.info(
+          L(
+            `${fmtNumber(r.skipped_own)} you changed yourself were left for a different staff member to approve`,
+            `تُرك ${countLabel(r.skipped_own, ["definition", "definitions"], ["تعريف واحد", "تعريفان", "تعريفات", "تعريفاً", "تعريف"])} عدّلته بنفسك ليعتمده موظف آخر`,
+          ),
+        );
       onDone();
       onClose();
     } catch (err) {
@@ -571,6 +581,10 @@ function EntryDialog({
                     <Button variant="outline" onClick={() => approve(false)} disabled={busy}>
                       {L("Withdraw approval", "سحب الاعتماد")}
                     </Button>
+                  ) : e.edited_by_me ? (
+                    <span className="self-center text-xs text-cc-mist-500">
+                      {L("You changed this definition — a different staff member approves it.", "أنت من عدّل هذا التعريف — يعتمده موظف آخر.")}
+                    </span>
                   ) : (
                     <Button className="gap-1.5 bg-cc-green-700 hover:bg-cc-green-700" onClick={() => approve(true)} disabled={busy}>
                       <BadgeCheck className="h-4 w-4" />

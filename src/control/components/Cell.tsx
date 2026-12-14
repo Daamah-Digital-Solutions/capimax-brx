@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink, Minus } from "lucide-react";
 import { toast } from "sonner";
 import { useControl } from "../ControlContext";
 import { drillPath, recordPath } from "../drill";
-import { fmtCountry, fmtDate, fmtDateTime, fmtMoneyIn, fmtNumber, fmtPct, humanize, shortHash } from "../format";
+import { fmtCountry, fmtDate, fmtDateTime, fmtMoneyIn, fmtNumber, fmtPct, fmtPeriod, humanize, rangeArrow, shortHash } from "../format";
 import type { ColumnMeta, Row } from "../types";
 import { StatusBadge } from "./StatusBadge";
 
@@ -123,6 +123,14 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
     case "country":
       content = col.masked ? s : fmtCountry(s);
       break;
+    case "changes":
+      // M15-C3: an audit row's values before and after, one line per field ("Status: pending → completed")
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        content = <ChangeLines changes={value as Record<string, unknown>} />;
+        break;
+      }
+      content = s;
+      break;
     default: {
       const ch = col.choices?.[s];
       // Currency codes read as codes: "usd" → "USD".
@@ -165,3 +173,55 @@ export function CellValue({ col, value, row }: { col: ColumnMeta; value: unknown
 export function isNumericType(t: string) {
   return ["money", "int", "number", "percent", "credit", "debit"].includes(t);
 }
+
+const CHANGE_LINES = 4;
+
+function changeValue(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "✓" : "✗";
+  // a stored date or date-time reads as on every other screen ("14 Dec 2026, 06:12 UTC"), never raw ISO text
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return fmtDateTime(v);
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return fmtDate(v);
+  // a period ({from, to}) reads as a date range, like every period on screen
+  if (v && typeof v === "object" && !Array.isArray(v) && ("from" in v || "to" in v) && Object.keys(v).length <= 2)
+    return fmtPeriod(v as { from?: string | null; to?: string | null });
+  const t = typeof v === "object" ? JSON.stringify(v) : String(v);
+  return t.length > 60 ? `${t.slice(0, 59)}…` : t;
+}
+
+/** "Field: before → after" per changed field; a value the role may not read stays "•••". */
+function ChangeLines({ changes }: { changes: Record<string, unknown> }) {
+  const { L, fieldLabel, valueLabel } = useControl();
+  const entries = Object.entries(changes).filter(([k]) => k !== "id");
+  // a coded value (a status, a kind) reads by its label, like everywhere else
+  const word = (x: unknown) => (typeof x === "string" && /^[a-z_]+$/.test(x) && valueLabel(x)) || changeValue(x);
+  if (!entries.length) return <Minus className="h-3 w-3 text-cc-mist-300" />;
+  const shown = entries.slice(0, CHANGE_LINES);
+  return (
+    <div className="space-y-0.5 text-xs leading-snug">
+      {shown.map(([k, v]) => {
+        // older rows kept a change as [before, after]
+        const d = Array.isArray(v) && v.length === 2 ? { before: v[0], after: v[1] }
+          : v && typeof v === "object" && !Array.isArray(v) ? (v as { before?: unknown; after?: unknown }) : null;
+        return (
+          <div key={k} className="max-w-[26rem] truncate">
+            <span className="font-medium text-cc-ink-800">{fieldLabel(k)}:</span>{" "}
+            {d && ("before" in d || "after" in d) ? (
+              // the reading direction of the screen (not of the value), so "before → after" / "قبل ← بعد" points the right way
+              <span>
+                {"before" in d ? `${word(d.before)} ${rangeArrow()} ` : ""}
+                {word(d.after)}
+              </span>
+            ) : (
+              <span className={v === "•••" ? "text-cc-mist-400" : undefined}>{word(v)}</span>
+            )}
+          </div>
+        );
+      })}
+      {entries.length > shown.length && (
+        <div className="text-cc-mist-400">{L(`+${entries.length - shown.length} more`, `+${entries.length - shown.length} أخرى`)}</div>
+      )}
+    </div>
+  );
+}
+

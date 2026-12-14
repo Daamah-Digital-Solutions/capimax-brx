@@ -10,6 +10,8 @@ export interface Me {
   explorer: string;
   /** English / Arabic for stored values a column has no labels for (statuses, methods, kinds). */
   labels?: Record<string, [string, string]>;
+  /** M15-C3: English / Arabic names of the fields an audit diff or access detail names. */
+  field_labels?: Record<string, [string, string]>;
 }
 
 export interface Period {

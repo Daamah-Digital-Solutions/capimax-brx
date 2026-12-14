@@ -98,7 +98,10 @@ def _exec_balance_adjustment(req):
     except InsufficientBalance:
         raise ApprovalError("The wallet no longer holds enough for this debit.", "insufficient_balance")
     entry = getattr(bal, "_last_entry", None)
-    return {"balance_after": str(bal.current_balance),
+    amount = Decimal(p["amount"])
+    # M15-T: the balance before and after AT EXECUTION — the wallet may have moved since the request was filed
+    before = bal.current_balance - amount if p["direction"] == "credit" else bal.current_balance + amount
+    return {"balance_before": str(before), "balance_after": str(bal.current_balance),
             "entry_id": str(entry.pk) if entry else "", "entry_ref": ref(entry) if entry else ""}
 
 
@@ -696,7 +699,10 @@ def _beneficiaries(kind, payload, after) -> set[str]:
 
 
 def approve(request_id, *, checker, note="") -> ApprovalRequest:
-    _require(checker, "approve", "Your role cannot approve requests.")
+    g = _require(checker, "approve", "Your role cannot approve requests.")
+    # M15-C5: a checker sees what they approve — never a money request with its amounts hidden
+    if g.column_mode("numbers") != "raw":
+        raise ApprovalError("Your role cannot see financial figures, so it cannot approve money requests.", "forbidden")
     with transaction.atomic():
         req = ApprovalRequest.objects.select_for_update().get(pk=request_id)
         if req.status != ApprovalRequest.Status.PENDING:

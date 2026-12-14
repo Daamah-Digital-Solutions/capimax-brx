@@ -18,9 +18,16 @@ from .models import (
 )
 from .services import approve_kyb, reject_kyb
 
+from apps.control.admin_guard import BankFieldsByRole  # noqa: E402
+
 
 @admin.register(LiquidityProvider)
-class LiquidityProviderAdmin(admin.ModelAdmin):
+class LiquidityProviderAdmin(BankFieldsByRole, admin.ModelAdmin):
+    # M15-C2: the payout account follows the staff member's Control Center bank level (full → editable,
+    # view → read-only, masked / none → not shown) and every opening is in the Control Center access log
+    bank_fields = ("bank_name", "bank_account_number", "bank_iban", "bank_swift", "bank_account_holder",
+                   "bank_country", "bank_currency", "bank_routing_code", "bank_address",
+                   "bank_intermediary_swift", "beneficiary_address")
     list_display = ("user", "company_name", "status", "kyb_status", "applied_at", "approved_at")
     list_filter = ("status", "kyb_status")
     search_fields = ("user__email", "company_name", "contact_name", "sumsub_applicant_id")

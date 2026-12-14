@@ -118,6 +118,54 @@ def period_text(frm, to, ar: bool) -> str:
     return f"{frm or '…'} → {to or '…'}"
 
 
+def changes_text(changes: dict, ar: bool) -> str:
+    """M15-C3: an audit diff in a file reads as on screen — "Status: pending → completed; Role: — → Finance"."""
+    import json
+
+    def one(x):
+        if x is None or x == "":
+            return "—"
+        return json.dumps(x, ensure_ascii=False) if isinstance(x, (dict, list)) else str(x)
+
+    from .field_names import field_label
+
+    import re
+
+    from .datasets.helpers import AR, value_en
+    from .field_names import team_names
+
+    teams = team_names()
+
+    def one_value(x):
+        # a stored date-time reads as the rest of the file does ("2026-12-14 06:12"), never raw ISO text
+        if isinstance(x, str) and len(x) >= 16 and x[4] == "-" and x[10] == "T":
+            return x[:10] + " " + x[11:16]
+        # as on screen: yes / no, a coded value by its label, a period as a date range
+        if isinstance(x, bool):
+            return ("نعم" if x else "لا") if ar else ("Yes" if x else "No")
+        if isinstance(x, str) and re.fullmatch(r"[a-z][a-z_]*", x) and x in AR:
+            return AR[x] if ar else value_en(x)
+        if isinstance(x, str) and x in teams:
+            return teams[x][1] if ar else teams[x][0]
+        if isinstance(x, dict) and x and set(x) <= {"from", "to"}:
+            return period_text(x.get("from"), x.get("to"), ar)
+        return one(x)
+
+    arrow = "←" if ar else "→"
+    parts = []
+    for k, v in changes.items():
+        if k == "id":
+            continue
+        name = field_label(k, "ar" if ar else "en")
+        if isinstance(v, list) and len(v) == 2:          # older rows kept a change as [before, after]
+            v = {"before": v[0], "after": v[1]}
+        if isinstance(v, dict) and ("before" in v or "after" in v):
+            parts.append(f"{name}: {one_value(v.get('before')) + f' {arrow} ' if 'before' in v else ''}{one_value(v.get('after'))}")
+        else:
+            parts.append(f"{name}: {one_value(v)}")
+    return "; ".join(parts)
+
+
 def _filter_text(f, v, ar: bool) -> str:
     """A filter's value as words: a date range as a period, choices by their labels."""
     if isinstance(v, dict):
@@ -288,6 +336,8 @@ def _label(v, c, lang):
     w = when(v, c)
     if w is not None:  # E15: "2026-11-04 09:30" (UTC, said in the header) — never raw ISO text
         return w.isoformat() if c.type == "date" else w.strftime("%Y-%m-%d %H:%M")
+    if c.type == "changes" and isinstance(v, dict):   # M15-C3: "field: before → after" in words
+        return changes_text(v, lang == "ar")
     if c.choices and str(v) in c.choices:
         en, ar = c.choices[str(v)]
         return ar if lang == "ar" else en
@@ -324,7 +374,7 @@ _OWN_NAMES = {"full_name", "first_name", "last_name", "contact_name", "company_n
 def pdf_label(c, extra=()) -> bool:
     """Whether a PDF shows a column's values through `_label` (words in the file's language) rather
     than as stored."""
-    return (c.type in ("status", "bool", "country", *extra) or bool(c.choices)
+    return (c.type in ("status", "bool", "country", "changes", *extra) or bool(c.choices)
             or getattr(c, "localize", None) is not None)
 
 

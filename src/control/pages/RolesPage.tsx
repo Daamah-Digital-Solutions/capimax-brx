@@ -26,6 +26,8 @@ interface Role {
 interface RolesResponse {
   capabilities: string[];
   levels: string[];
+  /** M15-C1: the levels each capability offers — exactly what the server enforces */
+  allowed?: Record<string, string[]>;
   can_manage: boolean;
   roles: Role[];
 }
@@ -95,6 +97,7 @@ function RolesMatrix() {
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
   const { capabilities, levels, can_manage, roles } = q.data!;
+  const allowedFor = (c: string) => q.data!.allowed?.[c] ?? levels;
   const perms = (r: Role) => ({ ...r.permissions, ...(draft[r.id] ?? {}) });
   const dirty = (r: Role) => !!draft[r.id] && Object.entries(draft[r.id]).some(([c, v]) => r.permissions[c] !== v);
 
@@ -171,7 +174,7 @@ function RolesMatrix() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {levels.map((lv) => (
+                            {allowedFor(c).map((lv) => (
                               <SelectItem key={lv} value={lv}>
                                 {L(LEVEL_LABELS[lv]?.[0] ?? lv, LEVEL_LABELS[lv]?.[1] ?? lv)}
                               </SelectItem>
@@ -219,7 +222,7 @@ function RolesMatrix() {
           </Button>
         )}
       </div>
-      {newOpen && <NewRoleDialog capabilities={capabilities} levels={levels} onClose={() => setNewOpen(false)} />}
+      {newOpen && <NewRoleDialog capabilities={capabilities} levels={levels} allowed={q.data!.allowed} onClose={() => setNewOpen(false)} />}
     </>
   );
 }
@@ -230,7 +233,7 @@ function LevelChip({ level }: { level: string }) {
   return <span className={cn("inline-block rounded-md px-2 py-1 text-xs font-medium", lab?.[2])}>{lab ? L(lab[0], lab[1]) : level}</span>;
 }
 
-function NewRoleDialog({ capabilities, levels, onClose }: { capabilities: string[]; levels: string[]; onClose: () => void }) {
+function NewRoleDialog({ capabilities, levels, allowed, onClose }: { capabilities: string[]; levels: string[]; allowed?: Record<string, string[]>; onClose: () => void }) {
   const { L } = useControl();
   const qc = useQueryClient();
   const [f, setF] = useState({ name_en: "", name_ar: "", description_en: "", description_ar: "" });
@@ -277,7 +280,7 @@ function NewRoleDialog({ capabilities, levels, onClose }: { capabilities: string
                 <span className="ms-2 text-xs text-cc-mist-400">{CAPABILITY_LABELS[c] ? L(CAPABILITY_LABELS[c][2], CAPABILITY_LABELS[c][3]) : ""}</span>
               </span>
               <div className="flex gap-1">
-                {levels.map((lv) => (
+                {(allowed?.[c] ?? levels).map((lv) => (
                   <button
                     key={lv}
                     type="button"

@@ -19,7 +19,7 @@ import {
   Waves,
   type LucideIcon,
 } from "lucide-react";
-import type { QueryParams } from "./types";
+import type { Capability, Level, QueryParams } from "./types";
 
 export interface Screen {
   code: string;
@@ -548,3 +548,20 @@ export const PICKERS: Record<string, { dataset: string; en: string; ar: string; 
   wallet: { dataset: "wallets", en: "Wallet statement", ar: "كشف المحفظة", module: "M10" },
   contract: { dataset: "contracts", en: "Contract profile", ar: "ملف العقد", module: "M11" },
 };
+
+/**
+ * M15-C1 / RL: a screen the role cannot open is not in its menu. Mirrors the server: every figures screen
+ * (dashboards, markets, finance, reports, quality, history, packs, rental returns) needs at least masked
+ * figures; the audit trail and the access log need figures in view (datasets `requires`).
+ */
+const NUMBER_ROUTES = ["/control/dashboard", "/control/kpis", "/control/markets", "/control/finance", "/control/reports",
+  "/control/quality", "/control/history", "/control/packs", "/control/rent-periods", "/control/wallets/compare"];
+const SCREEN_NEEDS: Record<string, [Capability, Level]> = { "M15-S3": ["numbers", "view"], "M15-S4": ["numbers", "view"] };
+
+export function screenVisible(sc: Screen, can: (cap: Capability, min?: Level) => boolean): boolean {
+  const need = SCREEN_NEEDS[sc.code];
+  if (need && !can(need[0], need[1])) return false;
+  if (NUMBER_ROUTES.some((r) => sc.to === r || sc.to.startsWith(r + "/") || sc.to.startsWith(r + "?"))) return can("numbers", "masked");
+  return true;
+}
+
