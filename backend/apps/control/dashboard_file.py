@@ -92,24 +92,49 @@ def scope_text(scope: dict | None, ar: bool) -> str:
     return " · ".join(parts)
 
 
-def build_screen(screen: str, grant, period=None, scope=None) -> dict:
+def clean_compare(raw):
+    """M01-C3: what a screen compared with — "previous" (the default), None ("none"), or another period.
+    ValueError for anything else."""
+    if raw in (None, "", "previous"):
+        return "previous"
+    if raw == "none":
+        return None
+    if isinstance(raw, dict):
+        return kpis.resolve_period(raw)          # ValueError / TypeError on a bad date
+    raise ValueError("Unknown comparison.")
+
+
+def build_screen(screen: str, grant, period=None, scope=None, compare="previous") -> dict:
     if screen not in dashboard.SCREENS:
         raise ExportError("Unknown dashboard screen.")
-    return dashboard.build(screen, grant, kpis.resolve_period(period), "previous", scope=scope)
+    return dashboard.build(screen, grant, kpis.resolve_period(period), compare, scope=scope)
 
 
-def tables(data: dict, ar: bool) -> list[tuple[str, list[str], list[list]]]:
+def tables(data: dict, ar: bool, compare="previous") -> list[tuple[str, list[str], list[list]]]:
     """(title, header, rows) — the indicators, then one table per chart that has a title."""
+    if compare == "previous":
+        prev = "الفترة السابقة" if ar else "Previous period"
+    elif compare:
+        prev = "فترة المقارنة" if ar else "Compared period"
+    else:
+        prev = "بلا مقارنة" if ar else "No comparison"
     head = ["الرمز" if ar else "Code", "المؤشر" if ar else "Indicator", "القيمة" if ar else "Value",
-            "الفترة السابقة" if ar else "Previous period", "التغير %" if ar else "Change %"]
+            prev, "التغير %" if ar else "Change %"]
     rows = []
     for k in data["kpis"]:
         cmp_ = k.get("compare") or {}
         value = _v(k["value"], k["unit"], ar)
+        name = k["ar"] if ar else k["en"]
+        if k.get("unavailable_en") and k["value"] is None and not k.get("scope_not_applied"):
+            # M14-C3: unavailable, its reason under the name — never a dash that reads as "nothing"
+            value = "غير متاح" if ar else "Unavailable"
+            name = f"{name} — {k.get('unavailable_ar') or k['unavailable_en']}" if ar else f"{name} — {k['unavailable_en']}"
         if k.get("scope_not_applied"):
             value = "غير متاح لهذا النطاق" if ar else "Not available for this scope"
-        rows.append([k["code"], k["ar"] if ar else k["en"], value,
-                     _v(cmp_.get("value"), k["unit"], ar) if cmp_ else "—", cmp_.get("change_pct") or "—"])
+        cv = _v(cmp_.get("value"), k["unit"], ar) if cmp_ else "—"
+        if cmp_.get("unavailable_en"):
+            cv = "غير متاح" if ar else "Unavailable"
+        rows.append([k["code"], name, value, cv, cmp_.get("change_pct") or "—"])
         ex = k.get("extra") or {}
         if ex.get("en") and ex.get("value") is not None and not k.get("restricted"):
             # The second figure shown under the indicator (e.g. collection: installments only).
@@ -143,16 +168,23 @@ def tables(data: dict, ar: bool) -> list[tuple[str, list[str], list[list]]]:
     return out
 
 
-def build_file(screen: str, user, fmt: str, lang: str = "en", period=None, scope=None):
+def build_file(screen: str, user, fmt: str, lang: str = "en", period=None, scope=None, compare="previous"):
     """Bytes, file name, number of table rows."""
     ar = lang == "ar"
     grant = export_grant(grant_for(user))
-    data = build_screen(screen, grant, period, scope)
-    tabs = tables(data, ar)
+    data = build_screen(screen, grant, period, scope, compare)
+    tabs = tables(data, ar, compare)
     name = data["ar"] if ar else data["en"]
     who = f"{user.email} ({grant.role_name_ar if ar else grant.role_name_en})"
     p = data["period"]
+    if compare:
+        cp = kpis.previous_period(p) if compare == "previous" else kpis.resolve_period(compare)
+        compared = period_text(cp["from"], cp["to"], ar)
+    else:
+        compared = "بلا مقارنة" if ar else "No comparison"
     meta = [("الفترة" if ar else "Period", period_text(p["from"], p["to"], ar)),
+            # M01-C3: what the figures are compared with, as the screen showed it
+            ("مقارنة بـ" if ar else "Compared with", compared),
             ("المستخرج" if ar else "Extracted by", who),
             ("تاريخ الاستخراج" if ar else "Extracted", timezone.localtime().strftime("%Y-%m-%d %H:%M %Z"))]
     st = scope_text(data.get("scope"), ar)
@@ -173,8 +205,12 @@ def build_file(screen: str, user, fmt: str, lang: str = "en", period=None, scope
             doc.summary(meta, cols=3 if len(meta) <= 3 else 2)
             for title, head, rows in tabs:
                 doc.section(title)
-                cols = [brand.Col(key=f"c{i}", header=h, weight=2.2 if i == 0 else 1.1, wrap=i == 0,
-                                  align="left" if i == 0 else "right", raw=True) for i, h in enumerate(head)]
+                # the name column is the wide one that wraps: the indicator (after its code) or the item
+                wide = 1 if head[0] in ("Code", "الرمز") else 0
+                cols = [brand.Col(key=f"c{i}", header=h,
+                                  weight=2.6 if i == wide else (0.6 if i < wide else 1.1), wrap=i == wide,
+                                  max_lines=5 if i == wide else 2,
+                                  align="left" if i <= wide else "right", raw=True) for i, h in enumerate(head)]
                 doc.table(cols, [{f"c{i}": v for i, v in enumerate(r)} for r in rows])
             return doc.finish(), f"{base}.pdf", n
     if fmt == "csv":

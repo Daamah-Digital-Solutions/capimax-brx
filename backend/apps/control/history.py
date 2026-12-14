@@ -494,13 +494,13 @@ def narrowed_options(base: dict, extra: dict | None) -> dict:
 
 
 def approve(*, user, grant, report=None, template=None, period=None, subject_id=None, title="", note="", lang="en",
-            options=None, dashboard=None, scope=None):
+            options=None, dashboard=None, scope=None, compare="previous"):
     """Freeze a report: exact figures + PDF copy, by an approver (who sees the numbers raw)."""
     from .exports import ExportError, period_text
 
     if dashboard:
         return _approve_dashboard(user=user, grant=grant, screen=dashboard, period=period, scope=scope,
-                                  title=title, note=note, lang=lang)
+                                  title=title, note=note, lang=lang, compare=compare)
 
     if report is not None and report.kind == "pack":
         raise reports.ReportError("Funding packs are approved in Funding & acquisition packs.")
@@ -543,7 +543,7 @@ def approve(*, user, grant, report=None, template=None, period=None, subject_id=
     return a
 
 
-def _approve_dashboard(*, user, grant, screen, period, scope, title, note, lang):
+def _approve_dashboard(*, user, grant, screen, period, scope, title, note, lang, compare="previous"):
     """M01-D: freeze a dashboard screen — its figures and the PDF of exactly what it shows."""
     from . import dashboard as dash
     from . import dashboard_file
@@ -557,10 +557,12 @@ def _approve_dashboard(*, user, grant, screen, period, scope, title, note, lang)
     _c, en, ar, _k = dash.SCREENS[screen]
     title = (title or (ar if lang == "ar" else en))[:200]
     try:
-        data, name, _n = dashboard_file.build_file(screen, user, "pdf", lang, period=period, scope=scope)
+        # M01-C3: the approved PDF compares with what the screen compared with
+        data, name, _n = dashboard_file.build_file(screen, user, "pdf", lang, period=period, scope=scope,
+                                                   compare=compare)
     except ExportError as e:
         raise reports.ReportError(str(e))
-    config = {"dashboard": screen, "period": period, "lang": lang,
+    config = {"dashboard": screen, "period": period, "lang": lang, "compare": compare,
               "open_at_approval": period_open(period) and any(f.get("basis") == "period" for f in figs.values()),
               "file_sha256": hashlib.sha256(data).hexdigest()}
     if scope:

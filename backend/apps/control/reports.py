@@ -592,8 +592,9 @@ LIBRARY: list[Report] = [
     Report("R-48", "management", "Monthly executive report", "التقرير التنفيذي الشهري",
            "The month's key figures: growth, sales, collection, liquidity, revenue and quality.",
            "أهم أرقام الشهر: النمو والمبيعات والتحصيل والسيولة والإيرادات والجودة.",
-           kpi_codes=("K-01", "K-04", "K-05", "K-07", "K-08", "K-13", "K-14", "K-15", "K-19", "K-22", "K-25", "K-27",
-                      "K-28", "K-30", "K-31", "K-33", "K-35"), kind="kpis"),
+           # M01-D: the summary screen is approved as this report — it holds every figure the screen holds
+           kpi_codes=("K-01", "K-04", "K-05", "K-07", "K-08", "K-11", "K-12", "K-13", "K-14", "K-15", "K-19", "K-22",
+                      "K-25", "K-27", "K-28", "K-30", "K-31", "K-33", "K-35"), kind="kpis"),
     Report("R-49", "management", "Growth KPIs", "مؤشرات النمو",
            "Growth and sales KPIs with their definitions.", "مؤشرات النمو والمبيعات مع تعريفاتها.",
            kpi_codes=("K-01", "K-02", "K-03", "K-04", "K-05", "K-06", "K-07", "K-08", "K-09", "K-10", "K-11", "K-12"),
@@ -1511,9 +1512,12 @@ def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
     unit_en = {"money": "USD", "percent": "%", "hours": "h", "days": "days", "count": ""}
 
     def fmt_v(v, unit):
+        from .dashboard_file import num
+
         if v is None:
             return "—"
-        return f"{v} {(unit_ar if ar else unit_en)[unit]}".strip()
+        # as every other file reads a figure: 330,614.44 — not 330614.44
+        return f"{num(v, unit)} {(unit_ar if ar else unit_en)[unit]}".strip()
 
     # C5: platform, report, period, filters, data, currencies and extraction date — like every file
     head_meta = _meta(report.en, report.ar, period, None, lang)
@@ -1529,11 +1533,18 @@ def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
                         + [("المستخرج" if ar else "Extracted by", who)], cols=2)
             doc.section("المؤشرات" if ar else "Indicators")
             cols = [brand.Col(key="code", header="الرمز" if ar else "Code", weight=0.6),
-                    brand.Col(key="name", header="المؤشر" if ar else "Indicator", weight=2.2, wrap=True),
+                    brand.Col(key="name", header="المؤشر" if ar else "Indicator", weight=2.2, wrap=True, max_lines=5),
                     brand.Col(key="value", header="القيمة" if ar else "Value", weight=1.2, align="right"),
                     brand.Col(key="prev", header="الفترة السابقة" if ar else "Previous period", weight=1.2, align="right"),
                     brand.Col(key="chg", header="التغير %" if ar else "Change %", weight=0.8, align="right")]
-            rows = [{"code": v["code"], "name": v["ar"] if ar else v["en"], "value": fmt_v(v["value"], v["unit"]),
+            def gone(v):   # M14-C3: unavailable, its reason under the name
+                return v["value"] is None and v.get("unavailable_en")
+
+            rows = [{"code": v["code"],
+                     "name": (v["ar"] if ar else v["en"]) + (
+                         f" — {(v.get('unavailable_ar') or v['unavailable_en']) if ar else v['unavailable_en']}"
+                         if gone(v) else ""),
+                     "value": ("غير متاح" if ar else "Unavailable") if gone(v) else fmt_v(v["value"], v["unit"]),
                      "prev": fmt_v((v.get("compare") or {}).get("value"), v["unit"]) if v.get("compare") else "—",
                      "chg": (v.get("compare") or {}).get("change_pct") or "—"} for v in values]
             doc.table(cols, rows)
@@ -1550,8 +1561,14 @@ def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
 
     def line(v):
         d = defs[v["code"]]
-        return [v["code"], v["ar"] if ar else v["en"], v["value"], v["unit"],
-                (v.get("compare") or {}).get("value"), (v.get("compare") or {}).get("change_pct"),
+        cmp_ = v.get("compare") or {}
+        na = "غير متاح" if ar else "Unavailable"
+        # M14-C3: an unavailable figure says so with its reason — never an empty cell that reads as zero
+        value = f"{na} — {(v.get('unavailable_ar') or v['unavailable_en']) if ar else v['unavailable_en']}" \
+            if v["value"] is None and v.get("unavailable_en") else v["value"]
+        return [v["code"], v["ar"] if ar else v["en"], value, (unit_ar if ar else unit_en)[v["unit"]] or
+                ("عدد" if ar else "count"),
+                na if cmp_.get("unavailable_en") else cmp_.get("value"), cmp_.get("change_pct"),
                 d["definition_ar" if ar else "definition_en"], d["method_ar" if ar else "method_en"],
                 d["source_ar" if ar else "source_en"]]
 

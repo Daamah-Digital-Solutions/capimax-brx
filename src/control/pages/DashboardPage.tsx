@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
 import { bi, drillPath } from "../drill";
-import { fmtDate, fmtDateTime, fmtNumber, fmtPct } from "../format";
+import { fmtDate, fmtDateTime, fmtNumber, fmtPct, rangeArrow } from "../format";
 import { ChartCard, KpiCard, useKpiDefs } from "../components/Kpi";
 import { Btn, BtnLink, ErrorBox, Loading, PageHeader, SectionTitle } from "../components/Page";
 import { PeriodPicker, presetPeriod, sameLastYear, type Preset } from "../components/PeriodPicker";
@@ -35,7 +35,7 @@ const INTRO: Record<string, [string, string]> = {
   liquidity: ["Secondary trading and the liquidity market: value, units, execution and settlement times.", "التداول الثانوي وسوق السيولة: القيمة والوحدات وأزمنة التنفيذ والتسوية."],
   revenue: ["Platform revenue and fees by source, separated from client money and payables.", "إيرادات المنصة والرسوم حسب المصدر، منفصلة عن أموال العملاء والمستحقات."],
   journey: ["Registration → verification → first deposit → first purchase → repeat purchase, with the conversion at each step.", "التسجيل ← التحقق ← أول إيداع ← أول شراء ← تكرار الشراء، مع نسبة التحويل في كل مرحلة."],
-  geography: ["Sales and properties by property country, and investors by residence country — two separate views.", "المبيعات والعقارات حسب دولة العقار، والمستثمرون حسب دولة الإقامة — عرضان منفصلان."],
+  geography: ["Sales and properties by property country; sales and investors by investor residence — two separate views.", "المبيعات والعقارات حسب دولة العقار، والمبيعات والمستثمرون حسب دولة إقامة المستثمر — عرضان منفصلان."],
   concentration: ["How concentrated sales and holdings are in specific properties, developers or owners.", "مدى تركز المبيعات والحيازات في عقارات أو مطورين أو ملاك بعينهم."],
   secondary: ["Offers and completed trades between investors: value, units, completed deals, the fees earned, unique sellers and buyers, and the time from offer to execution.", "العروض والصفقات المكتملة بين المستثمرين: القيمة والوحدات والصفقات المكتملة والرسوم المحققة والبائعون والمشترون دون تكرار، والمدة من العرض حتى التنفيذ."],
   secondary_analytics: ["How the secondary market behaves: execution time, traded prices and volume per property, installment positions.", "سلوك السوق الثانوي: زمن التنفيذ والأسعار المتداولة والحجم لكل عقار ومراكز التقسيط."],
@@ -67,7 +67,9 @@ const HERO: Record<string, string[]> = {
 
 const SAVE_KEY = "cc.dashboard.period";
 
-function readSaved(): { preset: Preset; period: Period; cmp: "previous" | "last_year" | "none" } | null {
+type CmpMode = "previous" | "last_year" | "custom" | "none";
+
+function readSaved(): { preset: Preset; period: Period; cmp: CmpMode; cmpPeriod?: Period } | null {
   try {
     const v = JSON.parse(sessionStorage.getItem(SAVE_KEY) || "null");
     return v && v.preset && v.period ? v : null;
@@ -87,10 +89,12 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
   const saved = readSaved();
   const [preset, setPresetRaw] = useState<Preset>(saved?.preset ?? "mtd");
   const [period, setPeriodRaw] = useState<Period>(saved ? (saved.preset === "custom" ? saved.period : presetPeriod(saved.preset)) : presetPeriod("mtd"));
-  const [cmpMode, setCmpModeRaw] = useState<"previous" | "last_year" | "none">(saved?.cmp ?? "previous");
-  const persist = (p: Preset, per: Period, c: typeof cmpMode) => {
+  const [cmpMode, setCmpModeRaw] = useState<CmpMode>(saved?.cmp ?? "previous");
+  // M01-C3: any period compared with any other — the second one picked freely
+  const [cmpPeriod, setCmpPeriodRaw] = useState<Period>(saved?.cmpPeriod ?? sameLastYear(period));
+  const persist = (p: Preset, per: Period, c: CmpMode, cp: Period = cmpPeriod) => {
     try {
-      sessionStorage.setItem(SAVE_KEY, JSON.stringify({ preset: p, period: per, cmp: c }));
+      sessionStorage.setItem(SAVE_KEY, JSON.stringify({ preset: p, period: per, cmp: c, cmpPeriod: cp }));
     } catch {
       /* private mode: just not remembered */
     }
@@ -100,12 +104,25 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
     setPeriodRaw(per);
     persist(p, per, cmpMode);
   };
-  const setCmpMode = (c: typeof cmpMode) => {
+  const setCmpMode = (c: CmpMode) => {
     setCmpModeRaw(c);
     persist(preset, period, c);
   };
+  const setCmpPeriod = (cp: Period) => {
+    setCmpPeriodRaw(cp);
+    persist(preset, period, cmpMode, cp);
+  };
 
-  const compare = cmpMode === "none" ? undefined : cmpMode === "previous" ? "previous" : sameLastYear(period);
+  // a custom period counts once both its dates are set — never "this month against itself"
+  const customSet = !!(cmpPeriod.from && cmpPeriod.to);
+  const compare =
+    cmpMode === "none" || (cmpMode === "custom" && !customSet)
+      ? undefined
+      : cmpMode === "previous"
+        ? "previous"
+        : cmpMode === "custom"
+          ? cmpPeriod
+          : sameLastYear(period);
   const q = useQuery({
     queryKey: ["control", "dashboard", screen, period, compare],
     queryFn: () => capi<DashboardData>(`/dashboard/${screen}/`, { body: { period, compare } }),
@@ -127,8 +144,8 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
   const approveBody =
     screen === "summary"
       ? { report: "R-48", period, title: L(`Monthly executive report ${period.from} → ${period.to}`, `التقرير التنفيذي الشهري من ${fmtDate(period.from)} إلى ${fmtDate(period.to)}`) }
-      : { dashboard: screen, period };
-  const exportScreen = (file_format: "pdf" | "xlsx" | "csv") => startJob(`/dashboard/${screen}/export/`, { file_format, period, lang });
+      : { dashboard: screen, period, compare: compare ?? "none" };
+  const exportScreen = (file_format: "pdf" | "xlsx" | "csv") => startJob(`/dashboard/${screen}/export/`, { file_format, period, lang, compare: compare ?? "none" });
 
   return (
     <div>
@@ -199,9 +216,29 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
           <SelectContent className="rounded-xl">
             <SelectItem value="previous">{L("Previous period", "الفترة السابقة")}</SelectItem>
             <SelectItem value="last_year">{L("Same period last year", "نفس الفترة من العام الماضي")}</SelectItem>
+            <SelectItem value="custom">{L("Another period…", "فترة أخرى…")}</SelectItem>
             <SelectItem value="none">{L("No comparison", "بلا مقارنة")}</SelectItem>
           </SelectContent>
         </Select>
+        {cmpMode === "custom" && (
+          <div className="flex h-10 items-center gap-1 rounded-xl border border-cc-mist-200 bg-white px-1.5 text-xs text-cc-mist-400 shadow-[0_1px_2px_rgba(10,41,40,0.04)]">
+            <input
+              type="date"
+              aria-label={L("Compare from", "المقارنة من")}
+              className="cc-num h-8 w-[8.4rem] rounded-lg bg-transparent px-2 text-[12.5px] font-semibold text-cc-ink-900 outline-none focus:bg-cc-mist-50"
+              value={cmpPeriod.from ?? ""}
+              onChange={(e) => setCmpPeriod({ ...cmpPeriod, from: e.target.value })}
+            />
+            <span className="text-cc-mist-300">{rangeArrow()}</span>
+            <input
+              type="date"
+              aria-label={L("Compare to", "المقارنة إلى")}
+              className="cc-num h-8 w-[8.4rem] rounded-lg bg-transparent px-2 text-[12.5px] font-semibold text-cc-ink-900 outline-none focus:bg-cc-mist-50"
+              value={cmpPeriod.to ?? ""}
+              onChange={(e) => setCmpPeriod({ ...cmpPeriod, to: e.target.value })}
+            />
+          </div>
+        )}
         {!isExecutive &&
           MARKET_LINKS[screen].map((x) => (
             <BtnLink key={x.to} to={x.to} variant="ghost" size="sm">

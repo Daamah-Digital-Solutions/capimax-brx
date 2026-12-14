@@ -16,7 +16,7 @@ from apps.properties.models import (ConstructionMilestone, InsuranceInfo, Proper
                                      ValuationReport)
 from apps.wallets.models import OwnershipToken
 
-from .base import Col, Dataset, Filter, register
+from .base import Col, Dataset, Filter, property_name_in, register
 from .helpers import ZERO, choices_of, ref_col, sub_count, sub_sum
 from .parties import PERSON, PRIMARY, SOLD, offering_purchase
 
@@ -70,7 +70,9 @@ class Properties(Dataset):
     search_fields = ("name", "name_ar", "slug", "city", "location")
     columns = [
         ref_col("property"),
-        Col("name", "Property", "العقار", field="name", field_ar="name_ar", link=("property", "pk")),
+        # grouped figures (a chart by property) bucket on the English name: `localize` labels them in Arabic
+        Col("name", "Property", "العقار", field="name", field_ar="name_ar", link=("property", "pk"),
+            localize=property_name_in),
         Col("name_ar", "Arabic name", "الاسم بالعربية", field="name_ar", default=False),
         Col("slug", "Code", "الكود", field="slug", default=False),
         Col("country", "Country", "الدولة", type="country", field="country"),

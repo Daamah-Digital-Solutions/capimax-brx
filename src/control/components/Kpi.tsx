@@ -225,18 +225,30 @@ function clip(s: string, n: number) {
 }
 
 /** An axis label that wraps onto two lines ("الإمارات العربية / المتحدة") instead of running into its neighbour. */
-function WrapTick({ x = 0, y = 0, payload }: { x?: number; y?: number; payload?: { value: unknown } }) {
-  const words = String(payload?.value ?? "").split(" ");
+function WrapTick({ x = 0, y = 0, payload, width, visibleTicksCount }: { x?: number; y?: number; payload?: { value: unknown }; width?: number; visibleTicksCount?: number }) {
+  // each label gets its bar's slot: wrapped to fit it, or tilted when the slot is too narrow
+  // (a narrow card) — never run into the next label
+  const slot = width && visibleTicksCount ? width / visibleTicksCount : 120;
+  const text = String(payload?.value ?? "");
+  if (slot < 64) {
+    return (
+      <text x={x} y={y + 10} textAnchor="end" fontSize={10.5} fill="#6B7B78" transform={`rotate(-35, ${x}, ${y + 10})`}>
+        {clip(text, 16)}
+      </text>
+    );
+  }
+  const max = Math.max(6, Math.min(16, Math.floor(slot / 6.6)));
+  const words = text.split(" ");
   const lines: string[] = [];
   let cur = "";
   for (const w of words) {
-    if (cur && (cur + " " + w).length > 16) {
+    if (cur && (cur + " " + w).length > max) {
       lines.push(cur);
       cur = w;
     } else cur = cur ? `${cur} ${w}` : w;
   }
   if (cur) lines.push(cur);
-  const shown = lines.length > 2 ? [lines[0], clip(lines.slice(1).join(" "), 18)] : lines;
+  const shown = (lines.length > 2 ? [lines[0], lines.slice(1).join(" ")] : lines).map((l) => clip(l, max + 1));
   return (
     <text x={x} y={y + 12} textAnchor="middle" fontSize={11} fill="#6B7B78">
       {shown.map((l, i) => (
@@ -402,7 +414,7 @@ export function ChartCard({ c, height = 260, className }: { c: Chart; height?: n
                 {data.length > 6 && !isTime ? (
                   <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v: string) => clip(String(v), 18)} interval={0} angle={-25} textAnchor="end" height={50} />
                 ) : (
-                  <XAxis dataKey="name" tick={<WrapTick />} axisLine={false} tickLine={false} interval={tickEvery} height={34} />
+                  <XAxis dataKey="name" tick={<WrapTick />} axisLine={false} tickLine={false} interval={tickEvery} height={data.length > 3 && !isTime ? 56 : 34} />
                 )}
                 <YAxis tick={AXIS} axisLine={false} tickLine={false} tickFormatter={axis} width={52} />
                 <RTooltip cursor={{ fill: "#F1F4F3" }} content={<TooltipCard fmt={(v, n) => fmt(v, unitOf(n))} />} />

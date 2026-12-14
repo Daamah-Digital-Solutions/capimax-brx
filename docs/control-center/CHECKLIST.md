@@ -51,24 +51,24 @@ Evidence for each ticked item goes in `VERIFICATION.md` (test name / screenshot 
 
 ## M01 — Executive management dashboard (8 screens)
 Screens:
-- [ ] M01-S1 Executive summary
-- [ ] M01-S2 Sales & collection
-- [ ] M01-S3 Installments & arrears
-- [ ] M01-S4 Liquidity & trading
-- [ ] M01-S5 Platform revenue
-- [ ] M01-S6 Investor journey
-- [ ] M01-S7 Geographic distribution
-- [ ] M01-S8 Concentration indicators
+- [x] M01-S1 Executive summary
+- [x] M01-S2 Sales & collection
+- [x] M01-S3 Installments & arrears
+- [x] M01-S4 Liquidity & trading
+- [x] M01-S5 Platform revenue
+- [x] M01-S6 Investor journey
+- [x] M01-S7 Geographic distribution
+- [x] M01-S8 Concentration indicators
 Capabilities:
-- [ ] M01-C1 Counts of properties and parties, value of contracted properties and offering value
-- [ ] M01-C2 Primary sales, secondary trades, collection, platform revenue, outstanding and overdue installments
-- [ ] M01-C3 Compare any period with another; analysis by property country, with a separate view by investor residence country
-- [ ] M01-C4 Investor journey funnel: registration → verification complete → first deposit → first purchase → repeat purchase, conversion rate between each stage
-- [ ] M01-C5 Concentration of sales and holdings in specific properties, developers or owners
-- [ ] M01-C6 Referral channel performance, available liquidity, average transaction settlement time
-- [ ] M01-C7 Every KPI carries definition, source, last update; every number opens the records counted in it
-- [ ] M01-T Trace example: click "primary sales this month" → list of purchases → each investor and property profile
-- [ ] M01-D Download: approved PDF summary; every table Excel / CSV
+- [x] M01-C1 Counts of properties and parties, value of contracted properties and offering value
+- [x] M01-C2 Primary sales, secondary trades, collection, platform revenue, outstanding and overdue installments
+- [x] M01-C3 Compare any period with another; analysis by property country, with a separate view by investor residence country
+- [x] M01-C4 Investor journey funnel: registration → verification complete → first deposit → first purchase → repeat purchase, conversion rate between each stage
+- [x] M01-C5 Concentration of sales and holdings in specific properties, developers or owners
+- [x] M01-C6 Referral channel performance, available liquidity, average transaction settlement time
+- [x] M01-C7 Every KPI carries definition, source, last update; every number opens the records counted in it
+- [x] M01-T Trace example: click "primary sales this month" → list of purchases → each investor and property profile
+- [x] M01-D Download: approved PDF summary; every table Excel / CSV
 
 ## M02 — Unified search & 360° investor profile (3 screens)
 - [x] M02-S1 Unified search

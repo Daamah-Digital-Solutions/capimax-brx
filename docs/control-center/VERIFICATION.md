@@ -1927,6 +1927,86 @@ Tests: `test_m16_review.py` (10) + `test_funding` (the staff e-mails at the read
   workbooks read «الحالة: معتمدة» and «تاريخ الاعتماد: 14 ديسمبر 2026، 15:30 UTC · qa-admin…» (the
   external without the name).
 
+### M01 — Executive management dashboard (proposal p. 6; 2026-12-14)
+Gap review against the proposal: the eight screens (summary, sales & collection, installments & arrears,
+liquidity & trading, revenue, investor journey, geography, concentration) were present with their KPIs,
+charts, "Open records", definitions, export and approval. The gaps were in what the summary held, the
+comparison, one view by residence, Arabic names on one chart and what the screen's files printed. What
+was done:
+
+1. **The summary holds every C1/C2 figure (S1, C1, C2).** Next to the counts of properties and parties,
+   primary sales, collection, secondary trades, revenue and overdue installments, the summary now shows
+   the value of contracted properties (K-11), the offering value (K-12) and the outstanding installments
+   (K-14) — before, they were only on the sales and installments screens.
+2. **Any period compared with any other (C3).** The comparison offered the previous period, the same
+   period last year or none; it now also offers "Another period…" with its own dates (kept while moving
+   between screens). The screen's PDF / Excel / CSV compared with the previous period whatever the screen
+   showed: the export now carries the comparison the screen used, names it in the file header ("Compared
+   with: 1–30 November 2026" or "No comparison") and heads its column "Compared period" when it is not
+   the previous one.
+3. **Sales by investor residence (C3).** The geography screen had sales by property country and
+   investors by residence; it now also has primary sales by investor residence, beside sales by property
+   country — two separate views as the proposal asks (an investor without a residence country reads
+   "(none)", never a guessed country).
+4. **Property names in Arabic (S2).** "Offering progress by property" printed the English names in the
+   Arabic screen; the properties list's name column now reads in the reader's language in every chart
+   grouped by it.
+5. **The screen's PDF (D).** The indicator table made the code column the wide one and cut the names
+   ("المستثمرون النشطون في ا…"); the name column is now the wide one and wraps. A KPI that cannot be
+   computed reads "Unavailable" with its reason after its name, never a dash.
+6. **The approved monthly executive report (R-48, D).** Its figures read 330614.44 while every other file
+   reads 330,614.44: they are formatted the same way; an unavailable KPI reads "Unavailable" with its
+   reason.
+7. **Chart labels (all screens).** In a narrow card the labels of a bar chart ran into each other
+   ("United Arab Emirates" over "Saudi Arabia", "United Kingd…"): each label now wraps to its own bar's
+   width, or is tilted when the bar is too narrow.
+
+**Independent review, round 1** (2 medium + 7 low; 8 fixed, 1 kept as it is):
+- the summary screen is approved as the monthly executive report (R-48), which did not hold the
+  contracted-property value (K-11) or the offering value (K-12) the summary now shows: R-48 holds them, so
+  the approved summary matches the screen;
+- R-48 in Excel / CSV left an unavailable figure as an empty cell (the PDF already said why): it reads
+  "Unavailable — reason"; its unit column reads in words (USD, count) instead of the code ("money");
+- clearing a date of "Another period…" compared the month with itself (every change 0.0%): an incomplete
+  custom period means no comparison until both dates are set;
+- a malformed comparison date returned a server error: refused with a message (export and approval);
+- with no comparison, the file headed its dash column "Compared period": it reads "No comparison";
+- a figure both unavailable and outside the chosen scope printed two contradicting reasons: the scope
+  message alone;
+- a compared figure that is itself unavailable (K-05 with no snapshot at the compared month's end)
+  printed a dash: it reads "Unavailable";
+- approving any screen other than the summary always compared with the previous period: the approval
+  carries the comparison the screen used and keeps it with the approved copy;
+- kept as it is: a chart listing its top 12 countries gives each one's share of all of them — the same
+  as the existing "Investors by residence" chart.
+
+Tests: `test_m01_review.py` (14).
+- Mutation checks: 6/6 killed on the fixes, 7/7 on the review fixes.
+- Type check clean (Control Center). Full run (14 apps) before the review fixes: **1151 OK**; after: **1157 OK**.
+- Browser (Arabic and English, general manager):
+  - all eight screens open with their KPIs, charts and "Open records"; the summary shows the counts of
+    the nine party types and K-11, K-12, K-14 among its indicators;
+  - "Offering progress by property" reads «برج مارينا باي، برجا العليا التوأم…»;
+  - the comparison "Another period…" 1–30 Nov 2026: primary sales $500.00 vs $700.00 (-28.6%),
+    collection $500.00 vs $115.00, kept on reload;
+  - the journey funnel shows the conversion between each stage; "Registration source" = broker referral
+    code or direct (C6); liquidity shows available liquidity (K-23) and average settlement time (K-24);
+  - geography: sales by property country, sales by investor residence, properties by country, investors
+    by residence and by nationality (nationality hidden from the external due-diligence role, as before);
+  - concentration: sales and holdings by property, developer and owner, top investors;
+  - bar labels in a narrow card (800 px) tilted and readable; at 1440 px the Arabic names wrap on two
+    lines («برجا العليا / التوأم»);
+  - clearing a date of "Another period…" shows the figures with no comparison.
+- Trace (T): summary → "Primary sales" $500.00 → "Open records" → purchases list, 2 records totalling
+  $500.00 (INV-ABEED59F178B, INV-08D3879F0D21) → the investor's 360° profile (Laila Referred,
+  USR-3CDC68659AB4, 2 purchases) → the property's profile (Marina Bay Tower, PRP-17518D3F0E69, with its
+  buyers, holdings, certificates, valuations, documents, market deals, contract…).
+- Download (D), read from the files on the server side (no browser download): the export menu offers
+  PDF / Excel / CSV of the screen and the monthly executive report (R-48); the summary PDF (3 pages) prints
+  every indicator name whole, "Compared with: 1–30 November 2026" and the column "فترة المقارنة";
+  "Approve & archive" (note "QA M01 summary check") archived R-48 for 1–14 Dec 2026 as an interim
+  approval (the period had not ended), its PDF with the figures and the approval.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1982,3 +2062,8 @@ M16 (2026-12-14):
 - funding pack "Q3 2026 funding pack" (30ac1cc4…): prepared from the builder in English by qa-finance,
   rebuilt in Arabic, approved by qa-admin at 15:30 UTC — its files read «معتمدة» with the approval date;
 - the local `dd-qa@example.test` (external due diligence) signed in to check the external version.
+M01 (2026-12-14):
+- approved copy of the monthly executive report (R-48) for 1–14 Dec 2026 (interim — the month had not
+  ended), note "QA M01 summary check", approved by qa-admin;
+- dashboard exports by qa-admin (Arabic): the summary as PDF twice (comparison with the previous period,
+  then with 1–30 Nov 2026).

@@ -549,7 +549,10 @@ def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
     if compare and kpi.num.mode != "stock" and not restricted:
         cmp_period = previous_period(period) if compare == "previous" else resolve_period(compare)
         prev = compute(kpi, grant, cmp_period, None, extra_filters)
-        out["compare"] = {"period": cmp_period, "value": prev["value"]}
+        out["compare"] = {"period": cmp_period, "value": prev["value"],
+                          # the compared figure may itself be unavailable (no closing snapshot then)
+                          **({"unavailable_en": prev["unavailable_en"], "unavailable_ar": prev.get("unavailable_ar")}
+                             if prev.get("unavailable_en") and prev["value"] is None else {})}
         pv, cv = _num(prev["value"]), _num(out["value"])
         if pv not in (None, Decimal("0")) and cv is not None:
             out["compare"]["change_pct"] = str(((cv - pv) / abs(pv) * 100).quantize(Decimal("0.1")))

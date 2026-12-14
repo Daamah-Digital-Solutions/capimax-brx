@@ -79,11 +79,18 @@ class DashboardExportView(_Numbers):
         fmt = str(p.get("file_format") or p.get("format") or "pdf").lower()
         if fmt not in ("pdf", "xlsx", "csv"):
             bad("Unknown file format.", "file_format")
-        period, _compare = _period(p)
+        period, compare = _period(p)
         lang = "ar" if str(p.get("lang") or self.lang()).startswith("ar") else "en"
         _code, en, ar, _k = dashboard.SCREENS[screen]
+        # M01-C3: the file compares with what the screen compared with — previous, another period, or none
+        from .. import dashboard_file
+
+        try:
+            compare = dashboard_file.clean_compare(compare)
+        except (ValueError, TypeError):
+            bad("Invalid comparison (\"previous\", \"none\" or a period with YYYY-MM-DD dates).", "compare")
         job = enqueue("export", user=request.user, title=ar if lang == "ar" else en,
-                      params={"dashboard": screen, "format": fmt, "lang": lang, "period": period,
+                      params={"dashboard": screen, "format": fmt, "lang": lang, "period": period, "compare": compare,
                               "scope": kpis.clean_scope(p.get("scope")), "title": ar if lang == "ar" else en})
         return Response(job_json(job), status=201)
 

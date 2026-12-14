@@ -571,7 +571,8 @@ def _dashboard_job(job, p):
 
     progress(job, 3)
     data, name, n = dashboard_file.build_file(p["dashboard"], job.requested_by, p.get("format", "pdf"),
-                                              p.get("lang", "en"), period=p.get("period"), scope=p.get("scope"))
+                                              p.get("lang", "en"), period=p.get("period"), scope=p.get("scope"),
+                                              compare=p.get("compare", "previous"))
     job.file.save(name, ContentFile(data), save=False)
     job.file_name = name
     job.row_count = n

@@ -13,7 +13,10 @@ from .datasets import base as ds_base
 
 SCREENS = {
     "summary": ("M01-S1", "Executive summary", "الملخص التنفيذي",
-                ["K-01", "K-04", "K-05", "K-07", "K-13", "K-19", "K-25", "K-27", "K-28", "K-15", "K-31", "K-35"]),
+                # M01-C1/C2 in one place: contracted and offering value next to the counts, outstanding
+                # installments next to the overdue ones
+                ["K-01", "K-04", "K-05", "K-07", "K-13", "K-19", "K-25", "K-27", "K-28", "K-14", "K-15", "K-11",
+                 "K-12", "K-31", "K-35"]),
     "sales": ("M01-S2", "Sales & collection", "المبيعات والتحصيل",
               ["K-07", "K-08", "K-09", "K-10", "K-11", "K-12", "K-13", "K-17"]),
     "installments": ("M01-S3", "Installments & arrears", "الأقساط والمتأخرات",
@@ -533,6 +536,11 @@ def _build(screen: str, grant, period=None, compare=None):
                        "المبيعات الأولية حسب دولة العقار", "bar", "purchases", "property_country",
                        [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
                         ("n", "distinct", "investor", "count", "Investors", "المستثمرون")], K07, period))
+        # M01-C3: the same sales seen by where the buyers live, beside where the properties are
+        C.append(chart(grant, "sales_by_residence", "Primary sales by investor residence",
+                       "المبيعات الأولية حسب دولة إقامة المستثمر", "bar", "purchases", "residence",
+                       [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),
+                        ("n", "distinct", "investor", "count", "Investors", "المستثمرون")], K07, period, top=12))
         C.append(chart(grant, "properties_by_country", "Properties by country", "العقارات حسب الدولة", "bar",
                        "properties", "country", [("n", "count", None, "count", "Properties", "العقارات"),
                                                  ("v", "sum", "value", "money", "Approved value (USD)",

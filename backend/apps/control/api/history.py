@@ -379,12 +379,21 @@ class ApprovedListView(_Numbers):
         elif not p.get("dashboard"):
             bad("Choose a report, a saved template or a dashboard screen.", "report")
         lang = "ar" if str(p.get("lang", self.lang())).startswith("ar") else "en"
+        compare = "previous"
+        if p.get("dashboard"):
+            from .. import dashboard_file
+
+            try:
+                compare = dashboard_file.clean_compare(p.get("compare"))
+            except (ValueError, TypeError):
+                bad("Invalid comparison (\"previous\", \"none\" or a period with YYYY-MM-DD dates).", "compare")
         try:
             a = history.approve(user=request.user, grant=self.grant, report=report, template=template,
                                 period=p.get("period"), subject_id=p.get("subject_id"),
                                 title=str(p.get("title") or ""), note=str(p.get("note") or ""), lang=lang,
                                 options=_options(self, p) if not p.get("dashboard") else None,
-                                dashboard=str(p.get("dashboard") or "") or None, scope=p.get("scope"))
+                                dashboard=str(p.get("dashboard") or "") or None, scope=p.get("scope"),
+                                compare=compare)
         except reports.ReportError as e:
             bad(str(e), "report")
         except (ValueError, TypeError, AttributeError):
