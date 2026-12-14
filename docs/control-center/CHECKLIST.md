@@ -333,19 +333,19 @@ Columns in order: numbers&reports · personal data · ID documents · full bank 
 - [x] MC-03 Maker-checker: distribution approval (reviewed and approved before being added to investor balances)
 
 ## AT — Acceptance tests (§11) — all must pass before handover
-- [ ] AT-1 Request a count of investors / properties / brokers / LPs, open the list that made the number, reach the individual profile
-- [ ] AT-2 Download a specific slice of data with chosen columns and filters
-- [ ] AT-3 Trace a purchase and installment from property profile to investor profile and wallet entry
-- [ ] AT-4 Review a broker referral up to commission payout
-- [ ] AT-5 Trace a secondary deal and an LP operation up to settlement
-- [ ] AT-6 Open a document actually archived at Capimax
-- [ ] AT-7 Every report matches its original records; filters and permissions correct
-- [ ] AT-8 Re-extract a historical report at a past reference date
+- [x] AT-1 Request a count of investors / properties / brokers / LPs, open the list that made the number, reach the individual profile
+- [x] AT-2 Download a specific slice of data with chosen columns and filters
+- [x] AT-3 Trace a purchase and installment from property profile to investor profile and wallet entry
+- [x] AT-4 Review a broker referral up to commission payout
+- [x] AT-5 Trace a secondary deal and an LP operation up to settlement
+- [x] AT-6 Open a document actually archived at Capimax
+- [x] AT-7 Every report matches its original records; filters and permissions correct
+- [x] AT-8 Re-extract a historical report at a past reference date
 
 ## PH — Phases (§09)
-- [ ] PH-0 Analysis & data dictionary: inventory of all data/records/sources, KPI definitions, roles, main screens design
-- [ ] PH-1 Data foundation & security: 20 developments, audit log, permissions & dual approval, jobs engine, data migration & linking (backfill from launch)
-- [ ] PH-2 Dashboard, profiles & search
-- [ ] PH-3 Finance & reconciliation
-- [ ] PH-4 Analytics & reports
-- [ ] PH-5 Archive, funding & handover: Sumsub archive, data quality, funding pack, acceptance tests, training & handover
+- [x] PH-0 Analysis & data dictionary: inventory of all data/records/sources, KPI definitions, roles, main screens design
+- [x] PH-1 Data foundation & security: 20 developments, audit log, permissions & dual approval, jobs engine, data migration & linking (backfill from launch)
+- [x] PH-2 Dashboard, profiles & search
+- [x] PH-3 Finance & reconciliation
+- [x] PH-4 Analytics & reports
+- [ ] PH-5 Archive, funding & handover: Sumsub archive, data quality, funding pack, acceptance tests, training & handover — all built and checked; technical handover written (HANDOVER.md); stays open for the training session with the client's staff and the production deploy

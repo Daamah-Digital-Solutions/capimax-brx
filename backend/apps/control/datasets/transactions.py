@@ -1058,7 +1058,12 @@ class ChainTransactions(Dataset):
         Col("party", "Account", "الحساب", field="wallet__user__email", category="personal",
             link=("investor", "wallet__user_id")),
         Col("counterparty", "Other wallet", "المحفظة الأخرى", type="address", field="counterparty"),
-        Col("property", "Property", "العقار", field="property_slug", link=("property_slug", "property_slug")),
+        # the property's name (its internal key — "1" for an early property — said nothing to a reader); the
+        # key itself when no property has it any more
+        Col("property", "Property", "العقار", annot=Coalesce(Subquery(
+            Property.objects.filter(slug=OuterRef("property_slug")).values("name")[:1]),
+            NullIf(F("property_slug"), Value(""))),
+            link=("property_slug", "property_slug")),
         Col("symbol", "Token", "الرمز", field="token_symbol"),
         Col("units", "Units", "الوحدات", type="int", field="units", agg="sum"),
         Col("amount", "Value (USD)", "القيمة (دولار)", type="money", field="amount"),

@@ -99,8 +99,12 @@ class UserKYC(models.Model):
             self.submitted_at = timezone.now()
 
     def mark_approved(self, *, review_answer: str = ""):
+        # approving again what is already approved (a webhook replayed, an admin re-approving) keeps the date
+        # it was approved on: reports count a verified investor from that date, so moving it would change
+        # figures already reported
+        if self.status != KYCStatus.APPROVED or self.approved_at is None:
+            self.approved_at = timezone.now()
         self.status = KYCStatus.APPROVED
-        self.approved_at = timezone.now()
         self.rejection_reason = ""
         if review_answer:
             self.sumsub_review_answer = review_answer

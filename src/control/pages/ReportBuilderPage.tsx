@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { rangeArrow } from "../format";
 import { capi } from "../api";
+import { retryUnlessRefused } from "../components/DataTable";
 import { useControl } from "../ControlContext";
 import { ErrorBox, Loading, PageHeader } from "../components/Page";
 import { PeriodPicker, presetPeriod, type Preset } from "../components/PeriodPicker";
@@ -96,6 +97,7 @@ export default function ReportBuilderPage() {
     queryFn: () => capi<DatasetMeta>(`/datasets/${dataset}/`),
     enabled: !!dataset,
     staleTime: 5 * 60_000,
+    retry: retryUnlessRefused,
   });
   const m = dataset ? meta.data : undefined;
 

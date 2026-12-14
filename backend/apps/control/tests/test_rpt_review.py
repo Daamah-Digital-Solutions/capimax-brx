@@ -72,6 +72,16 @@ class PdfEngineLongValuesTests(TestCase):
         for s in samples:
             for w in (20, 45, 90, 160):
                 self.assertEqual(brand.clip(s, "Helvetica", 8.2, w), self._old_clip(s, "Helvetica", 8.2, w), (s, w))
+        # Arabic shaping makes a longer start sometimes narrower: still the same as letter by letter
+        arabic = ["شراء وحدات العقار الأول في دبي", "برجا العليا التوأم المرحلة الثانية", "مبادلة الوحدات الالكترونية",
+                  "الله أكبر — سلام عليكم", "قسط مدفوع من المحفظة لخطة برج أفق الرياض"]
+        for s in arabic:
+            for size in (6.6, 8.2):
+                for w in [x / 2 for x in range(10, 400)]:
+                    self.assertEqual(brand.clip(s, "Helvetica", size, w), self._old_clip(s, "Helvetica", size, w),
+                                     (s, size, w))
+        self.assertEqual(brand.clip("شراء وحدات العقار الأول في دبي", "Helvetica", 6.6, 56.1),
+                         self._old_clip("شراء وحدات العقار الأول في دبي", "Helvetica", 6.6, 56.1))
         long = "before → after: " + ", ".join(f"field_{i}: {i * 7} → {i * 9}" for i in range(600))
         t = time.time()
         out = brand.clip(long, "Helvetica", 8.2, 120)
@@ -99,7 +109,10 @@ class PdfEngineLongValuesTests(TestCase):
         from apps.reports import brand
 
         long = " ".join(f"word{i}" for i in range(3000))
-        rows = [{"a": long, "b": long, "c": long}]
+        token = "0x" + "ab" * 1500 + " confirmed " + " ".join(f"w{i}" for i in range(400))   # a word longer than a line
+        arabic = " ".join(["تحويل وحدات برج مارينا باي إلى المحفظة"] * 200)
+        rows = [{"a": long, "b": long, "c": long}, {"a": token, "b": token, "c": "x"},
+                {"a": arabic, "b": arabic, "c": "x"}, {"a": "   spaced   " * 400, "b": "x", "c": "x"}]
         cols = [brand.Col("a", "A", 1, wrap=True, max_lines=3), brand.Col("b", "B", 1),
                 brand.Col("c", "C", 1, wrap=True, max_lines=None)]
         seen = []

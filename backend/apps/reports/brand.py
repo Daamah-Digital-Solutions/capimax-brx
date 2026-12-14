@@ -113,22 +113,31 @@ def width(text, font: str, size: float) -> float:
 MIN_GLYPH = 0.2
 
 
+# No single letter is wider than this share of the font size, and joining one more letter changes the
+# shape of the letters before it (Arabic forms, the lam-alef ligature) by less than this.
+MAX_GLYPH = 2.0
+
+
 def clip(text, font: str, size: float, max_w: float) -> str:
-    """Shorten with an ellipsis so the value fits its column — the longest start that fits, found by halving
-    (a value of thousands of characters, such as an audit entry's changes, is never measured letter by
-    letter: that took minutes per row)."""
+    """Shorten with an ellipsis so the value fits its column: the longest start s[:n] with s[:n] + "…" inside
+    it, taking letters off the end as before — but from the most a column can show, and dropping at once as
+    many letters as cannot bring it inside (a value of thousands of characters, such as an audit entry's
+    changes, is never measured letter by letter: that took minutes per row). Arabic shaping makes a longer
+    start sometimes narrower, so the first start that fits, from the longest down, is searched for, never
+    halved to."""
     s = "" if text is None else str(text)
     if width(s, font, size) <= max_w:
         return s
-    hi = min(len(s), int(max_w / (MIN_GLYPH * size)) + 1)   # more than this can never fit
-    lo = 0
-    while lo < hi:                       # the longest s[:n] with s[:n] + "…" inside the column
-        mid = (lo + hi + 1) // 2
-        if width(s[:mid] + "…", font, size) <= max_w:
-            lo = mid
-        else:
-            hi = mid - 1
-    return s[:lo] + "…"
+    n = min(len(s), int(max_w / (MIN_GLYPH * size)) + 1)   # more than this can never fit
+    g = MAX_GLYPH * size
+    while n > 0:
+        w = width(s[:n] + "…", font, size)
+        if w <= max_w:
+            break
+        # every start between n - k + 1 and n is still wider than the column: each letter taken off makes it
+        # narrower by at most g, and the reshaping of the letters left by at most g
+        n -= max(1, int((w - max_w - g) / g))
+    return s[:max(n, 0)] + "…"
 
 
 def fit_size(text, font: str, size: float, max_w: float, smallest: float) -> float:
@@ -724,8 +733,17 @@ class Doc:
                 # smallest size): an audit entry's changes run to thousands of characters, and measuring
                 # all of them for each row made the audit log take minutes
                 # (a column that prints its whole text — max_lines None — is left whole)
-                most = ((col.max_lines or 2) + 1) * (int((cw - 2 * pad) / (MIN_GLYPH * 5.4)) + 1)
-                if len(val) > most and not (col.wrap and col.max_lines is None):
+                per = int((cw - 2 * pad) / (MIN_GLYPH * 5.4)) + 1    # the most letters a line can show
+                most = ((col.max_lines or 2) + 1) * per
+                if col.wrap and col.max_lines is not None and len(val) > most:
+                    # wrapped: a word too long for a line takes a line of its own and is cut there, so it is
+                    # first shortened to just over a line; the lines shown, and the one after them that says
+                    # the text goes on, then fit in (lines + 1) × (a line + the space between lines)
+                    val = " ".join(w if len(w) <= per + 1 else w[:per + 1] for w in val.split())
+                    most = (col.max_lines + 1) * (per + 2)
+                    if len(val) > most:
+                        val = val[:most] + "…"
+                elif not col.wrap and len(val) > most:
                     val = val[:most] + "…"
                 size = 8.2
                 # a date too long for its column ("09 ديسمبر 2026") goes on two lines rather than being cut

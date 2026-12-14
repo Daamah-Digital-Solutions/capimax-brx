@@ -2197,6 +2197,109 @@ Each development exists in the data and was exercised in the module that uses it
   cancellations); the requester never approves their own request.
 - Full run (14 apps) after these changes: **1172 OK**.
 
+### AT — Acceptance tests, run again end to end in the browser (proposal §11; Arabic; 2026-12-14)
+- **AT-1** Counts → the list that made them → a profile: the summary's "platform at a glance" — investors
+  15 → list of 15 → Omar Referred (USR-5FCAABD5EAC3); properties 35 → 35 → Daamah (PRP-7C87982A3C05);
+  brokers 1 → 1 → QA Broker (local) (BRK-4F605F3CA640); liquidity providers 3 → 3 → LPR-A991BA513B7B.
+- **AT-2** A slice with chosen columns and filters: the investors list with reference, name, residence and
+  amount invested, verification = approved → 9 records → CSV (JOB-F365255890C5). The file holds those 9
+  rows and those 4 columns, and states the platform, report, period, filter ("التحقق: معتمد"), live data
+  only, currency, extraction date (UTC) and who extracted it.
+- **AT-3** A purchase and an installment from the property to the investor and the wallet entry: برج أفق
+  الرياض (PRP-B5C1FDAC1CAA) → its installment plan PLN-139A4D6CF962 ($1,000, $200 down, 4 monthly) → the
+  investor → their wallet entries → ENT-12246A2EA809, "installment paid from the wallet" $208 = the $200
+  installment + $8 fee, created by IPM-F4455E948736 of that same plan.
+- **AT-4** A broker referral up to the commission payout: QA Broker (local) → referral of qa-ref1 → purchase
+  INV-08D3879F0D21 ($300) → commission COM-3F9F4D44D83E $4.50 (1.5%) → paid, through withdrawal QA-WD-1,
+  transfer reference QA-M14-CORRECT, settled in crypto (the other commission, COM-1F628C789D8B $3.00, is
+  accrued and "not paid yet").
+- **AT-5** A secondary deal and a liquidity-provider operation up to settlement: SMD-C4153168B90E (part of
+  plan PLN-E3F31A536672) → seller credited $56.00, buyer debited $56.56 (fee $0.56), the buyer's
+  installments carried over, the settlement transaction; LPM-A706031D9A6F (برج مارينا باي, 1 unit at $100,
+  seller fee $1.00) → the provider's ledger entry, its position, both holdings, the seller's wallet entry,
+  two blockchain transactions and the settlement transaction 0x8103a1…a993f9.
+- **AT-6** A document archived at Capimax: the documents archive (test records included) → DOC-0CD699193DAC,
+  broker licence, "held at Capimax" → preview served the archived PDF (200), and the access log recorded
+  it (view_document, general manager, 20:28 UTC).
+- **AT-7** Every report matches its records, with correct filters and permissions: every KPI equals the
+  total of the records it opens (`test_kpis`, chart by chart); all 59 reports built in PDF / Excel / CSV ×
+  EN / AR (RPT); filters and role levels per module and M15 (lists, files, search, record pages).
+- **AT-8** A report re-extracted at a past date: "Reports at a reference date" → close of 31 October 2026
+  (a month end rebuilt from the dated records, and it says so) → client wallets $200K (2 parties), arrears
+  $0.00, provider balances, holdings "unavailable — not zero" (a rebuilt month end cannot know them); each
+  figure opens its snapshot rows. A provider balance there read −$200: that provider's balance ($99,900)
+  was set without any deposit in its ledger (local test data); the ledger reconciliation flags exactly
+  that (run locally: LPR-B02353856555 balance 99,900 vs entries −200, and two more providers seeded the
+  same way).
+- Found while running them, and fixed:
+  - In the Arabic panel a wallet entry, a blockchain read and a blockchain holding named the property in
+    English (a name computed for the row was not translated like a stored one): every property column
+    computed for a row now reads the Arabic name (a test fails for any list's property column without
+    it). Blockchain transactions showed the property's internal key ("1"): they now show its name, the
+    key only when no property has it any more (dictionary text updated). Browser: wallet entries
+    "برج أفق الرياض", "برجا العليا التوأم"…; blockchain transactions "برج مارينا باي".
+  - A list that does not exist (a mistyped address) showed "0 records" for several seconds before "This
+    list is not available for your role": a refusal (4xx) is no longer asked again, so it shows at once;
+    a server or network error is still retried and then says "could not be loaded, try again" (not "not
+    available for your role"); the report builder asks the same way.
+
+### Independent review of KPI, RPT/ROLE and the AT fixes — findings and what was done (2026-12-14)
+- **(medium) A replayed approval moved the verification date.** Approving a KYC that is already approved
+  (a Sumsub webhook replayed, an admin re-approving) set the approval date to now, so an investor who
+  traded in March and was verified in February dropped out of March's active investors (K-05) after the
+  fact. → Approving again keeps the date it was approved on (a re-approval after a rejection is a new
+  date). Test: verified only after the period → not active in it (3 → 2); a replayed approval keeps
+  the date and the figure. Known limit: K-05 reads today's verification status — an investor rejected
+  later no longer counts in past periods.
+- **(low) Arabic text was sometimes cut one or two letters shorter than before.** Arabic shaping makes a
+  longer start sometimes narrower, so halving could stop early. → `clip` takes letters off the end as
+  before, from the most a column can show, dropping at once only as many as can never bring it inside
+  (each letter is at most 2 × the size wide, and reshaping changes the rest by less than that): exactly
+  the letter-by-letter result. Test: 5 Arabic texts × 2 sizes × 390 widths equal letter by letter, plus
+  the reviewer's case.
+- **(low) A wrapped cell with a word longer than the bound lost the lines after it.** → A word too long
+  for a line (it takes a line of its own and is cut there) is first shortened to just over a line, and
+  the bound counts (lines + 1) × (a line + one space): the printed lines are the same with and without
+  the bound (test: a 3,000-character token then more words, Arabic text, runs of spaces).
+- **(low) Blockchain transactions of a property that no longer exists showed blank** → its key (test).
+- **(low) The dictionary still said the property was "shown by its short identifier"** → updated.
+- **(low–medium) Any error, not only a refusal, said "not available for your role" without retrying** →
+  see above.
+- Noted, not changed: blockchain transactions are searched by the property key, not by the name shown.
+- Mutation checks: the clip jump made too large, no word shortening (killed after the test token was made
+  longer than the bound), a re-approval moving the date, no key fallback — 4/4 killed. All 59 reports
+  rebuilt in PDF/Excel/CSV × EN/AR: 354 files, 0 failures, 20 s (the audit log's Arabic PDF 1.7 s).
+- Full run (15 apps, adds apps.kyc) after these fixes: **1197 OK**.
+
+### PH — the six phases (proposal §09; 2026-12-14)
+Each phase is the sum of items already checked above; here is where each part was verified.
+- **PH-0 Analysis & data dictionary** — every record and its source: the data dictionary
+  (`/control/dictionary`, M14-S1), one meaning, source and formula per field of every list (a test
+  fails if a list field has none); the 36 indicator definitions (KPI section); the 8 roles (ROLE);
+  the main screens — all 84 of the 16 modules (M01–M16 sections, screen by screen).
+- **PH-1 Data foundation & security** — the 20 developments (DF section, D-01…D-20); audit log,
+  permissions and dual approval (M15); the jobs engine (exports, reports, packs, snapshots and the
+  nightly reconciliation run as jobs; M13/M14); migration and linking since launch: `control_backfill`
+  (dry run inside a rolled-back transaction, idempotent; run locally: 6 month ends rebuilt and the
+  ledger refilled, M14).
+- **PH-2 Dashboard, profiles & search** — unified search and the investor, property, developer, owner,
+  broker and provider profiles (M02, M04–M06, M08); every module's records; Excel and CSV download
+  (M13, AT-2).
+- **PH-3 Finance & reconciliation** — banks, payments and withdrawals, bank and gateway reconciliation
+  (M09); client wallets and revenue (M10, platform ledger); the exceptions list (M12-S6, with owners,
+  actions and resolutions).
+- **PH-4 Analytics & reports** — the executive dashboard and indicators (M01, KPI); the report library
+  (RPT, 59 reports × 3 formats × 2 languages); the builder, templates and schedules (M13); reports at a
+  reference date (M14-S3, AT-8).
+- **PH-5 Archive, funding & handover** — the Sumsub document archive (M03, AT-6); data quality and its
+  guide (M14); the funding and acquisition pack (M16); the acceptance tests (AT-1…8 above); the
+  technical handover — `docs/control-center/HANDOVER.md`: going live in order (backup, reload drop-in,
+  deploy script with the migrations it brings, `control_backfill` dry run then apply, the worker cron,
+  smoke check), giving staff access (staff status, then a role at `/control/staff`), the daily routine
+  and what to do when something goes wrong; each panel path in it was opened in the browser and lands on
+  its screen. **Left open:** the training session with the client's staff, and the production deploy
+  itself (done only on the go-ahead) — as G-06.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -2257,3 +2360,5 @@ M01 (2026-12-14):
   ended), note "QA M01 summary check", approved by qa-admin;
 - dashboard exports by qa-admin (Arabic): the summary as PDF twice (comparison with the previous period,
   then with 1–30 Nov 2026).
+- Ledger reconciliation run locally (3a2970ee) during AT-8: 3 ledger differences raised on provider balances
+  seeded without deposits (LPR-B02353856555, LPR-B45691E28C85, LPR-A991BA513B7B) — local test data.

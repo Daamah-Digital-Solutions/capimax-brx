@@ -240,6 +240,11 @@ def register(cls):
     # (…property__name → …property__name_ar) or, for the stored copy of its name, by looking it up.
     for c in inst.columns:
         if not c.field:
+            # a property's name computed for the row (a wallet entry's property, a blockchain read's): the
+            # English name it reads → the Arabic one, like the stored copies below
+            if c.key == "property" and c.localize is None and c.type == "text" and (c.annot is not None
+                                                                                   or c.value is not None):
+                c.localize = property_name_in
             continue
         if c.field.endswith("property__name"):
             # The Arabic field for rows; `localize` for grouped figures, which bucket on the English name.

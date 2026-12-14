@@ -740,8 +740,8 @@ FIELDS = {
         "عنوان المحفظة في الطرف الآخر من النقل؛ فارغ في الإصدار.",
     ),
     "chain_txs.property": (
-        "The property the units belong to, shown by its short identifier.",
-        "العقار الذي تنتمي إليه الوحدات، ويظهر بمعرّفه المختصر.",
+        "The property the units belong to, by its name (its short identifier when no property has it).",
+        "العقار الذي تنتمي إليه الوحدات، باسمه (وبمعرّفه المختصر إن لم يعد هناك عقار به).",
     ),
     "chain_txs.symbol": (
         "Symbol of the property's units on the blockchain.",

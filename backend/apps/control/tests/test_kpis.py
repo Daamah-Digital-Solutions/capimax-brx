@@ -91,6 +91,17 @@ class KpiTests(TestCase):
         for u in (self.a, self.b, self.c):
             UserKYC.objects.update_or_create(user=u, defaults={"status": "approved", "approved_at": self.last_year})
         self.assertEqual(kpis.compute(kpis.BY_CODE["K-05"], self.g, self.period)["value"], "3")
+        # verified only after the period: not active in it (a bought in it, but was not verified yet)
+        later = timezone.now() + dt.timedelta(days=2)
+        UserKYC.objects.filter(user=self.a).update(approved_at=later)
+        self.assertEqual(kpis.compute(kpis.BY_CODE["K-05"], self.g, self.period)["value"], "2")
+        # approving again what is approved (a webhook replayed) keeps the date: a past figure never moves
+        from apps.kyc.services import approve_kyc
+
+        approve_kyc(UserKYC.objects.get(user=self.b), source="webhook")
+        self.assertEqual(UserKYC.objects.get(user=self.b).approved_at, self.last_year)
+        self.assertEqual(kpis.compute(kpis.BY_CODE["K-05"], self.g, self.period)["value"], "2")
+        UserKYC.objects.filter(user=self.a).update(approved_at=self.last_year)
         # Repeat rate: a and c bought more than once, of 3 buyers.
         self.assertEqual(kpis.compute(kpis.BY_CODE["K-06"], self.g, self.period)["value"], "66.67")
 

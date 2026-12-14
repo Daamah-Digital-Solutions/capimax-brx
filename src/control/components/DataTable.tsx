@@ -33,11 +33,19 @@ import { CellValue, isNumericType } from "./Cell";
 import { ExportDialog } from "./ExportDialog";
 import { Btn } from "./Page";
 
+/** A refusal (a list that does not exist, or that the role cannot open) is final: asking again only showed
+ * "0 records" for several seconds first. A server or network error is still retried (an update, a blip). */
+export function retryUnlessRefused(failures: number, e: unknown) {
+  const status = (e as { status?: number } | null)?.status;
+  return !(status && status >= 400 && status < 500) && failures < 3;
+}
+
 export function useDatasetMeta(key: string) {
   return useQuery({
     queryKey: ["control", "meta", key],
     queryFn: () => capi<DatasetMeta>(`/datasets/${key}/`),
     staleTime: 5 * 60_000,
+    retry: retryUnlessRefused,
   });
 }
 
@@ -176,9 +184,13 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
   const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r._id));
 
   if (metaQ.isError) {
+    const status = (metaQ.error as { status?: number } | null)?.status;
+    const refused = !!status && status >= 400 && status < 500;
     return (
       <div className="rounded-2xl border border-cc-red-600/20 bg-cc-red-100/60 p-4 text-sm text-cc-red-600">
-        {L("This list is not available for your role.", "هذه القائمة غير متاحة لصلاحيتك.")}
+        {refused
+          ? L("This list is not available for your role.", "هذه القائمة غير متاحة لصلاحيتك.")
+          : L("This list could not be loaded. Please try again in a moment.", "تعذّر تحميل هذه القائمة. حاول مرة أخرى بعد قليل.")}
       </div>
     );
   }
