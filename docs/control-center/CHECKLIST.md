@@ -12,12 +12,12 @@ Evidence for each ticked item goes in `VERIFICATION.md` (test name / screenshot 
 ---
 
 ## G — General commitments (proposal §01–§03)
-- [ ] G-01 Standalone Control Center interface, Capimax BRX identity, Arabic + English
-- [ ] G-02 Four layers: interface · reporting & analysis engine · control & security · data foundation
-- [ ] G-03 Main menu organised by daily work, 16 modules, each module groups its work screens + records
-- [ ] G-04 Every KPI carries definition, source, last-update time, opens the records behind it
-- [ ] G-05 Answers on request: counts of investors / properties / brokers / LPs by status, country, period, with a clear definition per number
-- [ ] G-06 Weekly-usable delivery per phase; deploy without platform downtime
+- [x] G-01 Standalone Control Center interface, Capimax BRX identity, Arabic + English
+- [x] G-02 Four layers: interface · reporting & analysis engine · control & security · data foundation
+- [x] G-03 Main menu organised by daily work, 16 modules, each module groups its work screens + records
+- [x] G-04 Every KPI carries definition, source, last-update time, opens the records behind it
+- [x] G-05 Answers on request: counts of investors / properties / brokers / LPs by status, country, period, with a clear definition per number
+- [ ] G-06 Weekly-usable delivery per phase; deploy without platform downtime — graceful-reload deploy script ready (deploy/backend), applies at the next deploy
 
 ## P — Design principles (§02)
 - [ ] P-01 Every number opens its records: total → list → individual profile → transaction/entry/document

@@ -2007,6 +2007,37 @@ Tests: `test_m01_review.py` (14).
   "Approve & archive" (note "QA M01 summary check") archived R-48 for 1–14 Dec 2026 as an interim
   approval (the period had not ended), its PDF with the figures and the approval.
 
+### G — General commitments (proposal §01–§03; 2026-12-14)
+- **G-01** Standalone interface at `/control` (its own layout, menu and sign-in check, separate from the
+  investor platform), Capimax BRX identity (logo, colours, PDF letterhead), every screen, file and coded
+  value in Arabic and English (switch in the menu and the header) — checked module by module (M01–M16).
+- **G-02** The four layers of the proposal, each present: interface (executive dashboard, unified search,
+  360° profiles, records, reports centre, approvals, exceptions); reporting & analysis engine (KPIs and
+  their dictionary, report builder, scheduling, background exports, historical snapshots,
+  reconciliations); control & security (roles and levels, audit log, dual approval, document access
+  log — M15); data foundation (platform records, the 20 developments, document archive, Stripe,
+  NOWPayments, Sumsub and BNB Smart Chain records).
+- **G-03** The menu (`src/control/nav.ts`) holds the 16 modules and their 84 screens exactly as listed in
+  the proposal, grouped by daily work in six sections (Overview, Clients & assets, Markets, Money &
+  ledger, Operations, Governance); a role only sees the screens it may open (M15).
+- **G-04** Every KPI shows its definition, source, method and last update, and opens the records it
+  counts — checked on every dashboard (M01-C7) and module.
+- **G-05** Counts on request by status, country and period, from the lists themselves ("Analyse"):
+  investors by verification, account status, journey stage, residence and nationality; properties by
+  offering, construction, publication and country; liquidity providers by status and country; brokers by
+  status — and, new, by **residence country** (column and filter, from the broker's verified country,
+  else its profile's, as for investors; a broker with none reads "(none)"). Each list counts by day /
+  month / quarter / year of its own date. Browser (AR): brokers list → "تحليل" → «التجميع حسب: دولة
+  الإقامة» → (غير محدد) 1. Test: `test_g_review.py` (2).
+- **G-06** Frontend already published atomically (a new release folder, then one symlink switch). Backend:
+  the API was updated with `systemctl restart` (a few seconds of refused requests). Ready, not yet on the
+  server: `deploy/backend/capimax-deploy-backend.sh` (pull, requirements, check, migrate, collectstatic,
+  then a **graceful reload** — gunicorn SIGHUP, new workers on the new code while the old ones finish
+  their requests — and a health check) with `deploy/backend/capimax-api-reload.conf` (the systemd
+  `ExecReload`). All pending migrations were checked to be additive (new tables / columns / backfills,
+  no column removed or renamed), so the running code keeps working until the reload. Left unticked until
+  installed at the next deploy.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

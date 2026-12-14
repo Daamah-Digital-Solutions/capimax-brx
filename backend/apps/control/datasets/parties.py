@@ -275,8 +275,10 @@ def _inactive(qs, yes: bool):
     return qs.exclude(active) if yes else qs.filter(active)
 
 
-def _country():
-    return Coalesce(NullIf(F("kyc__country"), Value("")), NullIf(F("profile__country"), Value("")), Value(""))
+def _country(prefix: str = ""):
+    """The party's residence country: the verified (KYC) one first, else the profile's."""
+    return Coalesce(NullIf(F(f"{prefix}kyc__country"), Value("")), NullIf(F(f"{prefix}profile__country"), Value("")),
+                    Value(""))
 
 
 def _bought_from(path):
@@ -831,6 +833,8 @@ class Brokers(Dataset):
         Col("name", "Broker", "الوسيط", field="contact_name", category="personal", link=("broker", "pk")),
         Col("email", "Email", "البريد الإلكتروني", type="email", field="email", category="personal"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(BrokerProfile, "status")),
+        # G-05: brokers counted by country, as investors and liquidity providers are
+        Col("residence", "Residence country", "دولة الإقامة", type="country", annot=_country("user__")),
         Col("code", "Referral code", "كود الإحالة", field="referral_code"),
         Col("rate", "Commission rate %", "نسبة العمولة %", type="percent", field="commission_rate"),
         Col("license", "Licence no.", "رقم الترخيص", field="license_number", default=False),
@@ -879,6 +883,8 @@ class Brokers(Dataset):
         Col("applied", "Applied", "تاريخ الطلب", type="datetime", field="applied_at"),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(BrokerProfile, "status")),
+               Filter("residence", "Residence country", "دولة الإقامة", "text", apply=lambda qs, v: qs.filter(
+                   Q(user__kyc__country__iexact=v) | Q(user__profile__country__iexact=v))),
                Filter("no_documents", "No document archived", "لا توجد مستندات مؤرشفة", "bool",
                       apply=_no_documents_filter("user", "broker"))]
 
