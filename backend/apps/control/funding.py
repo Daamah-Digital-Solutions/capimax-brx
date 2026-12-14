@@ -257,9 +257,10 @@ def _pdf(pack, figs, grant, user, lang, external: bool):
                  brand.Col(key="def", header=L("Definition", "التعريف"), weight=3.0, wrap=True),
                  brand.Col(key="src", header=L("Source", "المصدر"), weight=1.4, wrap=True)]
         drows = []
+        texts = kpis.edited_texts()
         for sec in figs["sections"]:
             for code in sec["kpis"]:
-                d = kpis.definition(kpis.BY_CODE[code])
+                d = kpis.shown(kpis.BY_CODE[code], texts)
                 drows.append({"code": code, "def": d["definition_ar" if ar else "definition_en"],
                               "src": d["source_ar" if ar else "source_en"]})
         doc.table(dcols, drows)
@@ -350,9 +351,10 @@ def _tables_xlsx(pack, figs, grant, lang, user, external=False):
     ws.append(["الرمز" if ar else "Code", "المؤشر" if ar else "Indicator", "القيمة" if ar else "Value",
                "الوحدة" if ar else "Unit", "الفترة السابقة" if ar else "Previous", "التغير %" if ar else "Change %",
                "التعريف" if ar else "Definition", "المصدر" if ar else "Source", "الأساس" if ar else "Basis"])
+    texts = kpis.edited_texts()
     for sec in figs["sections"]:
         for code in sec["kpis"]:
-            k, d = figs["kpis"][code], kpis.definition(kpis.BY_CODE[code])
+            k, d = figs["kpis"][code], kpis.shown(kpis.BY_CODE[code], texts)
             cmp_ = k.get("compare") or {}
             ws.append([code, k["ar"] if ar else k["en"], k["value"], k["unit"], cmp_.get("value"),
                        cmp_.get("change_pct"), d["definition_ar" if ar else "definition_en"],

@@ -52,7 +52,7 @@ export const MODULES: Module[] = [
       s("M01-S6", "Investor journey", "رحلة المستثمر", "/control/dashboard/journey"),
       s("M01-S7", "Geographic distribution", "التوزيع الجغرافي", "/control/dashboard/geography"),
       s("M01-S8", "Concentration indicators", "مؤشرات التركز", "/control/dashboard/concentration"),
-      s("KPI", "All 36 KPIs & definitions", "المؤشرات الـ36 وتعريفاتها", "/control/kpis"),
+      s("KPI", "All KPIs & definitions", "كل المؤشرات وتعريفاتها", "/control/kpis"),
     ],
   },
   {

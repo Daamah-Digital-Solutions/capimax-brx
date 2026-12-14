@@ -13,7 +13,7 @@ from apps.control.models import (
 )
 from apps.control.reconciliation import exception_text
 from apps.control.record_types import RecordTypeNames
-from apps.control.refs import ref_for
+from apps.control.refs import ref, ref_for
 
 from .base import Col, Dataset, Filter, register
 from .helpers import RoleNames, choices_of, ref_col
@@ -71,6 +71,19 @@ def mask_fields(values, grant, target_type: str = ""):
 
 
 
+# Reconciliation runs by what they compare — "bank" is the bank run, not a bank transfer
+RECON_RUN_KINDS = {**choices_of(ReconciliationRun, "kind"),
+                   "gateway": ("Payment gateways", "بوابات الدفع"), "bank": ("Bank", "البنك"),
+                   "operations": ("Operations", "العمليات")}
+# Who acted, when no staff member did
+ACTOR_NAMES = {"system": ("System", "النظام"), "anonymous": ("Not signed in", "غير مسجّل الدخول")}
+
+
+def actor_name(v, lang):
+    n = ACTOR_NAMES.get(v)
+    return (n[1] if lang == "ar" else n[0]) if n else v
+
+
 @register
 class Audit(Dataset):
     key, en, ar, module, entity = "audit", "Audit trail", "سجل التدقيق", "M15", "audit"
@@ -79,7 +92,7 @@ class Audit(Dataset):
     search_fields = ("actor_label", "target_ref", "target_label", "target_type", "target_id")
     columns = [
         Col("at", "When", "التوقيت", type="datetime", field="at"),
-        Col("actor", "Who", "المستخدم", field="actor_label", category="personal"),
+        Col("actor", "Who", "المستخدم", field="actor_label", category="personal", localize=actor_name),
         Col("role", "Role", "الدور", type="status", field="actor_role", choices=ROLE_NAMES),
         Col("action", "Action", "الإجراء", type="status", field="action", choices=choices_of(AuditLog, "action")),
         Col("target_type", "Record type", "نوع السجل", field="target_type", choices=RECORD_TYPES),
@@ -217,14 +230,14 @@ class ReconRuns(Dataset):
     default_sort = "-started_at"
     columns = [
         Col("started", "Started", "البداية", type="datetime", field="started_at"),
-        Col("kind", "Check", "الفحص", type="status", field="kind", choices=choices_of(ReconciliationRun, "kind")),
+        Col("kind", "Check", "الفحص", type="status", field="kind", choices=RECON_RUN_KINDS),
         Col("checked", "Records checked", "السجلات المفحوصة", type="int", field="checked", agg="sum"),
         Col("matched", "Matched", "المتطابقة", type="int", field="matched", agg="sum"),
         Col("exceptions", "Exceptions", "الاستثناءات", type="int", field="exceptions_found", agg="sum"),
         Col("finished", "Finished", "النهاية", type="datetime", field="finished_at"),
         Col("by", "Triggered by", "بدأها", value=lambda o: o.triggered_by.email if o.triggered_by_id else "schedule"),
     ]
-    filters = [Filter("kind", "Check", "الفحص", "multi", field="kind", choices=choices_of(ReconciliationRun, "kind"))]
+    filters = [Filter("kind", "Check", "الفحص", "multi", field="kind", choices=RECON_RUN_KINDS)]
 
     def base_queryset(self):
         return ReconciliationRun.objects.select_related("triggered_by")
@@ -279,9 +292,13 @@ def _party_name(kind, pk):
     from apps.owner.models import OwnerProfile
 
     model = DeveloperProfile if kind == "developer" else OwnerProfile
-    row = model.objects.filter(pk=pk).values_list("company_name", "contact_name").first()
-    name = (row[0] or row[1] or "") if row else ""
-    return (name, name) if name else None
+    obj = model.objects.filter(pk=pk).only("id", "company_name").first()
+    if obj is None:
+        return None
+    # the company, else its reference — never the contact person's name: the label also goes into file
+    # headers and e-mails whatever the reader may see of personal data (P-05)
+    name = obj.company_name or ref(obj)
+    return (name, name)
 
 
 @register
@@ -310,7 +327,7 @@ class PlatformLedger(Dataset):
         Col("fx_rate", "FX rate", "سعر الصرف", type="number", field="fx_rate", default=False),
         Col("fx_date", "FX date", "تاريخ سعر الصرف", type="date", field="fx_date", default=False),
         Col("source", "Source record", "السجل المصدر", type="ref", field="source_ref"),
-        Col("source_type", "Source type", "نوع المصدر", field="source_type", default=False),
+        Col("source_type", "Source type", "نوع المصدر", field="source_type", choices=RECORD_TYPES, default=False),
         Col("party", "Party", "الطرف", field="party__email", category="personal", link=("investor", "party_id")),
         Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
         Col("entity", "Legal entity", "الكيان القانوني", field="legal_entity", default=False),

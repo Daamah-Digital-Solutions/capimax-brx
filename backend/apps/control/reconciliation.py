@@ -113,6 +113,7 @@ class _Collector:
             if reopen and obj.status == ReconException.Status.RESOLVED:  # it came back
                 obj.status = ReconException.Status.OPEN
                 obj.resolved_at = None
+                obj.resolved_by = None        # who resolved it before stays in the audit trail
             obj.save()
 
 
@@ -556,6 +557,19 @@ def _onchain_unrecorded(c: _Collector, contracts, held, keep):
               details={"contract": contracts[slug], "wallet": w.wallet_address})
 
 
+def _line_usd(line):
+    """An unmatched bank line's amount in US dollars, without its sign: as it is on a dollar account, else at the
+    rate kept for its booking day (the latest on or before it); None when no rate is kept — the exception then
+    shows no dollar figure rather than another currency's number (the line's own amount is in its details)."""
+    from .models import FxRate
+
+    amount, cur = abs(line.amount), (line.currency or "USD").upper()
+    if cur == "USD":
+        return amount
+    fx = FxRate.objects.filter(currency=cur, rate_date__lte=line.booked_on).order_by("-rate_date").first()
+    return (amount * fx.rate_to_usd).quantize(Decimal("0.01")) if fx else None
+
+
 def _bank(c: _Collector):
     """Imported bank statement lines vs the platform's bank top-ups and bank withdrawals."""
     from . import bank
@@ -567,10 +581,11 @@ def _bank(c: _Collector):
     for line in BankStatementLine.objects.select_related("account"):
         c.checked += 1
         if not line.matched_type:
-            c.add(K.BANK_UNMATCHED, line.pk, subject=line, amount=abs(line.amount),
+            c.add(K.BANK_UNMATCHED, line.pk, subject=line, amount=_line_usd(line),
                   expected="a platform deposit / withdrawal", actual=f"{line.booked_on} {line.amount} {line.reference}"[:120],
                   details={"account": line.account.label, "reference": line.reference,
-                           "direction": "in" if line.amount > 0 else "out"})
+                           "direction": "in" if line.amount > 0 else "out",
+                           "amount": str(line.amount), "currency": (line.currency or "USD").upper()})
     # A bank transfer that names no platform account can never be checked against a statement: raise it
     # instead of skipping it silently, so finance assigns the account.
     for d in Deposit.objects.filter(payment_method="bank", credited=True, platform_account__isnull=True).select_related("user"):

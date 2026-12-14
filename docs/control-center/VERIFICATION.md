@@ -1656,6 +1656,97 @@ Tests: `test_m13_review.py` (30).
   Arabic → sent to qa-admin and qa-finance (finance role) → each e-mailed when ready, each file
   built with their own access, only their own downloadable.
 
+### M14 — Data quality & history (proposal p. 14; 2026-12-14)
+Gap review against the proposal (code survey, three dictionary writers, a browser trace). Before fixes:
+S1–S4 present; C1, C2, C3, C5 and the trace T partly; C4 and D mostly. What was done:
+
+1. **Data dictionary (S1, C1, D).** Every field of every list now has its meaning, source and calculation
+   in both languages (`dictionary_text/`, checked against each column's real query); the page opens on
+   meaning, source, calculation, update and owning team in the reader's language, so a download carries
+   them. A staff-edited KPI definition, once approved, is what the KPI screens, dashboards, funding
+   packs, report files and approved copies print (`kpis.edited_texts` / `kpis.shown`); a system change
+   to a definition withdraws its approval and is audited. The approver's e-mail follows the reader's
+   access to personal data on the list and on a single entry.
+2. **Data quality (S2, C2, D).** Each check is measured over its own records (the same set its "open the
+   records" link shows); a check with nothing to read is "not measurable yet", never a pass. New checks:
+   broker licence, provider payout method, developer/owner country, installments paid without a date,
+   deals without settlement, paid commissions not linked, duplicate provider / company registrations.
+   Each check names the reports a correction changes (with links) and how to correct it. Runs are
+   recorded daily and on demand (control 0019); the page compares with the last recorded run and has the
+   run history (`quality_results`, live runs only unless test data is asked for). Download menu with the
+   impact and previous-run columns.
+3. **True zero vs unavailable (C3).** Wallet balances, holdings, held-for-withdrawal amounts and K-05:
+   - a rebuilt month end cannot know holdings or what was held for withdrawals → "unavailable — not
+     zero", never 0;
+   - K-05 (active investors) for a period whose end has no closing snapshot holding units → "unavailable"
+     with its reason on the card, in files and in approved copies (was: the traders alone);
+   - an approved figure that cannot be computed today reads "Unavailable today — not a change" (was
+     "Changed — record the correction"), and the period is then neither "matching" nor "differing".
+4. **Past reference dates (C4).** The close of a day is the first scheduled run after midnight; a run taken
+   late says so; a manual reading never stops the daily run; every missing month end is rebuilt from the
+   dated records (`control_backfill`); a run on the 1st taken after noon is a reading, not a month end
+   (it is neither offered as one nor named "close of"). A file exported from a snapshot names its close
+   ("Snapshot of: close of 2026-11-30 (rebuilt)"), not the snapshot id.
+5. **Approved copies and corrections (C5, T).** Each approved figure keeps its basis (the period's
+   figure or the position at approval) and the definition it had: a position that moved, or a definition
+   that changed, is never shown as a correction; approving an unfinished period is labelled interim; a
+   recorded correction turns "changed" into "corrected"; a position cannot be recorded as a correction;
+   the kept PDF has its own fingerprint.
+6. **Figures and labels found while writing the dictionary.**
+   - The payer of an installment charge is whoever held the plan when it was charged — blank when the plan
+     changed hands after it, including a whole plan sold on the secondary market (that sale does not date
+     the hand-over; see platform notes).
+   - Family accounts' transferred total is read from delivered transfers and withdrawals that did not fail
+     (the stored total is overwritten by another path — platform note).
+   - Liquidity providers' money in / out counts only what reached their balance.
+   - Projects count their live properties; snapshot rows count live rows like the totals.
+   - A reopened exception no longer keeps who resolved it.
+   - An unmatched bank line in another currency is converted to dollars at the rate kept for its day,
+     blank when none is kept (was the foreign figure in a dollar column).
+   - The estate claim's "Death certificate no." was the beneficiary certificate number: relabelled, and it
+     is personal data, not an identity document.
+   - Every coded value in every list reads in both languages (purchase channels name Nova Sukuk and
+     Pronova and drop "bank", networks, wallet types, audit actors "النظام", job kinds, document types,
+     account status …); a test enforces it over all lists.
+   - Signing in on the platform records the last sign-in (and its audit line).
+
+Decided, not changed: approved copies are kept as PDF only (an Excel copy is not in the proposal);
+the investors' bank account "verified" flag is never set by the platform — the dictionary says so.
+
+**Independent review, round 1** (5 findings + 1 minor, all fixed): the whole-plan sale payer; approved
+dashboard copies did not keep why a figure is blank; a late run on the 1st was offered as a month end and
+named "close of"; the approver's e-mail on a single dictionary entry; quality history mixed runs with test
+data; the downloads centre had no label for the quality job (and still listed the removed approved-report
+job).
+**Independent review, round 2** (1 gap + 3 low, all fixed): "unavailable today" only when the figure says
+why (a total emptied by a refund or a chart bar gone stays "changed", with its correction button); "Open"
+on a late reading opened another snapshot — it now opens its own records; a developer or owner pinned in a
+file header was named by its contact person when it had no company name — now the company, else its
+reference (screen chip and file alike); the dictionary entry's reader access is required, not optional.
+Found in the browser: the snapshot records list identified each row by its account, so a person's balance
+and holding rows shared one key (React warning) and selecting one row selected and exported both — rows
+now keep their own id and still open the account (`open_field`); the corrections list likewise.
+
+Tests: `test_m14_review.py` (46).
+- Mutation checks: 12/12 on the first fixes, 23/23 on the dictionary-review fixes, 5/5 on the
+  unavailable status and the bank-line conversion, 9/9 on review round 1, 2/2 on round 2, 1/1 on the
+  row identity.
+- Type check clean. Full run, final: **1096 OK** (13 apps, apps.core included).
+- Browser (Arabic and English): dictionary columns in each language ("مصدر بيانات", التعريف، المصدر، طريقة
+  الحساب، الفريق المسؤول); quality page (36%, 18 checks to treat, 231 records, "not measurable — not a
+  pass", reports each correction changes); as-of 30 Nov 2026 (rebuilt month end: wallet balances $210K,
+  "held for withdrawals: unavailable", holdings "unavailable — not zero", arrears $0.00 as a true zero);
+  K-05 for 1–15 Jun 2026 "غير متاح" with its reason; approved R-48 detail (figures as approved vs today,
+  positions "not comparable").
+- Trace (T): approved R-48 (Dec 2026) → figures as they were at approval → K-05 today "Unavailable
+  today — not a change" / «غير متاح اليوم — وليس تغييراً» with "1 figure(s) cannot be computed today — not
+  compared", positions apart, corrections log.
+- Late reading (13 Dec 2026 14:00 UTC, created locally): listed "Reading on 13 Dec 2026, not a close
+  (taken late)"; "Open its records" → its 31 records, chip "Snapshot of 2026-12-13 (reading at 14:00, not
+  a close)"; a row opens the investor profile.
+- Local: `control_backfill` rebuilt 6 month ends (30 Jun – 30 Nov 2026) and refilled the ledger
+  projections; no other counts changed.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin
@@ -1689,3 +1780,9 @@ M13 (2026-12-13, local DB only):
   Arabic, e-mail to qa-admin + qa-finance), sent now twice (4 files);
 - template "QA M13 search split-buyer" (installments, search, shared, by qa-admin);
 - one CSV export of one selected overdue installment.
+M14 (2026-12-14, local DB only):
+- migration control 0019 applied (regenerated once; same tables);
+- two manual quality runs; withdrawal QA-WD-1 payout reference set to "QA-M14-CORRECTION" (a later
+  correction for the trace);
+- `control_backfill` run: 6 month ends rebuilt;
+- a late daily reading taken for 2026-12-13 14:00 UTC (snapshot 111cd11e…).

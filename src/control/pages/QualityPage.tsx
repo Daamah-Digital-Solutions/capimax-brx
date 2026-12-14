@@ -1,16 +1,48 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUpRight, BookOpen, CheckCircle2, CircleSlash, RefreshCw, ShieldCheck } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  CircleSlash,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { capi } from "../api";
+import { capi, cdownload, errorMessage } from "../api";
 import { useControl } from "../ControlContext";
 import { bi, drillPath } from "../drill";
-import { AR_RECORDS, countLabel, fmtDateTime, fmtNumber, fmtPct } from "../format";
-import { Empty, ErrorBox, Loading, PageHeader } from "../components/Page";
+import { AR_RECORDS, countLabel, fmtDate, fmtDateTime, fmtNumber, fmtPct } from "../format";
+import { screenByCode } from "../nav";
+import { Empty, ErrorBox, Loading, PageHeader, Tabs } from "../components/Page";
+import { DataTable } from "../components/DataTable";
 import type { Drill } from "../types";
+
+/** A report, KPI or screen whose figures change when the records of a check are corrected (M14-C2). */
+export interface Affect {
+  code: string;
+  kind: "report" | "kpi" | "screen" | string;
+  en: string;
+  ar: string;
+}
+
+interface RunRef {
+  id: string;
+  at: string;
+  kind: "daily" | "manual" | string;
+  summary?: { records_to_fix?: number; failing?: number };
+}
 
 export interface QualityCheck {
   code: string;
@@ -31,13 +63,21 @@ export interface QualityCheck {
   available: boolean;
   pct: number | string | null;
   drill: Drill | null;
+  fields?: string[];
+  affects?: Affect[];
+  /** the same check at the last recorded run (daily, or re-run by staff) — what corrections have changed */
+  previous?: { at: string; failing: number | null; records: number | null } | null;
 }
 
 interface QualityRes {
   groups: { key: string; en: string; ar: string }[];
   checks: QualityCheck[];
-  summary: { checks: number; passing: number; failing: number; unavailable: number; records_to_fix: number };
+  summary: { checks: number; passing: number; failing: number; unavailable: number; records_to_fix: number; score: number | null };
   computed_at: string;
+  /** set when this result was just recorded (re-run by staff) */
+  recorded?: RunRef | null;
+  /** the recorded run this result is compared with */
+  previous_run?: RunRef | null;
 }
 
 const SEVERITY: Record<string, { en: string; ar: string; cls: string; rank: number }> = {
@@ -47,27 +87,52 @@ const SEVERITY: Record<string, { en: string; ar: string; cls: string; rank: numb
 };
 
 type Show = "all" | "failing" | "passing" | "unavailable";
+type View = "checks" | "history";
 
-/** M14-S1: data-quality checks — missing data, duplicates and unlinked records, each with the records to fix. */
+// A check with no records has failing = null (unavailable, not zero).
+const normalize = (r: QualityRes): QualityRes => ({ ...r, checks: r.checks.map((c) => ({ ...c, failing: c.failing ?? 0 })) });
+
+/** M14-S2: data-quality checks — missing data, duplicates and unlinked records, each with the records to fix,
+ *  the reports and KPIs a fix changes, and the history of every recorded run (M14-C2). */
 export default function QualityPage() {
-  const { L, pick } = useControl();
+  const { L, pick, can } = useControl();
+  const qc = useQueryClient();
   const [includeTest, setIncludeTest] = useState(false);
   const [show, setShow] = useState<Show>("failing");
+  const [view, setView] = useState<View>("checks");
+  const [recording, setRecording] = useState(false);
+  const key = ["control", "quality", includeTest];
   const q = useQuery({
-    queryKey: ["control", "quality", includeTest],
-    queryFn: async () => {
-      const r = await capi<QualityRes>(`/quality/${includeTest ? "?include_test=1" : ""}`);
-      // A check with no records has failing = null (unavailable, not zero).
-      return { ...r, checks: r.checks.map((c) => ({ ...c, failing: c.failing ?? 0 })) };
-    },
+    queryKey: key,
+    queryFn: async () => normalize(await capi<QualityRes>(`/quality/${includeTest ? "?include_test=1" : ""}`)),
   });
   const d = q.data;
+  const score = d?.summary.score ?? null;
+  const canRecord = can("edit", "full");
 
-  const score = useMemo(() => {
-    if (!d) return null;
-    const avail = d.summary.passing + d.summary.failing;
-    return avail ? Math.round((d.summary.passing / avail) * 100) : null;
-  }, [d]);
+  // Re-running keeps the result as a dated run, so the improvement after a correction stays in the history.
+  const rerun = async () => {
+    if (!canRecord) {
+      q.refetch();
+      return;
+    }
+    setRecording(true);
+    try {
+      const r = normalize(await capi<QualityRes>("/quality/record/", { body: { include_test: includeTest } }));
+      qc.setQueryData(key, r);
+      qc.invalidateQueries({ queryKey: ["control", "data", "quality_results"] });
+      toast.success(L("Checks re-run and recorded in the history.", "أُعيد الفحص وسُجّل في السجل التاريخي."));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setRecording(false);
+    }
+  };
+
+  const download = (fmt: "xlsx" | "csv" | "pdf") =>
+    cdownload(`/quality/export/?file_format=${fmt}${includeTest ? "&include_test=1" : ""}`, `capimax-brx-data-quality.${fmt}`).catch((e) =>
+      toast.error(errorMessage(e)),
+    );
 
   const visible = (c: QualityCheck) =>
     show === "all" ||
@@ -78,8 +143,8 @@ export default function QualityPage() {
   return (
     <div>
       <PageHeader
-        code="M14"
-        title={L("Data quality", "جودة البيانات")}
+        code="M14-S2"
+        title={L("Data quality dashboard", "لوحة جودة البيانات")}
         intro={L(
           "Automatic checks for missing data, duplicates and records that are not linked where they should be. Every count opens the exact records to fix, which you can export from the list.",
           "فحوص تلقائية للبيانات الناقصة والمكررة والسجلات غير المربوطة كما يجب. كل رقم يفتح السجلات المطلوب تصحيحها بالضبط، ويمكنك تصديرها من القائمة.",
@@ -96,9 +161,34 @@ export default function QualityPage() {
                 {L("Data dictionary", "قاموس البيانات")}
               </Link>
             </Button>
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => q.refetch()} disabled={q.isFetching}>
-              <RefreshCw className={cn("h-4 w-4", q.isFetching && "animate-spin")} />
-              {L("Re-run checks", "إعادة الفحص")}
+            {can("export", "masked") && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" className="gap-1.5">
+                    <FileDown className="h-4 w-4" />
+                    {L("Download", "تنزيل")}
+                    <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64 rounded-xl">
+                  <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wide text-cc-mist-400 rtl:tracking-normal">
+                    {L("Data quality report", "تقرير جودة البيانات")}
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem onClick={() => download("xlsx")} className="gap-2">
+                    <FileSpreadsheet className="h-4 w-4 text-cc-green-600" /> Excel
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => download("pdf")} className="gap-2">
+                    <FileText className="h-4 w-4 text-cc-green-600" /> PDF
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => download("csv")} className="gap-2">
+                    <FileSpreadsheet className="h-4 w-4 text-cc-mist-400" /> CSV
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={rerun} disabled={q.isFetching || recording}>
+              <RefreshCw className={cn("h-4 w-4", (q.isFetching || recording) && "animate-spin")} />
+              {canRecord ? L("Re-run & record", "إعادة الفحص وتسجيله") : L("Re-run checks", "إعادة الفحص")}
             </Button>
           </>
         }
@@ -139,12 +229,36 @@ export default function QualityPage() {
             />
           </div>
 
-          <div className="mb-3 text-[11px] text-cc-mist-400">
-            {L("Computed", "حُسب في")} <span>{fmtDateTime(d.computed_at)}</span>
-            {" · "}
-            {includeTest ? L("test records included", "مع سجلات الاختبار") : L("live records only", "السجلات الفعلية فقط")}
+          <div className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-cc-mist-400">
+            <span>
+              {d.recorded ? L("Recorded", "سُجّل في") : L("Computed", "حُسب في")} <span>{fmtDateTime(d.computed_at)}</span>
+            </span>
+            <span>·</span>
+            <span>{includeTest ? L("test records included", "مع سجلات الاختبار") : L("live records only", "السجلات الفعلية فقط")}</span>
+            <span>·</span>
+            <SinceLastRun d={d} />
           </div>
 
+          <Tabs<View>
+            value={view}
+            onChange={setView}
+            items={[
+              { key: "checks", label: L("Checks", "الفحوص"), count: d.summary.checks },
+              { key: "history", label: L("History of recorded runs", "سجل التشغيلات المسجّلة") },
+            ]}
+          />
+
+          {view === "history" ? (
+            <div>
+              <p className="mb-3 max-w-3xl text-xs leading-relaxed text-cc-mist-500">
+                {L(
+                  "The checks are recorded every day after 00:10 UTC, and whenever staff re-run them after correcting records. Each row is one check at one run: filter by check to see how corrections brought its count down.",
+                  "تُسجَّل الفحوص يومياً بعد 00:10 بتوقيت UTC، وكلما أعاد الفريق تشغيلها بعد تصحيح السجلات. كل صف هو فحص واحد في تشغيل واحد: صفِّ حسب الفحص لترى كيف خفّضت التصحيحات عدده.",
+                )}
+              </p>
+              <DataTable dataset="quality_results" title="" />
+            </div>
+          ) : (
           <div className="space-y-6">
             {d.groups.map((g) => {
               const rows = d.checks
@@ -173,8 +287,99 @@ export default function QualityPage() {
               );
             })}
           </div>
+          )}
         </>
       )}
+    </div>
+  );
+}
+
+/** "Since the run of 12 Dec: 4 fewer records to fix" — what corrections changed since the last recorded run. */
+function SinceLastRun({ d }: { d: QualityRes }) {
+  const { L } = useControl();
+  const prev = d.previous_run;
+  if (!prev) return <span>{L("No earlier recorded run to compare with yet", "لا يوجد تشغيل مسجّل سابق للمقارنة بعد")}</span>;
+  const before = prev.summary?.records_to_fix;
+  const diff = before == null ? null : d.summary.records_to_fix - before;
+  const when = fmtDateTime(prev.at);
+  const kind = prev.kind === "daily" ? L("daily run", "التشغيل اليومي") : L("run by staff", "تشغيل الفريق");
+  return (
+    <span>
+      {L(`Compared with the ${kind} of ${when}: `, `مقارنةً بـ${kind} في ${when}: `)}
+      {diff === null ? (
+        "—"
+      ) : diff === 0 ? (
+        L("no change in records to fix", "لا تغيير في السجلات المطلوب تصحيحها")
+      ) : (
+        <b className={diff < 0 ? "text-cc-green-700" : "text-cc-red-600"}>
+          {diff < 0
+            ? L(`${fmtNumber(-diff)} fewer ${-diff === 1 ? "record" : "records"} to fix`, `${countLabel(-diff, ["", ""], AR_RECORDS)} أقل للتصحيح`)
+            : L(`${fmtNumber(diff)} more ${diff === 1 ? "record" : "records"} to fix`, `${countLabel(diff, ["", ""], AR_RECORDS)} أكثر للتصحيح`)}
+        </b>
+      )}
+    </span>
+  );
+}
+
+function affectPath(a: Affect): string | null {
+  if (a.kind === "report") return `/control/reports/run/${a.code}`;
+  if (a.kind === "kpi") return `/control/kpis#${a.code}`;
+  return screenByCode(a.code)?.to ?? null;
+}
+
+/** The reports, KPIs and screens a correction of this check changes (M14-C2). */
+function Affects({ items }: { items: Affect[] }) {
+  const { L, pick } = useControl();
+  if (!items.length) return null;
+  return (
+    <div className="mt-3 border-t border-cc-mist-100 pt-2.5">
+      <div className="mb-1.5 text-[11px] font-medium text-cc-mist-500">{L("Correcting these records changes:", "تصحيح هذه السجلات يغيّر:")}</div>
+      <div className="flex flex-wrap gap-1.5">
+        {items.map((a) => {
+          const to = affectPath(a);
+          const label = (
+            <>
+              <span className="font-mono text-[10px] text-cc-mist-500" dir="ltr">
+                {a.code}
+              </span>
+              <span className="max-w-[16rem] truncate">{pick(a)}</span>
+            </>
+          );
+          const cls = "inline-flex items-center gap-1 rounded-md border border-cc-mist-200 bg-cc-mist-50 px-1.5 py-0.5 text-[11px] text-cc-ink-800";
+          return to ? (
+            <Link key={a.code} to={to} title={pick(a)} className={cn(cls, "hover:border-cc-green-500 hover:bg-cc-green-50")}>
+              {label}
+            </Link>
+          ) : (
+            <span key={a.code} title={pick(a)} className={cls}>
+              {label}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** ▼ 3 since 12 Dec — the change in failing records since the last recorded run. */
+function Delta({ c }: { c: QualityCheck }) {
+  const { L } = useControl();
+  const p = c.previous;
+  if (!p || p.failing == null || !c.available) return null;
+  const diff = c.failing - p.failing;
+  const since = fmtDate(p.at);
+  const title = L(`Compared with the run recorded at ${fmtDateTime(p.at)}`, `مقارنةً بالتشغيل المسجّل في ${fmtDateTime(p.at)}`);
+  if (diff === 0)
+    return (
+      <div className="text-[11px] text-cc-mist-400" title={title}>
+        {L(`Unchanged since ${since}`, `بلا تغيير منذ ${since}`)}
+      </div>
+    );
+  return (
+    <div title={title} className={cn("inline-flex items-center gap-0.5 text-[11px] font-medium", diff < 0 ? "text-cc-green-700" : "text-cc-red-600")}>
+      {diff < 0 ? <ArrowDownRight className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
+      <span dir="ltr">{diff > 0 ? `+${fmtNumber(diff)}` : `−${fmtNumber(-diff)}`}</span>
+      <span>{L(`since ${since}`, `منذ ${since}`)}</span>
     </div>
   );
 }
@@ -272,9 +477,12 @@ function CheckCard({ c }: { c: QualityCheck }) {
             </div>
             <div className="text-[11px] text-cc-mist-400">
               {state === "failing"
-                ? L(`${fmtPct(c.pct ?? pct)} of records affected`, `${fmtPct(c.pct ?? pct)} من السجلات متأثرة`)
-                : L("All records pass", "كل السجلات سليمة")}
+                ? L(`${fmtPct(c.pct ?? pct)} of the ${fmtNumber(c.records)} records checked`, `${fmtPct(c.pct ?? pct)} من ${countLabel(c.records ?? 0, ["", ""], AR_RECORDS)} مفحوصة`)
+                : c.records === 1
+                  ? L("The 1 record checked passes", "السجل الوحيد المفحوص سليم")
+                  : L(`All ${fmtNumber(c.records)} records checked pass`, `كل السجلات المفحوصة سليمة (${fmtNumber(c.records)})`)}
             </div>
+            <Delta c={c} />
           </div>
         )}
         {to && (
@@ -299,6 +507,8 @@ function CheckCard({ c }: { c: QualityCheck }) {
           {L(c.fix_en, c.fix_ar)}
         </div>
       )}
+
+      <Affects items={c.affects ?? []} />
     </div>
   );
 }

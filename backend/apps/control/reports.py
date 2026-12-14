@@ -1483,7 +1483,8 @@ def _pdf(parts, meta, lang, who, title, pdf_cols=None):
 def _kpi_pdf_or_xlsx(report, grant, period, fmt, lang, user):
     ar = lang == "ar"
     values = [kpis.compute(kpis.BY_CODE[c], grant, period, "previous") for c in report.kpi_codes]
-    defs = {c: kpis.definition(kpis.BY_CODE[c]) for c in report.kpi_codes}
+    texts = kpis.edited_texts()
+    defs = {c: kpis.shown(kpis.BY_CODE[c], texts) for c in report.kpi_codes}
     who = f"{user.email} ({grant.role_name_ar if ar else grant.role_name_en})"
     name = report.ar if ar else report.en
     stamp = timezone.localtime().strftime("%Y%m%d-%H%M")
@@ -1802,7 +1803,7 @@ def _notify_schedule_paused(s):
     owner = s.created_by.email if s.created_by else ("موظف سابق" if s.language == "ar" else "a former staff member")
     for u in {u.pk: u for u in list(gms) + ([s.created_by] if s.created_by else [])}.values():
         send_event_email(u, "control_schedule_paused", {"report": s.template.name, "owner": owner}, lang=s.language)
-    audit.log_event(AuditLog.Action.UPDATE, target_type="control.schedule", target_id=str(s.pk),
+    audit.log_event(AuditLog.Action.UPDATE, target_type="control.reportschedule", target_id=str(s.pk),
                     target_label=s.template.name, actor=None,
                     meta={"is_active": False, "reason": "owner lost access to figures or downloads"})
 

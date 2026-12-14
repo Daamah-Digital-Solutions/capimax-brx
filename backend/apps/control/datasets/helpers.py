@@ -76,13 +76,16 @@ AR = {
     "unmatched_withdrawal": "سحب غير مطابق",
     # audit & approvals
     "approve": "اعتماد", "reject": "رفض", "create": "إنشاء", "update": "تعديل", "delete": "حذف",
-    "execute": "تنفيذ", "request": "طلب اعتماد", "login": "تسجيل دخول", "export": "تصدير",
+    "execute": "تعذّر التنفيذ", "request": "طلب اعتماد", "login": "تسجيل دخول", "export": "تصدير",
     "view_document": "عرض مستند", "download_document": "تنزيل مستند", "view_sensitive": "عرض بيانات حساسة",
     "balance_adjustment": "تعديل رصيد", "manual_settlement": "تسوية يدوية", "distribution": "توزيع",
     "commission_payout": "اعتماد عمولة",
     # jobs
     "queued": "في الانتظار", "running": "قيد التشغيل", "done": "جاهز", "approved_report": "تقرير معتمد",
     "archive_documents": "أرشفة المستندات", "funding_pack": "حزمة تمويل", "scheduled_report": "تقرير مجدول",
+    "quality": "فحص جودة البيانات", "daily": "يومي", "month_end": "نهاية الشهر",
+    # data dictionary entries
+    "field": "حقل", "kpi": "مؤشر", "dataset": "مصدر بيانات",
     "snapshot": "لقطة تاريخية", "reconciliation": "مطابقة",
     # ledgers & wallet entries
     "broker_commission": "عمولة وسيط", "broker_payable": "عمولة مستحقة للوسيط", "deposit": "إيداع",
@@ -92,6 +95,8 @@ AR = {
     "owner_payable": "مستحقات المالك / المطور", "primary_sale": "بيع أولي", "purchase": "شراء",
     "purchase_fee": "رسوم شراء", "reinvestment": "إعادة استثمار", "secondary_fee": "رسوم السوق الثانوي",
     "secondary_market_purchase": "شراء من السوق الثانوي", "secondary_market_sale": "بيع في السوق الثانوي",
+    "fee_to_revenue": "رسوم مأخوذة من أموال العملاء", "gateway_refund": "استرداد عبر بوابة الدفع",
+    "family_allocation": "تخصيص عائلي",
     "test": "تجريبي", "transfer": "تحويل", "transfer_fee": "رسوم تحويل / هدية", "withdrawal": "سحب",
     "withdrawal_fee": "رسوم سحب", "withdrawal_refund": "استرداد سحب",
     # reconciliation runs
@@ -105,6 +110,26 @@ AR = {
     "ready_portfolio": "محفظة جاهزة", "future": "مستقبلي", "option": "خيار", "property": "عقار",
     "certificates": "الشهادات", "shared": "مشترك مع المالك", "view_only": "اطلاع فقط",
 }
+
+
+# How a purchase was paid, or how its units reached the buyer (Investment.payment_method). A bank transfer
+# only tops up a wallet — it never pays a purchase.
+PURCHASE_CHANNELS = {
+    "card": ("Card", "بطاقة"), "crypto": ("Crypto", "عملات رقمية"), "balance": ("Wallet balance", "رصيد المحفظة"),
+    "sukuk": ("Nova Sukuk", "صكوك نوفا"), "pronova": ("Pronova Token", "توكن برونوفا"),
+    "secondary_market": ("Secondary market", "السوق الثانوي"), "lp_market": ("Liquidity market", "سوق السيولة"),
+    "gift": ("Gift", "هدية"), "family_transfer": ("Family transfer", "تحويل عائلي"), "estate": ("Inheritance", "ميراث"),
+    "plan_split": ("Plan split", "تقسيم خطة"),
+}
+# The blockchain a wallet or contract lives on, and who holds a wallet's keys (apps/wallets/models.py)
+NETWORKS = {"bsc-testnet": ("BSC Testnet", "شبكة BSC التجريبية"),
+            "bsc-mainnet": ("BNB Smart Chain", "شبكة BNB Smart Chain الرئيسية")}
+WALLET_TYPES = {"custodial": ("Custodial (held by the platform)", "تحفظها المنصة")}
+
+
+def bool_choices(yes: tuple, no: tuple) -> dict:
+    """Labels of a true/false value — keyed both as screens and charts read it ("true") and as files do ("True")."""
+    return {"true": yes, "false": no, "True": yes, "False": no}
 
 
 def choices_of(model, field_name) -> dict:

@@ -37,8 +37,21 @@ def issue_tokens(user, request=None) -> dict:
     refresh["sid"] = str(session.id)
     session.refresh_jti = refresh["jti"]
     session.save(update_fields=["refresh_jti"])
+    _signed_in(user, request)
     return {"access_token": str(refresh.access_token), "refresh_token": str(refresh),
             "session_id": str(session.id)}
+
+
+def _signed_in(user, request=None) -> None:
+    """Record the sign-in the way Django's own login() does: the request now belongs to `user` and
+    `user_logged_in` sets last_login (SIMPLE_JWT's UPDATE_LAST_LOGIN only covers its stock login
+    serializer, which these sign-ins bypass). The last sign-in date and the access log read it."""
+    from django.contrib.auth.signals import user_logged_in
+
+    http = getattr(request, "_request", request)   # the Django request under a DRF one
+    if http is not None:
+        http.user = user
+    user_logged_in.send(sender=user.__class__, request=http, user=user)
 
 
 def _session_ok(sid) -> bool:

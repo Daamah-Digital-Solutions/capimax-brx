@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
@@ -7,7 +9,7 @@ import { ErrorBox, Loading, PageHeader } from "../components/Page";
 import { PeriodPicker, presetPeriod, type Preset } from "../components/PeriodPicker";
 import type { Kpi, Period } from "../types";
 
-/** The 36 approved KPIs (§06), grouped, each with definition, source, method, update and records. */
+/** Every KPI — the 36 approved in §06 and those added since — grouped, each with definition, source, method, update and records. */
 export default function KpisPage() {
   const { L, pick } = useControl();
   const defs = useKpiDefs();
@@ -18,11 +20,21 @@ export default function KpisPage() {
     queryFn: () => capi<Kpi[]>("/kpis/compute/", { body: { period, compare: "previous" } }),
   });
   const by = Object.fromEntries((vals.data ?? []).map((k) => [k.code, k]));
+  // /control/kpis#K-15 (from the data-quality page and elsewhere) opens on that KPI
+  const hash = decodeURIComponent(useLocation().hash.replace(/^#/, ""));
+  const ready = !!(defs.data && vals.data);
+  useEffect(() => {
+    if (ready && hash) document.getElementById(hash)?.scrollIntoView({ block: "center" });
+  }, [ready, hash]);
   return (
     <div>
       <PageHeader
         code="M01"
-        title={L("All 36 KPIs & definitions", "المؤشرات الـ36 وتعريفاتها")}
+        title={
+          defs.data
+            ? L(`All ${defs.data.kpis.length} KPIs & definitions`, `المؤشرات الـ${defs.data.kpis.length} وتعريفاتها`)
+            : L("All KPIs & definitions", "كل المؤشرات وتعريفاتها")
+        }
         intro={L(
           "Every approved indicator with its definition, source, calculation and update time. Click a value to open the records behind it.",
           "كل مؤشر معتمد بتعريفه ومصدره وطريقة حسابه ووقت تحديثه. اضغط على القيمة لفتح السجلات المكوّنة لها.",
@@ -41,7 +53,13 @@ export default function KpisPage() {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 {defs.data.kpis
                   .filter((d) => d.group === g.key)
-                  .map((d) => (by[d.code] ? <KpiCard key={d.code} k={by[d.code]} def={d} /> : null))}
+                  .map((d) =>
+                    by[d.code] ? (
+                      <div key={d.code} id={d.code} className={cn("scroll-mt-24 rounded-2xl", hash === d.code && "ring-2 ring-cc-green-500")}>
+                        <KpiCard k={by[d.code]} def={d} />
+                      </div>
+                    ) : null,
+                  )}
               </div>
             </section>
           ))}

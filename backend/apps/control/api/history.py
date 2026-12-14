@@ -7,7 +7,7 @@ import mimetypes
 import os
 import uuid
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import FileResponse
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -17,7 +17,8 @@ from .. import audit, history, jobs, quality, reports
 from ..datasets import base as ds_base
 from ..exports import ExportError, export_grant
 from ..models import Access, ApprovedReport, AuditLog, DataDictionaryEntry, ReportTemplate, Snapshot
-from ..permissions import FILE_CATEGORIES, file_modes, sees_at_least
+from ..messages_ar import translate
+from ..permissions import FILE_CATEGORIES, file_modes, mask_text, sees_at_least
 from .common import ControlView, bad, body
 from .core import job_json
 
@@ -45,30 +46,73 @@ def _flag(v):
 # --------------------------------------------------------------------------- #
 # Data quality
 # --------------------------------------------------------------------------- #
+def _quality_response(checks, include_test, run=None):
+    prev = quality._previous(include_test, before=run.at if run else None)
+    return {
+        "groups": [{"key": k, "en": en, "ar": ar} for k, (en, ar) in quality.GROUPS.items()],
+        "checks": checks,
+        "summary": quality.summarize(checks),
+        "computed_at": run.at if run else timezone.now(),
+        "recorded": ({"id": str(run.pk), "at": run.at, "kind": run.kind} if run else None),
+        "previous_run": ({"id": str(prev.pk), "at": prev.at, "kind": prev.kind, "summary": prev.summary}
+                         if prev else None),
+    }
+
+
 class QualityView(_Numbers):
     def get(self, request):
-        checks = quality.run(self.grant, include_test=_flag(request.query_params.get("include_test")))
-        failing = [c for c in checks if c["available"] and c["failing"]]
-        return Response({
-            "groups": [{"key": k, "en": en, "ar": ar} for k, (en, ar) in quality.GROUPS.items()],
-            "checks": checks,
-            "summary": {"checks": len(checks), "passing": sum(1 for c in checks if c["available"] and not c["failing"]),
-                        "failing": len(failing), "unavailable": sum(1 for c in checks if not c["available"]),
-                        "records_to_fix": sum(c["failing"] for c in failing)},
-            "computed_at": timezone.now(),
-        })
+        include_test = _flag(request.query_params.get("include_test"))
+        return Response(_quality_response(quality.run(self.grant, include_test=include_test), include_test))
+
+
+class QualityRecordView(_Numbers):
+    """Re-run the checks and keep the result (M14-C2): after correcting records, staff record the
+    run so the improvement is dated in the history — the daily run records it anyway."""
+
+    def post(self, request):
+        self.need("edit", Access.FULL)
+        include_test = _flag(body(request).get("include_test"))
+        run, checks = quality.record(kind="manual", user=request.user, include_test=include_test)
+        # compare what was just recorded with the run before it
+        return Response(_quality_response(_with_previous(checks, include_test, run), include_test, run), status=201)
+
+
+def _with_previous(checks, include_test, run):
+    prev = quality._previous(include_test, before=run.at)
+    before = {r.code: r for r in prev.results.all()} if prev else {}
+    for c in checks:
+        r = before.get(c["code"])
+        c["previous"] = {"at": prev.at, "failing": r.failing, "records": r.records} if r else None
+    return checks
 
 
 # --------------------------------------------------------------------------- #
 # Dictionary (the list itself is the "dictionary" dataset: query, filter, export)
 # --------------------------------------------------------------------------- #
-def entry_json(e: DataDictionaryEntry):
+def _teams():
+    """Every staff role a dictionary entry can be owned by, named in both languages."""
+    from ..models import StaffRole
+
+    return [{"code": r.code, "en": r.name_en, "ar": r.name_ar}
+            for r in StaffRole.objects.exclude(code="external_dd").only("code", "name_en", "name_ar")]
+
+
+def _team_names(code):
+    from ..datasets.control import ROLE_NAMES
+
+    return ROLE_NAMES.get(code) or ((code, code) if code else (None, None))
+
+
+def entry_json(e: DataDictionaryEntry, grant):
+    team_en, team_ar = _team_names(e.owner_team)
     return {"id": e.pk, "kind": e.kind, "key": e.key, "name_en": e.name_en, "name_ar": e.name_ar,
             "definition_en": e.definition_en, "definition_ar": e.definition_ar, "source": e.source,
             "source_ar": e.source_ar, "method": e.method, "method_ar": e.method_ar, "refresh": e.refresh,
             "refresh_ar": e.refresh_ar, "module": e.module, "dataset": e.dataset, "data_category": e.data_category,
-            "owner_team": e.owner_team, "approved": e.approved, "definition_edited": e.definition_edited,
-            "approved_by": e.approved_by.email if e.approved_by_id else None, "approved_at": e.approved_at,
+            "owner_team": e.owner_team, "owner_team_en": team_en, "owner_team_ar": team_ar,
+            "approved": e.approved, "definition_edited": e.definition_edited,
+            # P-05: the approver's e-mail as the reader's role sees personal data (like the dictionary list)
+            "approved_by": _person(e.approved_by, grant) if e.approved_by_id else None, "approved_at": e.approved_at,
             "updated_at": e.updated_at}
 
 
@@ -76,14 +120,14 @@ class DictionarySummaryView(ControlView):
     """Every staff role may read the dictionary (definitions carry no data)."""
 
     def get(self, request):
-        if not DataDictionaryEntry.objects.exists():
-            history.seed_dictionary()
+        history.ensure_dictionary_fresh()
         qs = DataDictionaryEntry.objects.all()
         return Response({"total": qs.count(), "kpis": qs.filter(kind="kpi").count(),
                          "fields": qs.filter(kind="field").count(), "datasets": qs.filter(kind="dataset").count(),
                          "approved": qs.filter(approved=True).count(),
                          "without_owner": qs.filter(owner_team="").count(),
-                         "last_update": qs.order_by("-updated_at").values_list("updated_at", flat=True).first()})
+                         "last_update": qs.order_by("-updated_at").values_list("updated_at", flat=True).first(),
+                         "teams": _teams()})
 
 
 def _need_dictionary_edit(view):
@@ -98,12 +142,18 @@ class DictionarySeedView(ControlView):
         return Response(history.seed_dictionary())
 
 
+def _withdraw(e, fields):
+    if e.approved:
+        e.approved, e.approved_by, e.approved_at = False, None, None
+        fields += ["approved", "approved_by", "approved_at"]
+
+
 class DictionaryEntryView(ControlView):
     def get(self, request, pk):
         e = DataDictionaryEntry.objects.select_related("approved_by").filter(pk=pk).first()
         if e is None:
             raise NotFound()
-        return Response(entry_json(e))
+        return Response(entry_json(e, self.grant))
 
     def patch(self, request, pk):
         _need_dictionary_edit(self)
@@ -111,26 +161,38 @@ class DictionaryEntryView(ControlView):
         if e is None:
             raise NotFound()
         p = body(request)
+        before = {"owner_team": e.owner_team, "definition_en": e.definition_en, "definition_ar": e.definition_ar,
+                  "approved": e.approved}
         fields = []
         if "owner_team" in p:
-            e.owner_team = str(p["owner_team"] or "").strip()[:80]
-            fields.append("owner_team")
+            team = str(p["owner_team"] or "").strip()
+            if team not in {t["code"] for t in _teams()}:
+                bad("Choose the team that owns this entry.", "owner_team")
+            if team != e.owner_team:
+                e.owner_team = team
+                fields.append("owner_team")
         for f in ("definition_en", "definition_ar"):
             if f in p:
                 v = str(p[f] or "").strip()
                 if len(v) < 5:
                     bad("Write the definition (at least a few words).", f)
-                setattr(e, f, v)
-                fields.append(f)
-        if "definition_en" in fields or "definition_ar" in fields:
-            e.definition_edited = True
-            if e.approved:   # a changed definition needs a fresh approval
-                e.approved, e.approved_by, e.approved_at = False, None, None
-                fields += ["approved", "approved_by", "approved_at"]
-            fields.append("definition_edited")
+                if v != getattr(e, f):
+                    setattr(e, f, v)
+                    fields.append(f)
         if fields:
+            if "definition_en" in fields or "definition_ar" in fields:
+                e.definition_edited = True
+                fields.append("definition_edited")
+            # an approval covers the meaning AND the team that answers for it
+            _withdraw(e, fields)
             e.save(update_fields=fields + ["updated_at"])
-        return Response(entry_json(e))
+            changes = {f: [before[f], getattr(e, f)] for f in ("owner_team", "definition_en", "definition_ar")
+                       if before[f] != getattr(e, f)}
+            if before["approved"] and not e.approved:
+                changes["approved"] = [True, False]
+            audit.log_event(AuditLog.Action.UPDATE, target_type="control.dictionary", target_id=e.key,
+                            target_label=e.key, changes=changes)
+        return Response(entry_json(e, self.grant))
 
 
 class DictionaryApproveView(ControlView):
@@ -140,11 +202,41 @@ class DictionaryApproveView(ControlView):
         if e is None:
             raise NotFound()
         approve = body(request).get("approved", True) not in (False, "false", "0", 0)
-        e.approved = approve
-        e.approved_by = request.user if approve else None
-        e.approved_at = timezone.now() if approve else None
-        e.save(update_fields=["approved", "approved_by", "approved_at", "updated_at"])
-        return Response(entry_json(e))
+        if approve and not e.owner_team:
+            bad("Choose the team that owns this entry before approving it.", "owner_team")
+        if approve != e.approved:
+            e.approved = approve
+            e.approved_by = request.user if approve else None
+            e.approved_at = timezone.now() if approve else None
+            e.save(update_fields=["approved", "approved_by", "approved_at", "updated_at"])
+            audit.log_event(AuditLog.Action.APPROVE if approve else AuditLog.Action.UPDATE,
+                            target_type="control.dictionary", target_id=e.key, target_label=e.key,
+                            changes={"approved": [not approve, approve]})
+        return Response(entry_json(e, self.grant))
+
+
+class DictionaryBulkApproveView(ControlView):
+    """Approve every entry of the list as filtered on screen (or the rows picked), in one step —
+    the dictionary holds about a thousand entries. Entries without an owning team are skipped."""
+
+    def post(self, request):
+        self.need("approve", Access.FULL)
+        p = body(request)
+        ds = ds_base.get("dictionary")
+        params = {k: p[k] for k in ("filters", "q", "ids") if p.get(k) not in (None, "", [], {})}
+        qs = ds_base.apply_filters(ds, ds.queryset(), params, self.grant)
+        todo = qs.filter(approved=False).exclude(owner_team="")
+        keys = list(todo.values_list("key", flat=True)[:5000])
+        if not keys:
+            bad("Nothing to approve in this list — every entry shown is approved already or has no owning team.")
+        now = timezone.now()
+        n = DataDictionaryEntry.objects.filter(key__in=keys, approved=False).update(
+            approved=True, approved_by=request.user, approved_at=now, updated_at=now)
+        audit.log_event(AuditLog.Action.APPROVE, target_type="control.dictionary", target_id="bulk",
+                        target_label=f"{n} dictionary entries",
+                        meta={"count": n, "keys": keys[:200], "more": max(0, len(keys) - 200),
+                              "filters": params.get("filters"), "q": params.get("q")})
+        return Response({"approved": n})
 
 
 # --------------------------------------------------------------------------- #
@@ -167,7 +259,11 @@ class SnapshotListView(_Numbers):
         first = Snapshot.objects.order_by("as_of").first()
         return Response({"month_ends": history.month_ends(),
                          "first": first.as_of if first else None,
-                         "latest": [{"id": str(s.pk), "as_of": s.as_of, "kind": s.kind, "totals": s.totals}
+                         # the first day whose close is kept (a run just after midnight closes the day before)
+                         "first_day": history.first_day(),
+                         "latest": [{"id": str(s.pk), "as_of": s.as_of, "kind": s.kind, "totals": s.totals,
+                                     "close_day": history.close_day(s), "reconstructed": s.reconstructed,
+                                     "holds_close": history.holds_close(s)}
                                     for s in Snapshot.objects.order_by("-as_of")[:10]]})
 
 
@@ -191,27 +287,59 @@ def _title(a: ApprovedReport) -> str:
     return a.title
 
 
-def approved_json(a: ApprovedReport, detail=False):
+def _person(user, grant):
+    """A staff member's e-mail as the reader's role may see personal data (P-05): raw, masked or not at all."""
+    if user is None:
+        return None
+    mode = grant.column_mode("personal") if grant is not None else "raw"
+    return user.email if mode == "raw" else mask_text(user.email) if mode == "masked" else None
+
+
+def approved_json(a: ApprovedReport, detail=False, grant=None):
+    cfg = a.config or {}
+    open_at = cfg.get("open_at_approval")
+    if open_at is None:   # copies approved before this was kept with them
+        open_at = history.period_open(cfg.get("period"), a.as_of)
     out = {"id": str(a.pk), "title": _title(a), "library_code": a.library_code,
-           "dashboard": (a.config or {}).get("dashboard") or None, "scope": (a.config or {}).get("scope") or None,
+           "dashboard": cfg.get("dashboard") or None, "scope": cfg.get("scope") or None,
            "period_label": a.period_label,
-           "period": (a.config or {}).get("period"), "as_of": a.as_of, "approved_at": a.approved_at,
-           "approved_by": a.approved_by.email if a.approved_by_id else None, "note": a.note,
+           "period": cfg.get("period"), "as_of": a.as_of, "approved_at": a.approved_at,
+           "approved_by": _person(a.approved_by if a.approved_by_id else None, grant), "note": a.note,
+           "open_at_approval": bool(open_at),
            "data_hash": a.data_hash, "has_file": bool(a.file), "corrections": a.n_corr if hasattr(a, "n_corr") else a.corrections.count()}
     if detail:
+        out["file_sha256"] = cfg.get("file_sha256") or None
+        out["file_intact"] = history.file_intact(a) if a.file else None
         out["figures"] = [{"key": k, **v} for k, v in a.figures.items()]
         out["correction_list"] = [{"id": str(c.pk), "figure": c.figure, "value_as_approved": c.value_as_approved,
                                    "value_now": c.value_now, "explanation": c.explanation, "audit_ref": c.audit_ref,
-                                   "recorded_by": c.recorded_by.email if c.recorded_by_id else None,
+                                   "recorded_by": _person(c.recorded_by if c.recorded_by_id else None, grant),
                                    "recorded_at": c.recorded_at}
                                   for c in a.corrections.select_related("recorded_by")]
     return out
 
 
 class ApprovedListView(_Numbers):
+    PAGE = 100
+
     def get(self, request):
-        qs = ApprovedReport.objects.select_related("approved_by").annotate(n_corr=Count("corrections"))[:200]
-        return Response([approved_json(a) for a in qs])
+        """The archive, newest first, a page at a time — searched by title, report, period or note."""
+        qs = ApprovedReport.objects.select_related("approved_by").annotate(n_corr=Count("corrections"))
+        q = (request.query_params.get("q") or "").strip()
+        if q:
+            cond = (Q(title__icontains=q) | Q(library_code__icontains=q) | Q(period_label__icontains=q)
+                    | Q(note__icontains=q))
+            if self.grant.column_mode("personal") == "raw":   # finding by approver needs their e-mail
+                cond |= Q(approved_by__email__icontains=q)
+            qs = qs.filter(cond)
+        try:
+            offset = max(0, int(request.query_params.get("offset") or 0))
+        except ValueError:
+            offset = 0
+        total = qs.count()
+        page = qs.order_by("-approved_at")[offset:offset + self.PAGE]
+        return Response({"results": [approved_json(a, grant=self.grant) for a in page], "total": total,
+                         "offset": offset, "limit": self.PAGE})
 
     def post(self, request):
         """Approve a report: the approver must see figures raw and be allowed to approve."""
@@ -255,7 +383,7 @@ class ApprovedListView(_Numbers):
         audit.log_event(AuditLog.Action.APPROVE, target=a, actor=request.user,
                         meta={"report": a.library_code or (a.config or {}).get("dashboard", ""),
                               "period": a.period_label, "hash": a.data_hash})
-        return Response(approved_json(a, detail=True), status=201)
+        return Response(approved_json(a, detail=True, grant=self.grant), status=201)
 
 
 class ApprovedDetailView(_Numbers):
@@ -263,9 +391,12 @@ class ApprovedDetailView(_Numbers):
         a = ApprovedReport.objects.select_related("approved_by").filter(pk=_uuid_or_404(pk)).first()
         if a is None:
             raise NotFound()
-        out = approved_json(a, detail=True)
+        out = approved_json(a, detail=True, grant=self.grant)
         if request.query_params.get("compare") not in (None, "0", "false"):
-            out["compare"] = history.compare(a, self.grant)
+            cmp = history.compare(a, self.grant)
+            if not cmp.get("available") and cmp.get("reason"):
+                cmp["reason_ar"] = translate(cmp["reason"])
+            out["compare"] = cmp
         return Response(out)
 
 
@@ -287,8 +418,8 @@ class ApprovedCorrectionView(_Numbers):
                                           value_now=str(p["value_now"]).strip(), explanation=explanation)
         except reports.ReportError as e:
             bad(str(e), "figure")
-        return Response({"id": str(c.pk), "audit_ref": c.audit_ref, "report": approved_json(a, detail=True)},
-                        status=201)
+        return Response({"id": str(c.pk), "audit_ref": c.audit_ref,
+                         "report": approved_json(a, detail=True, grant=self.grant)}, status=201)
 
 
 class ApprovedFileView(_Numbers):
@@ -339,17 +470,37 @@ class QualityExportView(_Numbers):
         sev = {"high": ("High", "عالية"), "medium": ("Medium", "متوسطة"), "low": ("Low", "منخفضة")}
         cols = [(Col("group", "Group", "المجموعة"), "raw"), (Col("check", "Check", "الفحص"), "raw"),
                 (Col("severity", "Severity", "الأهمية"), "raw"), (Col("list", "List", "القائمة"), "raw"),
-                (Col("records", "Records", "السجلات", type="int"), "raw"),
+                (Col("result", "Result", "النتيجة"), "raw"),
+                (Col("records", "Records checked", "السجلات المفحوصة", type="int"), "raw"),
                 (Col("failing", "Failing", "غير المطابقة", type="int"), "raw"),
                 (Col("pct", "Failing %", "نسبة غير المطابقة %", type="percent"), "raw"),
                 (Col("fix", "How to fix", "طريقة المعالجة"), "raw")]
+        cols += [(Col("previous", "At the last recorded run", "في آخر تشغيل مسجّل", type="int"), "raw"),
+                 (Col("previous_at", "Recorded on", "تاريخ التسجيل", type="datetime"), "raw"),
+                 (Col("affects", "Reports & KPIs a fix changes", "التقارير والمؤشرات التي يغيّرها التصحيح"), "raw")]
+
+        def _affects(c):
+            return "; ".join(f"{a['code']} {a['ar'] if ar else a['en']}".strip() for a in c["affects"])
+
+        def _result(c):
+            if not c["available"]:   # M14-C3: nothing to check is not a pass
+                return "غير قابل للقياس — لا سجلات للفحص" if ar else "Not measurable — no records to check"
+            if not c["failing"]:
+                return "كلها مطابقة" if ar else "All pass"
+            return (f"{c['failing']} من {c['records']} غير مطابقة" if ar
+                    else f"{c['failing']} of {c['records']} fail")
+
         rows = [{"group": c["group_ar"] if ar else c["group_en"], "check": c["ar"] if ar else c["en"],
                  "severity": sev[c["severity"]][1 if ar else 0], "list": c["dataset_ar"] if ar else c["dataset_en"],
+                 "result": _result(c),
                  "records": c["records"], "failing": c["failing"] if c["available"] else None,
-                 "pct": c["pct"], "fix": c["fix_ar"] if ar else c["fix_en"]} for c in checks]
+                 "pct": c["pct"], "fix": c["fix_ar"] if ar else c["fix_en"],
+                 "previous": (c["previous"] or {}).get("failing"),
+                 "previous_at": (c["previous"] or {}).get("at"), "affects": _affects(c)} for c in checks]
         title_en, title_ar = "Data quality summary", "ملخص جودة البيانات"
         parts = [(title_en, title_ar, cols, rows, {}, {})]
-        meta = reports._meta(title_en, title_ar, None, None, lang)
+        # the checks read the records as they stand now — a current position, live or with test data
+        meta = reports._meta(title_en, title_ar, None, None, lang, as_of=True, include_test=include_test)
         who = f"{request.user.email} ({g.role_name_ar if ar else g.role_name_en})"
         data = (reports._xlsx(parts, meta, lang, who) if fmt == "xlsx" else
                 reports._csv(parts, meta, lang, who) if fmt == "csv" else

@@ -146,10 +146,17 @@ export function KpiCard({ k, def, size = "md", variant = "card", eyebrow }: { k:
             title={
               k.scope_not_applied?.length
                 ? L("This figure cannot be broken down by the chosen scope.", "لا يمكن تقسيم هذا الرقم حسب النطاق المختار.")
-                : L("No data to compute this figure — this is not zero.", "لا توجد بيانات لحساب هذا الرقم — وهذا ليس صفراً.")
+                : k.unavailable_en
+                  ? L(k.unavailable_en, k.unavailable_ar ?? k.unavailable_en)
+                  : L("No data to compute this figure — this is not zero.", "لا توجد بيانات لحساب هذا الرقم — وهذا ليس صفراً.")
             }
           >
             {k.scope_not_applied?.length ? L("Not available in this scope", "غير متاح في هذا النطاق") : L("Unavailable", "غير متاح")}
+            {k.unavailable_en && !k.scope_not_applied?.length && (
+              <div className={cn("mt-1 text-[11px] font-normal leading-snug", dark ? "text-white/45" : "text-cc-mist-400")}>
+                {L(k.unavailable_en, k.unavailable_ar ?? k.unavailable_en)}
+              </div>
+            )}
           </div>
         ) : (
           <div

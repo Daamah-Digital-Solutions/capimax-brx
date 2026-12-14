@@ -191,7 +191,16 @@ def describe(ds, params: dict, lang: str, grant=None) -> list[tuple[str, str]]:
                      + ((" (ما يطابق منها الفلاتر فقط)" if ar else " (only those that also match the filters)")
                         if narrowed else ""))
     if params.get("pin"):
-        parts.append(("مقيد بالسجل" if ar else "Limited to record") + f": {', '.join(map(str, params['pin'].values()))}")
+        # the same words as the list's chip ("Snapshot of: close of 2026-11-30 (rebuilt)"), never a raw id
+        from .datasets.base import pin_text
+
+        named = {t["key"]: t for t in pin_text(ds, params["pin"]) if t["value_en"]}
+        for key, val in params["pin"].items():
+            t = named.get(key)
+            if t:
+                parts.append(f"{t['ar'] if ar else t['en']}: {t['value_ar'] if ar else t['value_en']}")
+            else:
+                parts.append(("مقيد بالسجل" if ar else "Limited to record") + f": {val}")
     filters = "; ".join(parts) or ("بدون" if ar else "None")
     test = (("تشمل بيانات الاختبار" if ar else "Includes test data") if params.get("include_test")
             else ("بيانات حية فقط" if ar else "Live data only (test data excluded)"))

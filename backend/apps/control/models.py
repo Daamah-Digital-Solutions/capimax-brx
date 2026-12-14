@@ -108,7 +108,7 @@ class AuditLog(models.Model):
         APPROVE = "approve", _("Approved")
         REJECT = "reject", _("Rejected")
         REQUEST = "request", _("Requested approval")
-        EXECUTE = "execute", _("Executed")
+        EXECUTE = "execute", _("Execution failed")   # an approved request whose execution failed
         VIEW_DOCUMENT = "view_document", _("Viewed document")
         DOWNLOAD_DOCUMENT = "download_document", _("Downloaded document")
         VIEW_SENSITIVE = "view_sensitive", _("Viewed sensitive data")
@@ -204,7 +204,7 @@ class ControlJob(models.Model):
         RECONCILIATION = "reconciliation", _("Reconciliation")
         ARCHIVE_DOCUMENTS = "archive_documents", _("Document archiving")
         FUNDING_PACK = "funding_pack", _("Funding pack")
-        APPROVED_REPORT = "approved_report", _("Approved report")
+        QUALITY = "quality", _("Data-quality check")
 
     class Status(models.TextChoices):
         QUEUED = "queued", _("Queued")
@@ -573,6 +573,41 @@ class Snapshot(models.Model):
         ordering = ("-as_of",)
 
 
+class QualityRun(models.Model):
+    """M14-C2: the data-quality checks as they stood at one moment — kept every day and whenever
+    staff re-run them, so the effect of a correction shows as a count going down over time."""
+
+    class Kind(models.TextChoices):
+        DAILY = "daily", _("Daily")
+        MANUAL = "manual", _("Run by staff")
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    at = models.DateTimeField(db_index=True)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.DAILY)
+    run_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    include_test = models.BooleanField(default=False)
+    # {"checks", "passing", "failing", "unavailable", "records_to_fix", "score"}
+    summary = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ("-at",)
+
+
+class QualityResult(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    run = models.ForeignKey(QualityRun, on_delete=models.CASCADE, related_name="results")
+    code = models.CharField(max_length=40, db_index=True)
+    group = models.CharField(max_length=12)
+    dataset = models.CharField(max_length=40)
+    severity = models.CharField(max_length=8)
+    records = models.IntegerField(null=True, blank=True)   # None: the source held no records — not measurable
+    failing = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("run", "code")
+        constraints = [models.UniqueConstraint(fields=("run", "code"), name="control_quality_result_once")]
+
+
 class SnapshotRow(models.Model):
     class Subject(models.TextChoices):
         BALANCE = "balance", _("Wallet balance")
@@ -702,7 +737,8 @@ class DataDictionaryEntry(models.Model):
     module = models.CharField(max_length=4, blank=True, default="", db_index=True)
     dataset = models.CharField(max_length=40, blank=True, default="", db_index=True)
     data_category = models.CharField(max_length=16, blank=True, default="")  # general | numbers | personal | …
-    # A definition edited/approved in the panel is kept when the registry is re-seeded.
+    # A definition edited in the panel is kept when the registry is re-seeded; a system change to an
+    # approved entry's text takes effect and withdraws the approval (history.seed_dictionary).
     definition_edited = models.BooleanField(default=False)
     owner_team = models.CharField(max_length=80, blank=True, default="")
     approved = models.BooleanField(default=False)

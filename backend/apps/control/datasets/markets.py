@@ -12,7 +12,7 @@ from apps.control.refs import ref, ref_for
 from apps.certificates.models import Certificate
 from apps.core.models import Profile
 from apps.distributions.models import Distribution, DistributionPayout
-from apps.family.models import FamilyAccount
+from apps.family.models import FamilyAccount, FamilyAccrual
 from apps.investments.models import Investment
 from apps.lp.models import LiquidityProvider, LPHolding, LPMarketListing, LPTransaction
 from apps.properties.models import Property
@@ -21,7 +21,8 @@ from apps.support.models import SupportTicket
 from apps.transfers.models import Beneficiary, EstateClaim, UnitTransfer
 
 from .base import Col, Dataset, Filter, register
-from .helpers import choices_of, hours_between, lp_name, property_names, ref_col, sub_count, sub_sum
+from .helpers import (PURCHASE_CHANNELS, bool_choices, choices_of, hours_between, lp_name, property_names, ref_col, sub_count,
+                      sub_sum)
 from .parties import (_HELD_VALUE, KYC_CHOICES, LP_HOLDING_OPEN, PRIMARY, SOLD, _invested_names, _names_ar,
                       lp_tx_test_source, offering_purchase)
 
@@ -188,7 +189,7 @@ class SecondaryDeals(Dataset):
             value=lambda o: ref(o.plan) if o.plan_id else ""),
         Col("plan", "Installment position", "مركز تقسيط", type="bool", annot=ExpressionWrapper(
             Q(plan__isnull=False), output_field=BooleanField()), default=False,
-            choices={"True": ("Installment position", "مركز تقسيط"), "False": ("Fully paid", "مدفوعة بالكامل")}),
+            choices=bool_choices(("Installment position", "مركز تقسيط"), ("Fully paid", "مدفوعة بالكامل"))),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(SecondaryMarketListing, "status")),
         Col("completed", "Executed", "تاريخ التنفيذ", type="datetime", field="completed_at"),
         Col("time_to_deal", "Time to execution (hours)", "زمن التنفيذ (ساعات)", type="number",
@@ -279,6 +280,11 @@ class LPDeals(Dataset):
         return LPMarketListing.objects.select_related("seller", "lp")
 
 
+# A broker's referral: a client invited, or a property brought for listing — and the owner's authorization of it
+LEAD_KINDS = {"client": ("Client", "عميل"), "property": ("Property", "عقار")}
+LEAD_AUTHORIZATION = {"none": ("Not yet", "لم يُطلب بعد"), "requested": ("Sent to the owner", "أُرسل إلى المالك"),
+                      "uploaded": ("Signed authorization uploaded", "رُفع التفويض الموقّع"),
+                      "confirmed": ("Confirmed by the owner", "أكّده المالك")}
 # Entries that take money out of a provider's account (everything else adds to it).
 LP_OUT = ["withdrawal", "purchase"]
 # The entries a provider's balance is made of: the completed ones, and a withdrawal that took the money when it
@@ -310,12 +316,15 @@ class LPTransactions(Dataset):
             When(tx_type__in=LP_OUT, then=Value("out")), default=Value("in"), output_field=CharField()),
             choices={"in": ("Money in", "وارد"), "out": ("Money out", "صادر")}),
         Col("amount", "Amount", "المبلغ", type="money", field="amount"),
+        # Only the entries the balance is made of (LP_COUNTED): a pending or failed deposit and a failed
+        # withdrawal moved nothing, so money in less money out over a provider is its balance.
         Col("money_in", "Money in (USD)", "الوارد (دولار)", type="money", agg="sum", annot=Case(
-            When(tx_type__in=LP_OUT, then=Value(0)), default=F("amount"), output_field=MONEY)),
+            When(LP_COUNTED & ~Q(tx_type__in=LP_OUT), then=F("amount")), default=Value(0), output_field=MONEY)),
         Col("money_out", "Money out (USD)", "الصادر (دولار)", type="money", agg="sum", annot=Case(
-            When(tx_type__in=LP_OUT, then=F("amount")), default=Value(0), output_field=MONEY)),
+            When(LP_COUNTED & Q(tx_type__in=LP_OUT), then=F("amount")), default=Value(0), output_field=MONEY)),
         Col("net", "Net (USD)", "الصافي (دولار)", type="money", agg="sum", default=False, annot=Case(
-            When(tx_type__in=LP_OUT, then=-F("amount")), default=F("amount"), output_field=MONEY),
+            When(LP_COUNTED & Q(tx_type__in=LP_OUT), then=-F("amount")), When(LP_COUNTED, then=F("amount")),
+            default=Value(0), output_field=MONEY),
             description_en="Money in less money out.", description_ar="الوارد ناقص الصادر."),
         Col("currency", "Currency", "العملة", field="currency"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(LPTransaction, "status")),
@@ -547,7 +556,10 @@ class EstateClaims(Dataset):
             link=("investor", "holder_id")),
         Col("claimant", "Claimant", "المطالب", field="claimant__email", category="personal",
             link=("investor", "claimant_id")),
-        Col("certificate", "Death certificate no.", "رقم شهادة الوفاة", field="certificate_number", category="id_documents"),
+        # the number the claimant quoted: the holder's beneficiary designation certificate (CPB-…), not the death
+        # certificate — that is the uploaded file
+        Col("certificate", "Beneficiary certificate no.", "رقم شهادة المستفيدين", field="certificate_number",
+            category="personal"),
         Col("date_of_death", "Date of death", "تاريخ الوفاة", type="date", field="date_of_death", category="personal"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=CLAIM_STATUS),
         Col("decided", "Decided", "تاريخ القرار", type="datetime", field="decided_at"),
@@ -609,7 +621,12 @@ class FamilyAccounts(Dataset):
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(FamilyAccount, "status")),
         Col("access", "Access", "الصلاحية", type="status", field="access_level", choices=choices_of(FamilyAccount, "access_level")),
         Col("allocation", "Returns allocated %", "نسبة العوائد المخصصة %", type="percent", field="allocated_returns_percent"),
-        Col("transferred", "Transferred (USD)", "المحول (دولار)", type="money", field="total_transferred", agg="sum"),
+        # From the records, not the account's stored running total (which a withdrawal of set-aside returns
+        # overwrites): what was delivered to the member plus the set-aside returns withdrawn for them.
+        Col("transferred", "Transferred (USD)", "المحول (دولار)", type="money", agg="sum", annot=ExpressionWrapper(
+            sub_sum(UnitTransfer, "family_account", "amount", status="delivered")
+            + sub_sum(FamilyAccrual, "family_account", "amount_usd", q=~Q(withdrawal__status="failed"),
+                      entry_type="withdrawal"), output_field=DecimalField(max_digits=20, decimal_places=2))),
         Col("transfers", "Transfers", "التحويلات", type="int", annot=sub_count(UnitTransfer, "family_account")),
     ]
     filters = [Filter("status", "Status", "الحالة", "multi", field="status", choices=choices_of(FamilyAccount, "status"))]
@@ -661,7 +678,7 @@ class PendingCertificates(Dataset):
         Col("property", "Property", "العقار", field="property__name", link=("property", "property_id")),
         Col("units", "Units", "الوحدات", type="int", field="token_amount", agg="sum"),
         Col("value", "Value (USD)", "القيمة (دولار)", type="money", field="amount_invested", agg="sum"),
-        Col("channel", "Channel", "القناة", type="status", field="payment_method"),
+        Col("channel", "Channel", "القناة", type="status", field="payment_method", choices=PURCHASE_CHANNELS),
     ]
     filters = []
 
@@ -820,7 +837,7 @@ class BrokerLeads(Dataset):
     default_sort = "-created_at"
     columns = [
         Col("broker", "Broker", "الوسيط", field="broker__contact_name", category="personal", link=("broker", "broker_id")),
-        Col("kind", "Type", "النوع", type="status", field="kind", choices=choices_of(BrokerLead, "kind")),
+        Col("kind", "Type", "النوع", type="status", field="kind", choices=LEAD_KINDS),
         Col("name", "Name", "الاسم", field="name", category="personal"),
         Col("email", "Email", "البريد الإلكتروني", type="email", field="email", category="personal"),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(BrokerLead, "status")),
@@ -828,7 +845,7 @@ class BrokerLeads(Dataset):
             link=("property", "property_id")),
         Col("date", "Referred on", "تاريخ الإحالة", type="datetime", field="created_at"),
         Col("authorization", "Owner authorization", "تفويض المالك", type="status", field="authorization",
-            choices=choices_of(BrokerLead, "authorization"), default=False),
+            choices=LEAD_AUTHORIZATION, default=False),
         # M06-C2: what a referred property produced once listed — units sold from its offering and their value
         Col("units_sold", "Units sold", "الوحدات المباعة", type="int", agg="sum",
             annot=sub_sum(Investment, "property", "token_amount", out=IntegerField(), on="property_id",

@@ -88,18 +88,18 @@ class HistoryTests(TestCase):
         e = DataDictionaryEntry.objects.get(key="kpi.k-07")
         self.assertIn("Primary", e.name_en)
         self.assertTrue(e.method_ar)
-        self.assertEqual(client(self.cs).patch(f"/api/control/dictionary/{e.pk}/", {"owner_team": "Finance"},
+        self.assertEqual(client(self.cs).patch(f"/api/control/dictionary/{e.pk}/", {"owner_team": "finance"},
                                                format="json").status_code, 403)
         c = client(self.ops)
-        out = c.patch(f"/api/control/dictionary/{e.pk}/", {"owner_team": "Finance", "definition_en": "Agreed text."},
+        out = c.patch(f"/api/control/dictionary/{e.pk}/", {"owner_team": "finance", "definition_en": "Agreed text."},
                       format="json").json()
-        self.assertEqual((out["owner_team"], out["definition_edited"]), ("Finance", True))
+        self.assertEqual((out["owner_team"], out["owner_team_ar"], out["definition_edited"]), ("finance", "المالية", True))
         self.assertEqual(client(self.ops).post(f"/api/control/dictionary/{e.pk}/approve/").status_code, 403)
         ap = client(self.fin).post(f"/api/control/dictionary/{e.pk}/approve/").json()
         self.assertTrue(ap["approved"])
         history.seed_dictionary()                                              # re-seed keeps edits
         e.refresh_from_db()
-        self.assertEqual((e.definition_en, e.owner_team, e.approved), ("Agreed text.", "Finance", True))
+        self.assertEqual((e.definition_en, e.owner_team, e.approved), ("Agreed text.", "finance", True))
         # editing an approved definition withdraws the approval
         out = c.patch(f"/api/control/dictionary/{e.pk}/", {"definition_en": "Changed again."}, format="json").json()
         self.assertFalse(out["approved"])

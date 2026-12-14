@@ -46,6 +46,8 @@ EXCLUDED = {
     "control.controljob",
     "control.snapshot",
     "control.snapshotrow",
+    "control.qualityrun",
+    "control.qualityresult",
     "control.paymentevent",
     "control.reconciliationrun",
     "control.datadictionaryentry",

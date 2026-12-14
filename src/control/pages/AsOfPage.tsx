@@ -18,20 +18,45 @@ import type { Drill } from "../types";
 interface AsOfRes {
   date: string;
   available: boolean;
-  snapshot: { id: string; as_of: string; kind: string } | null;
+  /** the scheduled run taken just after the day ended — the figures at its close */
+  is_close?: boolean;
+  snapshot: { id: string; as_of: string; kind: string; reconstructed?: boolean; close_day?: string } | null;
   reason_en?: string;
   reason_ar?: string;
-  subjects: { subject: string; en: string; ar: string; records: number; parties: number; units: string | number | null; amount: string | number | null; drill: Drill }[];
+  note_en?: string;
+  note_ar?: string;
+  first_day?: string | null;
+  subjects: {
+    subject: string;
+    en: string;
+    ar: string;
+    /** false: this snapshot could not hold this kind of record — unavailable, never zero (M14-C3) */
+    available?: boolean;
+    records: number | null;
+    parties: number | null;
+    units: string | number | null;
+    amount: string | number | null;
+    /** wallet balances: what they held for withdrawals not yet paid out (part of the balance) */
+    reserved?: string | number | null;
+    /** false: a rebuilt snapshot cannot know the reservations — unavailable, not zero */
+    reserved_kept?: boolean;
+    drill: Drill | null;
+  }[];
 }
 
 interface SnapList {
-  month_ends: { date: string; snapshot: string; as_of: string }[];
+  month_ends: { date: string; snapshot: string; as_of: string; reconstructed?: boolean }[];
   first: string | null;
+  /** the first day whose close is kept (a run just after midnight closes the day before) */
+  first_day?: string | null;
   latest: {
     id: string;
     as_of: string;
     kind: string;
-    totals: Partial<Record<"rows" | "arrears" | "balances" | "reserved" | "lp_balances" | "arrears_count" | "holdings_units" | "holdings_value", string | number>>;
+    close_day?: string;
+    holds_close?: boolean;
+    reconstructed?: boolean;
+    totals: Partial<Record<"rows" | "live_rows" | "arrears" | "balances" | "reserved" | "lp_balances" | "arrears_count" | "holdings_units" | "holdings_value", string | number | null>>;
   }[];
 }
 
@@ -79,13 +104,13 @@ export default function AsOfPage() {
   };
 
   const r = res.data;
-  const firstDate = snaps.data?.first ? isoDate(new Date(snaps.data.first)) : undefined;
+  const firstDate = snaps.data?.first_day ?? (snaps.data?.first ? isoDate(new Date(snaps.data.first)) : undefined);
 
   return (
     <div>
       <PageHeader
-        code="M14"
-        title={L("Figures as of a date", "الأرقام في تاريخ مرجعي")}
+        code="M14-S3"
+        title={L("Reports as of a reference date", "التقارير بتاريخ مرجعي")}
         intro={L(
           "See balances, arrears, holdings and reservations exactly as they stood at the close of any past day — read from the stored daily snapshots, never recalculated from today's data.",
           "اعرض الأرصدة والمتأخرات والحيازات والحجوزات كما كانت بالضبط عند إقفال أي يوم سابق — تُقرأ من اللقطات اليومية المحفوظة ولا يُعاد حسابها من بيانات اليوم.",
@@ -96,7 +121,7 @@ export default function AsOfPage() {
             <Button size="sm" variant="outline" className="gap-1.5" asChild>
               <Link to="/control/history/approved">
                 <History className="h-4 w-4" />
-                {L("Approved reports", "التقارير المعتمدة")}
+                {L("Approved reports archive", "أرشيف التقارير المعتمدة")}
               </Link>
             </Button>
             {canSnap && (
@@ -167,16 +192,32 @@ export default function AsOfPage() {
         <div>
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-cc-mist-500">
             <CalendarClock className="h-4 w-4 text-cc-green-500" />
-            {L("As of the close of", "كما في إقفال")} <span className="font-semibold text-cc-ink-900">{fmtDate(r.date)}</span>
+            {r.is_close ? L("As of the close of", "كما في إقفال") : L("As of", "كما في")}{" "}
+            <span className="font-semibold text-cc-ink-900">{fmtDate(r.date)}</span>
             <span>·</span>
-            {L("snapshot", "اللقطة")} <span>{fmtDateTime(r.snapshot.as_of)}</span>
+            {L("snapshot taken", "اللقطة أُخذت")} <span>{fmtDateTime(r.snapshot.as_of)}</span>
             <span className="rounded-full bg-cc-mist-100 px-2 py-0.5 text-[10px]">
               {KIND[r.snapshot.kind] ? L(KIND[r.snapshot.kind][0], KIND[r.snapshot.kind][1]) : r.snapshot.kind}
             </span>
+            {r.snapshot.reconstructed && (
+              <span className="rounded-full bg-cc-amber-100 px-2 py-0.5 text-[10px] text-cc-amber-600">{L("Rebuilt from records", "أُعيد بناؤها من السجلات")}</span>
+            )}
           </div>
+          {r.note_en && (
+            <div
+              className={cn(
+                "mb-4 flex items-start gap-2 rounded-xl border px-4 py-3 text-xs",
+                r.is_close ? "border-cc-mist-200 bg-cc-mist-50 text-cc-mist-600" : "border-cc-amber-600/25 bg-cc-amber-100/60 text-cc-amber-600",
+              )}
+            >
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{L(r.note_en, r.note_ar ?? r.note_en)}</span>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {r.subjects.map((s) => {
-              const to = s.records ? drillPath(s.drill, `${pick(s)} · ${fmtDate(r.date)}`) : null;
+              const off = s.available === false;
+              const to = !off && s.records && s.drill ? drillPath(s.drill, `${pick(s)} · ${fmtDate(r.date)}`) : null;
               const units = toNum(s.units);
               const body = (
                 <>
@@ -184,15 +225,22 @@ export default function AsOfPage() {
                     <div className="text-[12.5px] font-medium text-cc-mist-500">{pick(s)}</div>
                     {to && <ArrowUpRight className="h-4 w-4 text-cc-mist-300 transition group-hover:text-cc-green-500 rtl:-scale-x-100" />}
                   </div>
-                  <div className="mt-2 text-2xl font-semibold tabular-nums text-cc-ink-900" dir="ltr" style={{ textAlign: "start" }}>
-                    {s.amount === null || s.amount === undefined ? "—" : fmtMoney(s.amount, true)}
-                  </div>
+                  {off ? (
+                    <div className="mt-2" title={L("This snapshot could not hold these records — unavailable, not zero.", "هذه اللقطة لا يمكنها حفظ هذه السجلات — غير متاحة وليست صفراً.")}>
+                      <div className="text-lg font-semibold text-cc-mist-400">{L("Unavailable", "غير متاح")}</div>
+                      <div className="mt-1 text-[11px] text-cc-mist-400">{L("Not zero — this snapshot could not hold them.", "ليست صفراً — هذه اللقطة لا يمكنها حفظها.")}</div>
+                    </div>
+                  ) : (
+                    <div className="mt-2 text-2xl font-semibold tabular-nums text-cc-ink-900" dir="ltr" style={{ textAlign: "start" }}>
+                      {s.amount === null || s.amount === undefined ? (s.records === 0 ? fmtMoney(0, true) : "—") : fmtMoney(s.amount, true)}
+                    </div>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-cc-mist-500">
                     <span>
-                      <b className="font-medium tabular-nums text-cc-mist-700">{countLabel(s.records, ["record", "records"], AR_RECORDS)}</b>
+                      <b className="font-medium tabular-nums text-cc-mist-700">{off ? "—" : countLabel(s.records ?? 0, ["record", "records"], AR_RECORDS)}</b>
                     </span>
                     <span>
-                      <b className="tabular-nums text-cc-mist-700">{fmtNumber(s.parties)}</b> {L("parties", "طرف")}
+                      <b className="tabular-nums text-cc-mist-700">{off ? "—" : fmtNumber(s.parties ?? 0)}</b> {L("parties", "طرف")}
                     </span>
                     {units !== null && units !== 0 && (
                       <span>
@@ -200,6 +248,18 @@ export default function AsOfPage() {
                       </span>
                     )}
                   </div>
+                  {s.subject === "balance" && !off && s.reserved_kept !== undefined && (
+                    <div className="mt-1.5 text-[11px] text-cc-mist-500">
+                      {s.reserved_kept ? (
+                        <>
+                          {L("of which held for withdrawals", "منها محجوز لطلبات سحب")}{" "}
+                          <b className="tabular-nums text-cc-mist-700" dir="ltr">{fmtMoney(s.reserved ?? 0, true)}</b>
+                        </>
+                      ) : (
+                        L("Held for withdrawals: unavailable — a rebuilt snapshot cannot know it.", "المحجوز لطلبات السحب: غير متاح — اللقطة المعاد بناؤها لا تعرفه.")
+                      )}
+                    </div>
+                  )}
                 </>
               );
               return to ? (
@@ -233,24 +293,47 @@ export default function AsOfPage() {
               </thead>
               <tbody className="divide-y divide-cc-mist-100">
                 {snaps.data.latest.map((s) => {
-                  // A snapshot taken in the early morning holds the close of the previous day.
-                  const t = new Date(s.as_of);
-                  if (t.getUTCHours() < 12) t.setUTCDate(t.getUTCDate() - 1);
-                  const day = isoDate(t);
+                  // the day whose close the snapshot holds (a run just after midnight closes the day before)
+                  let day = s.close_day;
+                  if (!day) {
+                    const t = new Date(s.as_of);
+                    if (s.kind !== "manual" && t.getUTCHours() < 12) t.setUTCDate(t.getUTCDate() - 1);
+                    day = isoDate(t);
+                  }
                   return (
                     <tr key={s.id} className="hover:bg-cc-green-50/60">
                       <td className="whitespace-nowrap px-4 py-2 tabular-nums" style={{ textAlign: "start" }}>
                         {fmtDateTime(s.as_of)}
                       </td>
-                      <td className="px-4 py-2">{KIND[s.kind] ? L(KIND[s.kind][0], KIND[s.kind][1]) : s.kind}</td>
-                      <td className="px-4 py-2 text-end tabular-nums" dir="ltr">{fmtNumber(s.totals?.rows)}</td>
+                      <td className="px-4 py-2">
+                        {KIND[s.kind] ? L(KIND[s.kind][0], KIND[s.kind][1]) : s.kind}
+                        {s.reconstructed && <span className="ms-1.5 text-[11px] text-cc-amber-600">{L("· rebuilt", "· أُعيد بناؤها")}</span>}
+                        {s.kind !== "manual" && day && (
+                          <div className="text-[11px] text-cc-mist-400">
+                            {s.holds_close === false
+                              ? L(`Reading on ${fmtDate(day)}, not a close (taken late)`, `قراءة يوم ${fmtDate(day)}، ليست إقفالاً (أُخذت متأخرة)`)
+                              : L(`Close of ${fmtDate(day)}`, `إقفال ${fmtDate(day)}`)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-end tabular-nums" dir="ltr">{fmtNumber(s.totals?.live_rows ?? s.totals?.rows)}</td>
                       <td className="px-4 py-2 text-end tabular-nums" dir="ltr">{fmtMoney(s.totals?.balances)}</td>
                       <td className="px-4 py-2 text-end tabular-nums" dir="ltr">{fmtMoney(s.totals?.arrears)}</td>
                       <td className="px-4 py-2 text-end tabular-nums" dir="ltr">{fmtMoney(s.totals?.holdings_value)}</td>
                       <td className="px-4 py-2 text-end">
-                        <button className="text-xs text-cc-green-700 hover:underline" onClick={() => show(day > today ? today : day)}>
-                          {L("Open", "فتح")}
-                        </button>
+                        {s.holds_close === false ? (
+                          // a late reading is not any day's close: open its own records, not another snapshot
+                          <Link
+                            className="text-xs text-cc-green-700 hover:underline"
+                            to={drillPath({ dataset: "snapshot_rows", params: { pin: { snapshot_id: s.id } } } as Drill, `${L("Reading", "قراءة")} · ${fmtDateTime(s.as_of)}`) ?? "#"}
+                          >
+                            {L("Open its records", "فتح سجلاتها")}
+                          </Link>
+                        ) : (
+                          <button className="text-xs text-cc-green-700 hover:underline" onClick={() => show(day > today ? today : day)}>
+                            {L("Open", "فتح")}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

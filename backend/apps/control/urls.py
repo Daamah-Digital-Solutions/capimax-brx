@@ -36,8 +36,10 @@ urlpatterns = [
     # Data quality & history (M14)
     path("quality/", history.QualityView.as_view()),
     path("quality/export/", history.QualityExportView.as_view()),
+    path("quality/record/", history.QualityRecordView.as_view()),
     path("dictionary/", history.DictionarySummaryView.as_view()),
     path("dictionary/seed/", history.DictionarySeedView.as_view()),
+    path("dictionary/approve/", history.DictionaryBulkApproveView.as_view()),
     path("dictionary/<int:pk>/", history.DictionaryEntryView.as_view()),
     path("dictionary/<int:pk>/approve/", history.DictionaryApproveView.as_view()),
     path("history/as-of/", history.AsOfView.as_view()),

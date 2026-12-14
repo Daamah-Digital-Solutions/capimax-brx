@@ -5,7 +5,7 @@ import { BadgeCheck, BookOpen, Database, Gauge, Pencil, RefreshCw, ShieldCheck, 
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { capi, errorMessage } from "../api";
@@ -25,6 +25,13 @@ interface Summary {
   approved: number;
   without_owner: number;
   last_update: string | null;
+  teams: Team[];
+}
+
+interface Team {
+  code: string;
+  en: string;
+  ar: string;
 }
 
 interface Entry {
@@ -45,6 +52,8 @@ interface Entry {
   dataset: string;
   data_category: string;
   owner_team: string;
+  owner_team_en: string | null;
+  owner_team_ar: string | null;
   approved: boolean;
   definition_edited: boolean;
   approved_by: string | null;
@@ -67,9 +76,9 @@ const CATEGORY: Record<string, [string, string]> = {
 
 type View = "all" | "kpi" | "dataset" | "field" | "pending";
 
-/** M14-S2 / DF-20: the approved meaning, source and calculation of every data source, field and KPI. */
+/** M14-S1 / DF-20: the approved meaning, source and calculation of every data source, field and KPI. */
 export default function DictionaryPage() {
-  const { L, can } = useControl();
+  const { L, can, lang } = useControl();
   const qc = useQueryClient();
   const [view, setView] = useState<View>("all");
   const [open, setOpen] = useState<{ id: string; refresh: () => void } | null>(null);
@@ -78,13 +87,20 @@ export default function DictionaryPage() {
   const canEdit = can("edit", "full") && can("numbers", "view");
   const canApprove = can("approve", "full");
   const [tableKey, setTableKey] = useState(0);
+  const [bulk, setBulk] = useState<{ params: QueryParams; count: number; selected: string[]; done: () => void } | null>(null);
 
+  // M14-C1/D: each entry opens with its meaning, source, calculation, update and owning team in the reader's
+  // language — the columns the dictionary download carries (others can be added from the column picker).
+  const columns =
+    lang === "ar"
+      ? ["kind", "key", "module", "name_ar", "definition_ar", "source_ar", "method_ar", "refresh_ar", "owner_team", "approved"]
+      : ["kind", "key", "module", "name_en", "definition_en", "source", "method", "refresh", "owner_team", "approved"];
   const initial: QueryParams =
     view === "kpi" || view === "dataset" || view === "field"
-      ? { filters: { kind: [view] } }
+      ? { filters: { kind: [view] }, columns }
       : view === "pending"
-        ? { filters: { approved: false } }
-        : {};
+        ? { filters: { approved: false }, columns }
+        : { columns };
 
   const seed = async () => {
     setSeeding(true);
@@ -111,18 +127,18 @@ export default function DictionaryPage() {
   return (
     <div>
       <PageHeader
-        code="M14"
-        title={L("Data & KPI dictionary", "قاموس البيانات والمؤشرات")}
+        code="M14-S1"
+        title={L("Data dictionary", "دليل البيانات")}
         intro={L(
-          "One approved meaning for every data source, field and KPI: what it is, where it comes from, how it is calculated, when it updates and which team owns it. Editing a definition sends it back for approval.",
-          "معنى معتمد واحد لكل مصدر بيانات وحقل ومؤشر: ما هو، ومن أين يأتي، وكيف يُحسب، ومتى يتحدث، وأي فريق مسؤول عنه. تعديل أي تعريف يعيده للاعتماد.",
+          "One approved meaning for every data source, field and KPI: what it is, where it comes from, how it is calculated, when it updates and which team owns it. Changing a definition or its team sends it back for approval.",
+          "معنى معتمد واحد لكل مصدر بيانات وحقل ومؤشر: ما هو، ومن أين يأتي، وكيف يُحسب، ومتى يتحدث، وأي فريق مسؤول عنه. تغيير التعريف أو فريقه يعيده للاعتماد.",
         )}
         actions={
           <>
             <Button size="sm" variant="outline" className="gap-1.5" asChild>
               <Link to="/control/quality">
                 <ShieldCheck className="h-4 w-4" />
-                {L("Data quality", "جودة البيانات")}
+                {L("Data quality dashboard", "لوحة جودة البيانات")}
               </Link>
             </Button>
             {canEdit && (
@@ -175,7 +191,7 @@ export default function DictionaryPage() {
       )}
 
       <DataTable
-        key={`${view}:${tableKey}`}
+        key={`${view}:${tableKey}:${lang}`}
         dataset="dictionary"
         initial={initial}
         title={L("Dictionary entries", "بنود القاموس")}
@@ -194,11 +210,52 @@ export default function DictionaryPage() {
             {canEdit || canApprove ? L("Open", "فتح") : L("View", "عرض")}
           </Button>
         )}
+        bulkActions={
+          canApprove
+            ? ({ params, total, selected, clear }) =>
+                total > 0 ? (
+                  <Button
+                    size="sm"
+                    className="h-9 gap-1.5 bg-cc-green-700 hover:bg-cc-green-700"
+                    onClick={() =>
+                      setBulk({
+                        params,
+                        count: selected.length || total,
+                        selected,
+                        done: () => {
+                          clear();
+                          setTableKey((k) => k + 1);
+                        },
+                      })
+                    }
+                  >
+                    <BadgeCheck className="h-4 w-4" />
+                    <span className="hidden md:inline">
+                      {selected.length
+                        ? L(`Approve selected (${fmtNumber(selected.length)})`, `اعتماد المحدد (${fmtNumber(selected.length)})`)
+                        : L(`Approve all shown (${fmtNumber(total)})`, `اعتماد كل المعروض (${fmtNumber(total)})`)}
+                    </span>
+                  </Button>
+                ) : null
+            : undefined
+        }
       />
+
+      {bulk && (
+        <BulkApproveDialog
+          bulk={bulk}
+          onDone={() => {
+            bulk.done();
+            qc.invalidateQueries({ queryKey: ["control", "dictionary-summary"] });
+          }}
+          onClose={() => setBulk(null)}
+        />
+      )}
 
       {open && (
         <EntryDialog
           id={open.id}
+          teams={d?.teams ?? []}
           canEdit={canEdit}
           canApprove={canApprove}
           onChanged={() => {
@@ -250,14 +307,88 @@ function Tile({
   );
 }
 
+function BulkApproveDialog({
+  bulk,
+  onDone,
+  onClose,
+}: {
+  bulk: { params: QueryParams; count: number; selected: string[] };
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const { L } = useControl();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {};
+      if (bulk.selected.length) body.ids = bulk.selected;
+      else {
+        if (bulk.params.filters) body.filters = bulk.params.filters;
+        if (bulk.params.q) body.q = bulk.params.q;
+      }
+      const r = await capi<{ approved: number }>("/dictionary/approve/", { body });
+      toast.success(
+        L(
+          `${fmtNumber(r.approved)} definitions approved`,
+          `تم اعتماد ${countLabel(r.approved, ["definition", "definitions"], ["تعريف واحد", "تعريفين", "تعريفات", "تعريفاً", "تعريف"])}`,
+        ),
+      );
+      onDone();
+      onClose();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{L("Approve definitions", "اعتماد التعريفات")}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-cc-ink-900">
+          {bulk.selected.length
+            ? L(
+                `You are approving the ${fmtNumber(bulk.count)} entries you selected.`,
+                `ستعتمد ${countLabel(bulk.count, ["entry", "entries"], ["البند المحدد", "البندين المحددين", "بنود محددة", "بنداً محدداً", "بند محدد"])}.`,
+              )
+            : L(
+                `You are approving every entry in this list as filtered (${fmtNumber(bulk.count)}).`,
+                `ستعتمد كل بنود هذه القائمة كما هي مصفّاة (${fmtNumber(bulk.count)}).`,
+              )}
+        </p>
+        <div className="rounded-lg border border-cc-amber-600/25 bg-cc-amber-100 px-3 py-2 text-xs text-cc-amber-600">
+          {L(
+            "Each approval records you and the time, in the audit log. Entries already approved, or without an owning team, are left as they are. A later change to a definition or its team withdraws its approval.",
+            "يُسجَّل كل اعتماد باسمك ووقته في سجل التدقيق. البنود المعتمدة سابقاً أو التي بلا فريق مسؤول تبقى كما هي. وأي تغيير لاحق في التعريف أو فريقه يسحب اعتماده.",
+          )}
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            {L("Cancel", "إلغاء")}
+          </Button>
+          <Button className="gap-1.5 bg-cc-green-700 hover:bg-cc-green-700" onClick={go} disabled={busy}>
+            <BadgeCheck className="h-4 w-4" />
+            {L("Approve", "اعتماد")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function EntryDialog({
   id,
+  teams,
   canEdit,
   canApprove,
   onChanged,
   onClose,
 }: {
   id: string;
+  teams: Team[];
   canEdit: boolean;
   canApprove: boolean;
   onChanged: () => void;
@@ -279,7 +410,7 @@ function EntryDialog({
   const save = async () => {
     if (!e) return;
     const patch: Record<string, string> = {};
-    if (form.owner_team.trim() !== e.owner_team) patch.owner_team = form.owner_team.trim();
+    if (form.owner_team !== e.owner_team) patch.owner_team = form.owner_team;
     if (form.definition_en.trim() !== e.definition_en) patch.definition_en = form.definition_en.trim();
     if (form.definition_ar.trim() !== e.definition_ar) patch.definition_ar = form.definition_ar.trim();
     if (!Object.keys(patch).length) {
@@ -290,8 +421,8 @@ function EntryDialog({
     try {
       await capi<Entry>(`/dictionary/${encodeURIComponent(id)}/`, { method: "PATCH", body: patch });
       toast.success(
-        e.approved && (patch.definition_en !== undefined || patch.definition_ar !== undefined)
-          ? L("Saved — the changed definition now needs a fresh approval", "تم الحفظ — التعريف المعدّل يحتاج اعتماداً جديداً")
+        e.approved
+          ? L("Saved — the changed entry now needs a fresh approval", "تم الحفظ — البند المعدّل يحتاج اعتماداً جديداً")
           : L("Saved", "تم الحفظ"),
       );
       setEditing(false);
@@ -355,12 +486,23 @@ function EntryDialog({
                 <Field label={L("Definition (Arabic)", "التعريف (عربي)")}>
                   <Textarea dir="rtl" rows={3} value={form.definition_ar} onChange={(ev) => setForm({ ...form, definition_ar: ev.target.value })} />
                 </Field>
-                <Field label={L("Owning team", "الفريق المسؤول")} hint={L("e.g. Finance, Operations, Compliance", "مثال: المالية، العمليات، الامتثال")}>
-                  <Input value={form.owner_team} maxLength={80} onChange={(ev) => setForm({ ...form, owner_team: ev.target.value })} />
+                <Field label={L("Owning team", "الفريق المسؤول")}>
+                  <Select value={form.owner_team || undefined} onValueChange={(v) => setForm({ ...form, owner_team: v })}>
+                    <SelectTrigger>
+                      <SelectValue placeholder={L("Choose a team…", "اختر فريقاً…")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {teams.map((t) => (
+                        <SelectItem key={t.code} value={t.code}>
+                          {L(t.en, t.ar)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 {e.approved && (
                   <div className="rounded-lg border border-cc-amber-600/25 bg-cc-amber-100 px-3 py-2 text-xs text-cc-amber-600">
-                    {L("Changing a definition withdraws its approval until it is approved again.", "تغيير التعريف يسحب اعتماده إلى أن يُعتمد من جديد.")}
+                    {L("Changing the definition or its team withdraws its approval until it is approved again.", "تغيير التعريف أو فريقه يسحب اعتماده إلى أن يُعتمد من جديد.")}
                   </div>
                 )}
                 {tooShort && <div className="text-xs text-cc-red-600">{L("Each definition needs at least a few words.", "كل تعريف يحتاج بضع كلمات على الأقل.")}</div>}
@@ -374,7 +516,11 @@ function EntryDialog({
                 <Item label={L("Calculation", "طريقة الحساب")}>{(lang === "ar" ? e.method_ar || e.method : e.method) || "—"}</Item>
                 <Item label={L("Update", "التحديث")}>{(lang === "ar" ? e.refresh_ar || e.refresh : e.refresh) || "—"}</Item>
                 <Item label={L("Owning team", "الفريق المسؤول")}>
-                  {e.owner_team || <span className="text-cc-amber-600">{L("Not assigned yet", "لم يُحدد بعد")}</span>}
+                  {e.owner_team ? (
+                    L(e.owner_team_en || e.owner_team, e.owner_team_ar || e.owner_team)
+                  ) : (
+                    <span className="text-cc-amber-600">{L("Not assigned yet", "لم يُحدد بعد")}</span>
+                  )}
                 </Item>
                 {e.dataset && (
                   <Item label={L("Data source", "مصدر البيانات")}>
@@ -404,7 +550,7 @@ function EntryDialog({
             {e && canEdit && !editing && (
               <Button variant="outline" className="gap-1.5" onClick={startEdit} disabled={busy}>
                 <Pencil className="h-4 w-4" />
-                {L("Edit definition", "تعديل التعريف")}
+                {L("Edit definition or team", "تعديل التعريف أو الفريق")}
               </Button>
             )}
           </div>

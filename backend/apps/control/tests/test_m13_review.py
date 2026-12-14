@@ -203,7 +203,7 @@ class ScheduleNoticeTests(M13Base):
         self.assertEqual(ControlJob.objects.filter(kind="scheduled_report").count(), 0)
         self.assertEqual(sorted(m.to[0] for m in mail.outbox), ["fin@ex.com", "gm@ex.com"])
         self.assertIn("paused", mail.outbox[0].subject.lower())
-        self.assertTrue(AuditLog.objects.filter(target_type="control.schedule", target_id=str(s.pk)).exists())
+        self.assertTrue(AuditLog.objects.filter(target_type="control.reportschedule", target_id=str(s.pk)).exists())
 
 
 class PartyScopeTests(M13Base):

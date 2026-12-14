@@ -17,7 +17,12 @@ DF-04 — client money separated from platform revenue.
                   money a second time and has no "outstanding" balance of its own.
 
 Every entry is dated with an immutable event time (minted / succeeded / credited / delivered /
-created) — never `updated_at` — so a closed period re-extracts to the same figures (P-04).
+created) — never `updated_at` — so a closed period re-extracts to the same figures as long as its
+records do not change. One later change does reach back: a purchase refunded to the wallet after
+its period loses the fee booked on its purchase date, and its payment's client money grows by that
+fee. A gateway refund, by contrast, is booked on its own date and never moves an earlier period.
+A change that reaches back is what an approved copy's comparison shows and a recorded correction
+explains (P-04, M14-C5).
 
 Each entry is keyed by (book, category, source record), so projecting the same record again
 updates its entry instead of adding one, and a record that stops qualifying (refunded,

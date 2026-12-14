@@ -20,6 +20,13 @@ from .base import Col, Dataset, Filter, register
 from .helpers import ZERO, choices_of, ref_col, sub_count, sub_sum
 from .parties import PERSON, PRIMARY, SOLD, offering_purchase
 
+# A property document's type, in both languages (the words are generic, so they are named here, not in AR)
+_DOC_AR = {"valuation": "تقييم", "legal": "قانوني", "insurance": "تأمين", "financial": "مالي",
+           "construction": "الإنشاء", "studies": "دراسات", "brochure": "كتيّب تعريفي",
+           "tokenization": "اتفاقية الترميز", "lease": "عقد الإيجار", "audit": "تدقيق العقد الذكي",
+           "diligence": "العناية الواجبة", "payment_plan": "خطة الدفع", "handover_terms": "شروط ما بعد التسليم"}
+DOC_TYPES = {k: (en, _DOC_AR.get(k, ar)) for k, (en, ar) in choices_of(PropertyDocument, "doc_type").items()}
+
 
 # A8: the register's sales figures count REAL investors only, like every KPI (test accounts are
 # excluded by default); units taken by test accounts are shown in their own column, so
@@ -166,7 +173,7 @@ class Projects(Dataset):
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Project, "status")),
         Col("value", "Project value (USD)", "قيمة المشروع (دولار)", type="money", field="total_value_usd", agg="sum"),
         Col("completion", "Completion %", "نسبة الإنجاز %", type="percent", field="completion_percent"),
-        Col("properties", "Properties", "العقارات", type="int", annot=sub_count(Property, "project")),
+        Col("properties", "Properties", "العقارات", type="int", annot=sub_count(Property, "project", is_test=False)),
         # C15: the same definition as on the properties list — units offered × unit price.
         Col("offering_value", "Offering value (USD)", "قيمة الطرح (دولار)", type="money", agg="sum",
             annot=sub_sum(Property, "project", ExpressionWrapper(F("token_price") * F("token_supply"),
@@ -226,7 +233,7 @@ class PropertyDocuments(Dataset):
         Col("property", "Property", "العقار", field="property__name", field_ar="property__name_ar",
             link=("property", "property_id")),
         Col("name", "Document", "المستند", field="name_en", field_ar="name"),
-        Col("type", "Type", "النوع", type="status", field="doc_type", choices=choices_of(PropertyDocument, "doc_type")),
+        Col("type", "Type", "النوع", type="status", field="doc_type", choices=DOC_TYPES),
         Col("date", "Date", "التاريخ", type="date", field="date"),
         Col("has_file", "File attached", "الملف مرفق", type="bool",
             annot=Case(When(Q(file="") & Q(url=""), then=Value(False)), default=Value(True),
@@ -235,7 +242,7 @@ class PropertyDocuments(Dataset):
     ]
     filters = [
         Filter("property", "Property", "العقار", "choice", field="property_id", choices=_property_choices),
-        Filter("type", "Type", "النوع", "multi", field="doc_type", choices=choices_of(PropertyDocument, "doc_type")),
+        Filter("type", "Type", "النوع", "multi", field="doc_type", choices=DOC_TYPES),
         Filter("no_file", "Listed without a file", "مدرج بلا ملف", "bool",
                apply=lambda qs, v: qs.filter(file="", url="") if v in (True, "true", "1") else qs),
     ]
@@ -264,7 +271,7 @@ class ConstructionPhases(Dataset):
         Col("end", "Due", "موعد الإنجاز", type="date", field="end_date"),
         Col("progress", "Progress %", "الإنجاز %", type="percent", field="progress"),
         Col("status", "Published status", "الحالة المعلنة", type="status", field="status",
-            choices=choices_of(PropertyPhase, "status"), default=False),
+            choices={**choices_of(PropertyPhase, "status"), "current": ("Current", "جارية")}, default=False),
         Col("token_price", "Unit price in this phase (USD)", "سعر الوحدة في هذه المرحلة (دولار)", type="money",
             field="token_price", default=False),
         Col("state", "State", "الحالة", type="status", annot=Case(

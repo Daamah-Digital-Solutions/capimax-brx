@@ -98,9 +98,11 @@ KPIS: list[Kpi] = [
         "count", Spec("investors", params={"filters": {"holder": True}}, mode="stock")),
     Kpi("K-05", "growth", "Active investors in period", "المستثمرون النشطون في الفترة",
         "Verified investors holding at least one unit at the end of the period, or who bought or sold "
-        "(primary, secondary or liquidity market) during it.",
+        "(primary, secondary or liquidity market) during it. For a period that has ended, the units held are "
+        "read from the closing snapshot of its last day; without one the figure is unavailable.",
         "المستثمرون الذين أكملوا التحقق ويملكون حصة واحدة على الأقل في نهاية الفترة، أو نفذوا عملية شراء أو "
-        "بيع (أولية أو في السوق الثانوي أو سوق السيولة) خلالها.", "count",
+        "بيع (أولية أو في السوق الثانوي أو سوق السيولة) خلالها. لفترة انتهت تُقرأ الحيازات من لقطة إقفال "
+        "يومها الأخير، ودونها يكون الرقم غير متاح.", "count",
         Spec("investors", mode="flow", period_filter="active")),
     Kpi("K-06", "growth", "Repeat purchase rate", "معدل تكرار الشراء",
         "Investors who bought more than once ÷ investors who bought at least once.",
@@ -392,6 +394,12 @@ def scope_missing(datasets) -> list:
     return sorted(out)
 
 
+def is_position(kpi) -> bool:
+    """E18: the KPI is the position NOW (a balance, an open list) — the period does not apply, so the
+    same figure read on another day is a different position, not a correction of the period."""
+    return kpi.num.mode == "stock"
+
+
 def spec_params(spec: Spec, period: dict | None, extra_filters: dict | None = None) -> dict:
     """The dataset query (filters + period) that the KPI counts — also its drill-down."""
     params = copy.deepcopy(spec.params)
@@ -495,6 +503,19 @@ def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
             restricted = restricted or pr
             parts.append({"en": en, "ar": ar, "value": pv, "drill": {"dataset": sp.dataset, "params": pp}})
             value = None if (value is None or pv is None) else value + pv
+    unavailable = None
+    if kpi.num.period_filter == "active" and period and period.get("to"):
+        from .datasets.base import _parse_dt
+        from .datasets.parties import holders_known
+
+        if not holders_known(_parse_dt(period["to"], end=True)):
+            # M14-C3: the units held at the period's end were never recorded — unavailable, not a
+            # smaller figure counting the traders alone
+            value = None
+            unavailable = (f"No closing snapshot holds the units held at the end of {period['to']} — the figure "
+                           "is unavailable, not the traders alone.",
+                           f"لا توجد لقطة إقفال تحفظ الحيازات في نهاية {period['to']} — الرقم غير متاح، وليس "
+                           "المتداولين وحدهم.")
     den_value = None
     if kpi.den is not None:
         den_value, _p, r2, _raw = eval_spec(kpi.den, grant, period, extra_filters)
@@ -507,6 +528,8 @@ def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
         "drill": {"dataset": kpi.num.dataset, "params": params},
         "computed_at": timezone.now().isoformat(),
     }
+    if unavailable and not restricted:
+        out["unavailable_en"], out["unavailable_ar"] = unavailable
     if kpi.den is not None and not restricted:
         nu, du = _spec_unit(kpi.num), _spec_unit(kpi.den)
         # Sums keep two decimals (units can be fractional); counts are whole.
@@ -547,8 +570,31 @@ def compute(kpi: Kpi, grant, period=None, compare=None, extra_filters=None):
     return out
 
 
+def edited_texts() -> dict:
+    """{KPI code: (English, Arabic)} of the definitions staff rewrote in the data dictionary and approved —
+    screens and files print these in place of the system's wording (DF-20: one approved meaning). A rewrite
+    still awaiting approval is not shown; the system's wording stays until it is approved."""
+    from .models import DataDictionaryEntry
+
+    rows = (DataDictionaryEntry.objects.filter(kind="kpi", definition_edited=True, approved=True)
+            .values_list("key", "definition_en", "definition_ar"))
+    return {key.split(".", 1)[1].upper(): (en, ar) for key, en, ar in rows}
+
+
+def shown(kpi: Kpi, texts: dict | None = None) -> dict:
+    """`definition()` as screens and files show it: the approved staff wording when there is one. `texts` is
+    `edited_texts()` read once for a list of KPIs."""
+    d = definition(kpi)
+    t = (edited_texts() if texts is None else texts).get(kpi.code)
+    if t:
+        d["definition_en"], d["definition_ar"] = t[0] or d["definition_en"], t[1] or d["definition_ar"]
+        d["definition_edited"] = True
+    return d
+
+
 def definition(kpi: Kpi):
-    """The data-dictionary entry of a KPI (DF-20 / G-04): definition, source, method."""
+    """The data-dictionary entry of a KPI (DF-20 / G-04): definition, source, method — the system's wording
+    (what the dictionary is seeded from; screens use `shown()`)."""
     ds = ds_base.get(kpi.num.dataset)
 
     def describe(spec: Spec, lang):

@@ -1,9 +1,9 @@
 // Shared pieces of the reports centre (M13): the library hook, a report's result view (tables,
 // grouped tables, KPI grids) and the export / save / approve action bar.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Loader2, Save, Sheet } from "lucide-react";
+import { AlertTriangle, BadgeCheck, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Loader2, Save, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -540,7 +540,37 @@ export function SaveTemplateDialog({
 // --------------------------------------------------------------------------- //
 // Approve & archive (M14-C5)
 // --------------------------------------------------------------------------- //
-export function ApproveButton({ body, disabled }: { body: Record<string, unknown>; disabled?: boolean }) {
+/** True when the period has not ended yet (UTC): its figures still move with the remaining days. */
+export function periodStillOpen(p?: { to?: string | null } | null) {
+  return !!p?.to && p.to >= new Date().toISOString().slice(0, 10);
+}
+
+/** M14-C5: approving a period that has not ended keeps an interim copy — said before approving. */
+export function InterimNotice() {
+  const { L } = useControl();
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-cc-amber-600/25 bg-cc-amber-100/60 px-3 py-2 text-xs text-cc-amber-600">
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>
+        {L(
+          "This period has not ended yet: its figures will still move with the activity of its remaining days, so the copy is kept as an interim approval. Approve after the period ends for a final copy.",
+          "هذه الفترة لم تنتهِ بعد: ستظل أرقامها تتحرك بنشاط أيامها المتبقية، فتُحفظ النسخة كاعتماد مرحلي. اعتمد بعد انتهاء الفترة للحصول على نسخة نهائية.",
+        )}
+      </span>
+    </div>
+  );
+}
+
+export function ApproveButton({
+  body,
+  disabled,
+  trigger,
+}: {
+  body: Record<string, unknown>;
+  disabled?: boolean;
+  /** a screen's own button style; opens the same dialog */
+  trigger?: (open: () => void) => ReactNode;
+}) {
   const { L, can } = useControl();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -562,12 +592,17 @@ export function ApproveButton({ body, disabled }: { body: Record<string, unknown
       setBusy(false);
     }
   };
+  const interim = periodStillOpen(body.period as { to?: string } | undefined);
   return (
     <>
-      <Button size="sm" className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" disabled={disabled} onClick={() => setOpen(true)}>
-        <BadgeCheck className="h-4 w-4" />
-        {L("Approve & archive", "اعتماد وأرشفة")}
-      </Button>
+      {trigger ? (
+        trigger(() => setOpen(true))
+      ) : (
+        <Button size="sm" className="gap-1.5 bg-cc-ink-900 hover:bg-cc-ink-800" disabled={disabled} onClick={() => setOpen(true)}>
+          <BadgeCheck className="h-4 w-4" />
+          {L("Approve & archive", "اعتماد وأرشفة")}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -579,6 +614,7 @@ export function ApproveButton({ body, disabled }: { body: Record<string, unknown
               )}
             </DialogDescription>
           </DialogHeader>
+          {interim && <InterimNotice />}
           <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={L("Note (optional) — e.g. board meeting of …", "ملاحظة (اختياري) — مثل: اجتماع مجلس الإدارة بتاريخ …")} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>

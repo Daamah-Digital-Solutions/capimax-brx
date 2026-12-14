@@ -254,17 +254,17 @@ Capabilities:
 - [x] M13-D Download: Excel, CSV, PDF
 
 ## M14 — Data quality & history (4 screens)
-- [ ] M14-S1 Data dictionary
-- [ ] M14-S2 Data quality dashboard
-- [ ] M14-S3 Reports as of a reference date
-- [ ] M14-S4 Approved reports archive
-- [ ] M14-C1 Dictionary explaining each field and KPI: meaning, source, calculation, owning team
-- [ ] M14-C2 Show missing fields, duplicate records, unlinked transactions; track correction impact on reports
-- [ ] M14-C3 Distinguish in every report between a true zero and unavailable data
-- [ ] M14-C4 Past reference-date reports: holdings, balances, arrears at any month end
-- [ ] M14-C5 Keep approved report copies with dates; record later corrections to return to the numbers a decision was based on
-- [ ] M14-T Trace: approved report for a past month → numbers as they were → later corrections
-- [ ] M14-D Download: data dictionary and quality reports
+- [x] M14-S1 Data dictionary
+- [x] M14-S2 Data quality dashboard
+- [x] M14-S3 Reports as of a reference date
+- [x] M14-S4 Approved reports archive
+- [x] M14-C1 Dictionary explaining each field and KPI: meaning, source, calculation, owning team
+- [x] M14-C2 Show missing fields, duplicate records, unlinked transactions; track correction impact on reports
+- [x] M14-C3 Distinguish in every report between a true zero and unavailable data
+- [x] M14-C4 Past reference-date reports: holdings, balances, arrears at any month end
+- [x] M14-C5 Keep approved report copies with dates; record later corrections to return to the numbers a decision was based on
+- [x] M14-T Trace: approved report for a past month → numbers as they were → later corrections
+- [x] M14-D Download: data dictionary and quality reports
 
 ## M15 — Permissions, audit & approvals (5 screens)
 - [ ] M15-S1 Users & roles

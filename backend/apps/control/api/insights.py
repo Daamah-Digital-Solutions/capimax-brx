@@ -24,7 +24,7 @@ def _period(p):
 class KpiListView(_Numbers):
     def get(self, request):
         return Response({"groups": [{"key": k, "en": en, "ar": ar} for k, (en, ar) in kpis.GROUPS.items()],
-                         "kpis": [kpis.definition(k) for k in kpis.KPIS]})
+                         "kpis": [kpis.shown(k, texts) for texts in [kpis.edited_texts()] for k in kpis.KPIS]})
 
 
 class KpiComputeView(_Numbers):
@@ -47,7 +47,7 @@ class KpiDetailView(_Numbers):
         p = body(request)
         period, compare = _period(p)
         with kpis.scoped(p.get("scope")):
-            return Response({"definition": kpis.definition(k),
+            return Response({"definition": kpis.shown(k),
                              "value": kpis.compute(k, self.grant, period, compare or "previous")})
 
 

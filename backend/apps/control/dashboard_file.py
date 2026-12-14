@@ -223,14 +223,29 @@ def build_file(screen: str, user, fmt: str, lang: str = "en", period=None, scope
 
 def figures(screen: str, grant, period=None, scope=None) -> dict:
     """The screen's headline numbers, for the approved archive and its later comparison."""
+    from . import kpis
+
     data = build_screen(screen, grant, period, scope)
     out = {}
+    texts = kpis.edited_texts()
     for k in data["kpis"]:
-        out[f"kpi.{k['code']}"] = {"en": k["en"], "ar": k["ar"], "value": k["value"], "unit": k["unit"]}
+        kpi = kpis.BY_CODE[k["code"]]
+        d_en, d_ar = texts.get(kpi.code) or (kpi.def_en, kpi.def_ar)
+        # M14-C5: whether the figure is the period's (recomputed the same later) or the position at
+        # approval, and the definition it had — so a later comparison never mistakes either for a correction
+        out[f"kpi.{k['code']}"] = {"en": k["en"], "ar": k["ar"], "value": k["value"], "unit": k["unit"],
+                                   "basis": "position" if kpis.is_position(kpi) else "period",
+                                   "definition_en": d_en, "definition_ar": d_ar,
+                                   # M14-C3: why a figure is blank — unavailable, never a zero or a change
+                                   **({"unavailable_en": k["unavailable_en"], "unavailable_ar": k.get("unavailable_ar")}
+                                      if k.get("unavailable_en") else {})}
         ex = k.get("extra") or {}
         if ex.get("en"):
+            extra_now = kpi.extra is not None and kpi.extra.mode == "stock"
             out[f"kpi.{k['code']}.extra"] = {"en": f"{k['en']} — {ex['en']}", "ar": f"{k['ar']} — {ex['ar']}",
-                                              "value": ex.get("value"), "unit": ex.get("unit")}
+                                              "value": ex.get("value"), "unit": ex.get("unit"),
+                                              "basis": "position" if extra_now else "period",
+                                              "definition_en": d_en, "definition_ar": d_ar}
     for ch in data["charts"]:
         if not ch.get("en"):
             continue
@@ -239,5 +254,6 @@ def figures(screen: str, grant, period=None, scope=None) -> dict:
                 out[f"{ch['key']}.{r.get('key')}.{s['key']}"] = {
                     "en": f"{ch['en']} — {r.get('label_en')} — {s['en']}",
                     "ar": f"{ch['ar']} — {r.get('label_ar')} — {s['ar']}",
-                    "value": r["values"].get(s["key"]), "unit": s.get("unit")}
+                    "value": r["values"].get(s["key"]), "unit": s.get("unit"),
+                    "basis": "position" if ch.get("position") else "period"}
     return out

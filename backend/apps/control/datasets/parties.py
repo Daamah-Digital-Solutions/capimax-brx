@@ -19,7 +19,7 @@ from apps.distributions.models import DistributionPayout
 from apps.wallets.models import OwnershipToken
 
 from .base import Col, Dataset, Filter, register
-from .helpers import choices_of, lp_name, property_names, ref_col, sub_count, sub_sum
+from .helpers import bool_choices, choices_of, lp_name, property_names, ref_col, sub_count, sub_sum
 
 PRIMARY = Q(payment_status="completed") & ~Q(payment_method__in=list(RESALE_PAYMENT_METHODS) + [PLAN_SPLIT_METHOD])
 # Units SOLD FROM THE OFFERING (C5) — the platform's own rule (investments.services.sold_tokens):
@@ -201,10 +201,22 @@ def _active(qs, v):
     return qs.filter(traded | (verified & Q(pk__in=holders)))
 
 
+def holders_known(end) -> bool:
+    """Whether the units held at `end` can be read: now, or a closing run of that day that holds them
+    (a rebuilt month end has no holdings; a manual snapshot is a reading during the day)."""
+    from django.utils import timezone as _tz
+
+    if end is None or _tz.localtime(end).date() >= _tz.localdate():
+        return True
+    from apps.control.history import closing_snapshot
+
+    return closing_snapshot(_tz.localtime(end).date(), holdings=True) is not None
+
+
 def _holders_at(end):
     """Users holding ≥1 unit at `end`: today's holdings for a period running to now, else the
-    holdings in the closing snapshot of that day (P-04). With no snapshot for a past date the
-    holders part is empty — the KPI then counts traders only and says so in its definition."""
+    holdings in the closing run of that day (P-04). With none the holders part cannot be read and
+    K-05 is unavailable for that period (`holders_known`) — never the traders alone."""
     import datetime as _dt
 
     from django.utils import timezone as _tz
@@ -215,7 +227,7 @@ def _holders_at(end):
     from apps.control.history import closing_snapshot
     from apps.control.models import SnapshotRow
 
-    snap = closing_snapshot(_tz.localtime(end).date())
+    snap = closing_snapshot(_tz.localtime(end).date(), holdings=True)
     if snap is None:
         return User.objects.none().values("pk")
     return (SnapshotRow.objects.filter(snapshot=snap, subject="holding", user__isnull=False, quantity__gt=0)
@@ -399,7 +411,7 @@ class Investors(Dataset):
         Col("role", "Account role", "نوع الحساب", type="status", field="profile__role",
             choices=choices_of(Profile, "role"), default=False),
         Col("account_status", "Account status", "حالة الحساب", type="status", field="is_active",
-            default=False),
+            choices=bool_choices(("Active", "نشط"), ("Inactive", "غير نشط")), default=False),
         Col("kyc", "Verification", "التحقق", type="status", choices=KYC_CHOICES,
             annot=Coalesce(NullIf(F("kyc__status"), Value("")), Value("not_started"), output_field=CharField())),
         Col("kyc_approved", "Verified on", "تاريخ التحقق", type="datetime", field="kyc__approved_at", default=False),

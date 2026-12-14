@@ -50,7 +50,11 @@ def take(kind=None, as_of=None) -> Snapshot:
     if kind is None:
         local = timezone.localtime(now)
         # Taken just after midnight → it closes the previous day; on the 1st, the previous month.
-        kind = Snapshot.Kind.MONTH_END if local.day == 1 else Snapshot.Kind.DAILY
+        # A run on the 1st after noon (the worker was down) is no longer the month's close: a daily reading.
+        from .history import CLOSE_WINDOW, _start_of
+
+        in_window = local - _start_of(local.date()) < CLOSE_WINDOW
+        kind = Snapshot.Kind.MONTH_END if local.day == 1 and in_window else Snapshot.Kind.DAILY
     UserBalance = apps.get_model("wallets", "UserBalance")
     OwnershipToken = apps.get_model("wallets", "OwnershipToken")
     InstallmentPayment = apps.get_model("installments", "InstallmentPayment")
@@ -249,11 +253,10 @@ def _month_starts(first, last):
 
 
 def backfill_month_ends(now=None) -> dict:
-    """B5: rebuild the missing month ends between the first dated record and the first snapshot
-    actually taken (or now). Idempotent — a month end that already has a closing snapshot is kept."""
+    """B5: rebuild every month end with no closing run — before the first snapshot actually taken,
+    and any later one the scheduled run missed — from the first dated record up to last night.
+    Idempotent — a month end that already has a closing run is kept."""
     from django.db.models import Min
-
-    from .history import closing_snapshot
 
     now = now or timezone.now()
     starts = [apps.get_model(*m.split(".")).objects.aggregate(t=Min("created_at"))["t"]
@@ -261,16 +264,17 @@ def backfill_month_ends(now=None) -> dict:
     starts = [t for t in starts if t]
     if not starts:
         return {"rebuilt": 0}
-    # the first snapshot of the regular runs (a manual one in between does not close any month)
-    taken = (Snapshot.objects.filter(reconstructed=False).exclude(kind=Snapshot.Kind.MANUAL)
-             .order_by("as_of").values_list("as_of", flat=True).first())
-    # never today's midnight: that close belongs to today's regular run
+    # never today's midnight while its close can still be taken by today's regular run (until noon)
     today_start = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
-    last = min(taken, today_start - dt.timedelta(microseconds=1)) if taken else today_start - dt.timedelta(microseconds=1)
+    last = today_start - dt.timedelta(microseconds=1)
+    if timezone.localtime(now) - today_start > dt.timedelta(hours=12):
+        last = today_start
     rebuilt = 0
     for at in _month_starts(min(starts), last):
-        day = timezone.localtime(at).date() - dt.timedelta(days=1)
-        if closing_snapshot(day) is None:
+        start_next = timezone.localtime(at)
+        # a regular run (or one already rebuilt) closes it — a manual reading during the day does not
+        if not Snapshot.objects.filter(as_of__gte=start_next, as_of__lt=start_next + dt.timedelta(hours=12)).exclude(
+                kind=Snapshot.Kind.MANUAL).exists():
             reconstruct(at)
             rebuilt += 1
     return {"rebuilt": rebuilt}
@@ -293,6 +297,10 @@ def _job(job):
     snap = take(kind=job.params.get("kind"))
     job.row_count = snap.totals.get("rows", 0)
     job.result = {"snapshot_id": str(snap.pk), "totals": snap.totals}
+    if snap.kind != Snapshot.Kind.MANUAL:
+        # a month end whose close was never taken (the worker was down that night) is rebuilt from
+        # the dated records — unavailable figures stay unavailable, never zero
+        job.result["rebuilt"] = backfill_month_ends()["rebuilt"]
 
 
 def _due(now):
@@ -301,7 +309,8 @@ def _due(now):
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if now.hour == 0 and now.minute < 5:
         return False  # give midnight jobs a few minutes
-    if Snapshot.objects.filter(as_of__gte=start, reconstructed=False).exists():
+    # a snapshot staff took by hand is a reading during the day — it never stands in for the close
+    if Snapshot.objects.filter(as_of__gte=start, reconstructed=False).exclude(kind=Snapshot.Kind.MANUAL).exists():
         return False
     return not ControlJob.objects.filter(kind="snapshot", created_at__gte=start,
                                          status__in=("queued", "running")).exists()

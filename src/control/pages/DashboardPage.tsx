@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BadgeCheck, ChevronDown, FileDown, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowRight, BadgeCheck, ChevronDown, FileDown, FileSpreadsheet, FileText } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { capi, errorMessage } from "../api";
+import { capi } from "../api";
 import { useControl } from "../ControlContext";
 import { bi, drillPath } from "../drill";
 import { fmtDate, fmtDateTime, fmtNumber, fmtPct } from "../format";
@@ -14,6 +13,7 @@ import { ChartCard, KpiCard, useKpiDefs } from "../components/Kpi";
 import { Btn, BtnLink, ErrorBox, Loading, PageHeader, SectionTitle } from "../components/Page";
 import { PeriodPicker, presetPeriod, sameLastYear, type Preset } from "../components/PeriodPicker";
 import { useStartJob } from "../useJob";
+import { ApproveButton } from "./reportParts";
 import type { Chart, Drill, Kpi, Period } from "../types";
 
 interface DashboardData {
@@ -81,7 +81,6 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
   const screen = fixed ?? params.screen ?? "summary";
   const isExecutive = !MARKET_LINKS[screen];
   const { L, pick, can, lang } = useControl();
-  const navigate = useNavigate();
   const defs = useKpiDefs();
   const startJob = useStartJob();
   // The period and comparison follow the user from one dashboard to the next (this browser tab only).
@@ -105,7 +104,6 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
     setCmpModeRaw(c);
     persist(preset, period, c);
   };
-  const [approving, setApproving] = useState(false);
 
   const compare = cmpMode === "none" ? undefined : cmpMode === "previous" ? "previous" : sameLastYear(period);
   const q = useQuery({
@@ -126,23 +124,10 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
     else groups.push({ key: k.group, kpis: [k] });
   }
 
-  const approve = async () => {
-    setApproving(true);
-    try {
-      const body =
-        screen === "summary"
-          ? { report: "R-48", period, title: L(`Monthly executive report ${period.from} → ${period.to}`, `التقرير التنفيذي الشهري من ${fmtDate(period.from)} إلى ${fmtDate(period.to)}`) }
-          : { dashboard: screen, period };
-      await capi("/history/approved/", { body });
-      toast.success(L("Approved and archived with its figures and PDF.", "اعتُمد وأُرشف بأرقامه وملف PDF."), {
-        action: { label: L("Open archive", "فتح الأرشيف"), onClick: () => navigate("/control/history/approved") },
-      });
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setApproving(false);
-    }
-  };
+  const approveBody =
+    screen === "summary"
+      ? { report: "R-48", period, title: L(`Monthly executive report ${period.from} → ${period.to}`, `التقرير التنفيذي الشهري من ${fmtDate(period.from)} إلى ${fmtDate(period.to)}`) }
+      : { dashboard: screen, period };
   const exportScreen = (file_format: "pdf" | "xlsx" | "csv") => startJob(`/dashboard/${screen}/export/`, { file_format, period, lang });
 
   return (
@@ -185,10 +170,15 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
               </DropdownMenu>
             )}
             {isExecutive && can("approve", "full") && can("numbers", "view") && (
-              <Btn variant="primary" disabled={approving} onClick={approve}>
-                {approving ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4" />}
-                {L("Approve & archive", "اعتماد وأرشفة")}
-              </Btn>
+              <ApproveButton
+                body={approveBody}
+                trigger={(open) => (
+                  <Btn variant="primary" onClick={open}>
+                    <BadgeCheck className="h-4 w-4" />
+                    {L("Approve & archive", "اعتماد وأرشفة")}
+                  </Btn>
+                )}
+              />
             )}
           </>
         }

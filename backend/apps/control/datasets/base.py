@@ -86,7 +86,7 @@ class Col:
     link: tuple | None = None         # (entity, id-field-path) → frontend route
     default: bool = True              # in the default column set
     agg: str | None = None            # "sum" | "avg" | "count" — shown in the totals row
-    total_within: str | None = None   # column key: total only when the rows share ONE value of it
+    total_within: str | tuple | None = None   # column key(s): total only when the rows share ONE value of each
     choices: dict | None = None       # status labels {value: (en, ar)}
     # column key holding this amount's currency (money columns default to USD): each row carries it
     # in `_ccy` so the screen never prints "$" on another currency; the total is shown only when
@@ -150,6 +150,9 @@ class Dataset:
     module: str = ""                  # "M02" …
     entity: str = ""                  # what one row is: "investment", "investor"… (profile route)
     id_field: str = "pk"
+    # the record a row opens when it is not the row itself (several rows of one person or report): the row
+    # keeps its own id, so selecting or exporting one row never takes its siblings
+    open_field: str | None = None
     date_field: str | None = None     # the period filter applies to this field
     chain_field: str | None = None     # M11-C2: ORM path to the row's chain id — its explorer links open there
     property_field: str | None = None  # ORM path to Property (FK) or slug field ("slug:property_id")
@@ -215,7 +218,8 @@ class Dataset:
         return {"key": self.key, "en": self.en, "ar": self.ar, "module": self.module, "entity": self.entity,
                 "description_en": self.description_en, "description_ar": self.description_ar,
                 "columns": cols, "filters": flt, "default_sort": self.default_sort,
-                "has_period": bool(self.date_field), "searchable": bool(self.search_fields)}
+                "has_period": bool(self.date_field), "searchable": bool(self.search_fields),
+                "has_test": bool(self.test_field)}
 
 
 def register(cls):
@@ -642,6 +646,9 @@ def render_row(ds, obj, cols):
 
     rid = obj.pk if ds.id_field == "pk" else _raw_value(Col(key="_", en="", ar="", field=ds.id_field), obj)
     row = {"_id": str(rid)}
+    if ds.open_field:
+        opened = _raw_value(Col(key="_", en="", ar="", field=ds.open_field), obj)
+        row["_open"] = str(opened) if opened is not None else None
     links = {}
     drills = {}
     for c, mode in cols:
@@ -743,10 +750,14 @@ def _total_allowed(ds, qs, c) -> bool:
     books) is shown only when every matching row falls in the same bucket."""
     if not c.total_within:
         return True
-    other = next((x for x in ds.columns if x.key == c.total_within), None)
-    if other is None or not other.orm:
-        return False
-    return qs.order_by().values(other.orm).distinct().count() <= 1
+    keys = (c.total_within,) if isinstance(c.total_within, str) else tuple(c.total_within)
+    for key in keys:
+        other = next((x for x in ds.columns if x.key == key), None)
+        if other is None or not other.orm:
+            return False
+        if qs.order_by().values(other.orm).distinct().count() > 1:
+            return False
+    return True
 
 
 def aggregates(ds, qs, cols):

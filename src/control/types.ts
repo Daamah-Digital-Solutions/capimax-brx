@@ -78,11 +78,15 @@ export interface DatasetMeta {
   filters: FilterMeta[];
   default_sort: string;
   has_period: boolean;
+  /** false when the list has no test records to leave out (the "Test data" switch is hidden) */
+  has_test?: boolean;
   searchable: boolean;
 }
 
 export type Row = Record<string, unknown> & {
   _id: string;
+  /** The record the row opens when it is not the row itself (several rows of one person or report). */
+  _open?: string | null;
   _links?: Record<string, { entity: string; id: string }>;
   /** currency of an amount that is not in USD (by column key) */
   _ccy?: Record<string, string>;
@@ -134,6 +138,9 @@ export interface Kpi {
   parts?: { en: string; ar: string; value: string | number | null; drill?: Drill | null }[];
   /** Datasets that cannot take the chosen scope — the figure is then unavailable. */
   scope_not_applied?: string[];
+  /** Why the figure is unavailable for this period (M14-C3: unavailable is never zero). */
+  unavailable_en?: string;
+  unavailable_ar?: string;
 }
 
 export interface KpiDefinition {

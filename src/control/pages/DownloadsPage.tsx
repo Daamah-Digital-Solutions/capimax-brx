@@ -21,7 +21,7 @@ const KIND: Record<string, [string, string]> = {
   reconciliation: ["Reconciliation", "مطابقة"],
   archive_documents: ["Document archiving", "أرشفة المستندات"],
   funding_pack: ["Funding pack", "حزمة تمويل"],
-  approved_report: ["Approved report", "تقرير معتمد"],
+  quality: ["Data-quality check", "فحص جودة البيانات"],
 };
 
 const FORMAT_ICON: Record<string, React.ElementType> = { xlsx: FileSpreadsheet, csv: Sheet, pdf: FileText };

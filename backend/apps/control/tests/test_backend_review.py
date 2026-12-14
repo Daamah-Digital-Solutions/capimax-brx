@@ -194,7 +194,20 @@ class InvestorDefinitionTests(TestCase):
         self.assertIn(str(self.holder.pk), self._users({"active": now}))
         k05 = kpis.compute(kpis.BY_CODE["K-05"], self.gm, june)
         self.assertEqual(k05["drill"]["dataset"], "investors")
+        # M14-C3: no closing snapshot holds the units held on 30 June → unavailable, not the traders alone
+        self.assertIsNone(k05["value"])
+        self.assertIn("No closing snapshot", k05["unavailable_en"])
+        # with the run that closed 30 June, the KPI counts exactly the investors the filter lists
+        import datetime as dt
+
+        from apps.control import snapshots
+        from apps.control.models import Snapshot
+
+        snapshots.take(kind=Snapshot.Kind.MONTH_END, as_of=timezone.make_aware(dt.datetime(2026, 7, 1, 0, 5)))
+        got = self._users({"active": june})
+        k05 = kpis.compute(kpis.BY_CODE["K-05"], self.gm, june)
         self.assertEqual(int(k05["value"]), len(got))
+        self.assertIn(str(self.holder.pk), got)        # a verified holder on 30 June, from that snapshot
 
 
 class SearchAndTextMaskingTests(TestCase):

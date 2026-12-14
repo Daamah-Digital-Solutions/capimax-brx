@@ -23,7 +23,8 @@ from apps.wallets.models import (
 )
 
 from .base import Col, Dataset, Filter, register
-from .helpers import AR, ZERO, choices_of, hours_between, property_names, ref_col, sub_count, sub_sum, value_en
+from .helpers import (AR, NETWORKS, PURCHASE_CHANNELS, WALLET_TYPES, ZERO, choices_of, hours_between, property_names,
+                      ref_col, sub_count, sub_sum, value_en)
 from .parties import party_sold_hook, sold_at_expr
 
 MONEY = DecimalField(max_digits=20, decimal_places=2)
@@ -207,12 +208,7 @@ class Purchases(Dataset):
     filters = [
         Filter("status", "Payment status", "حالة الدفع", "multi", field="payment_status",
                choices=choices_of(Investment, "payment_status")),
-        Filter("channel", "Channel", "القناة", "multi", field="payment_method", choices={
-            "card": ("Card", "بطاقة"), "crypto": ("Crypto", "عملات رقمية"), "balance": ("Wallet balance", "رصيد المحفظة"),
-            "bank": ("Bank", "تحويل بنكي"), "secondary_market": ("Secondary market", "السوق الثانوي"),
-            "lp_market": ("Liquidity market", "سوق السيولة"), "gift": ("Gift", "هدية"),
-            "family_transfer": ("Family transfer", "تحويل عائلي"), "estate": ("Inheritance", "ميراث"),
-            "plan_split": ("Plan split", "تقسيم خطة")}),
+        Filter("channel", "Channel", "القناة", "multi", field="payment_method", choices=PURCHASE_CHANNELS),
         # Units sold from the offering (C5): a partial plan sale keeps its share of the primary sale.
         Filter("primary", "Primary sales only", "المبيعات الأولية فقط", "bool", apply=lambda qs, v: qs.exclude(
             payment_method__in=["secondary_market", "lp_market", "gift", "family_transfer", "estate"]).exclude(
@@ -354,6 +350,17 @@ def held_installments(qs, user_id):
     return qs.filter(q)
 
 
+def _sold_whole_after(plan_ref: str, when: str):
+    """A whole plan sold on the secondary market after `when`: the sale hands the plan to its buyer without
+    dating the hand-over (`acquired_at` is set only by a part sale), so its holder now did not pay what was
+    charged before it."""
+    from apps.secondary_market.models import SecondaryMarketListing
+
+    return Exists(SecondaryMarketListing.objects.filter(
+        plan_id=OuterRef(plan_ref), plan_part=False, status=SecondaryMarketListing.Status.COMPLETED,
+        completed_at__gt=OuterRef(when)))
+
+
 def _installment_payer():
     """Who paid an installment: the wallet it was debited from; else the plan's holder, but only when they
     already held the plan when it was paid — a whole plan handed over later names its new holder, who did
@@ -362,7 +369,8 @@ def _installment_payer():
              .filter(source_type="installments.installmentpayment", source_id=Cast(OuterRef("pk"), CharField()),
                      source__in=("installment", "installment_autodebit"), entry_type="debit")
              .order_by("created_at").values("balance__user__email")[:1])
-    held = Q(plan__acquired_at__isnull=True) | Q(paid_at__isnull=False, plan__acquired_at__lte=F("paid_at"))
+    held = ((Q(plan__acquired_at__isnull=True) | Q(paid_at__isnull=False, plan__acquired_at__lte=F("paid_at")))
+            & ~Q(_sold_whole_after("plan_id", "paid_at")))
     return Coalesce(Subquery(debit), Case(When(held, then=F("plan__investor__email")), default=Value(None),
                                           output_field=CharField()), output_field=CharField())
 
@@ -522,6 +530,22 @@ def _wallet_entry_property_q(props):
     return q
 
 
+def _payment_payer(attr):
+    """Who made a payment: the buyer of a purchase, the owner of a wallet top-up; for an installment charge the
+    plan's holder, but only when they already held the plan when it was charged — a plan handed over later
+    names its new holder, who did not pay it, and the records keep no earlier holder (blank, never guessed).
+    `attr` is "email" (shown) or "id" (the profile it opens)."""
+    out = CharField() if attr == "email" else UUIDField()
+    path = {"email": ("installment_payment__plan__investor__email", "investment__user__email", "deposit__user__email"),
+            "id": ("installment_payment__plan__investor_id", "investment__user_id", "deposit__user_id")}[attr]
+    held = ((Q(installment_payment__plan__acquired_at__isnull=True)
+             | Q(installment_payment__plan__acquired_at__lte=F("created_at")))
+            & ~Q(_sold_whole_after("installment_payment__plan_id", "created_at")))
+    return Case(When(installment_payment__isnull=False,
+                     then=Case(When(held, then=F(path[0])), default=Value(None), output_field=out)),
+                default=Coalesce(F(path[1]), F(path[2]), output_field=out), output_field=out)
+
+
 @register
 class Payments(Dataset):
     key, en, ar, module, entity = "payments", "Payments register", "سجل المدفوعات", "M09", "payment"
@@ -539,9 +563,11 @@ class Payments(Dataset):
     columns = [
         ref_col("payment"),
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
-        Col("payer", "Payer", "الدافع", category="personal", annot=Coalesce(
-            F("installment_payment__plan__investor__email"), F("investment__user__email"), F("deposit__user__email"),
-            output_field=CharField()), link=("investor", "_payer_id")),
+        Col("payer", "Payer", "الدافع", category="personal", annot=_payment_payer("email"), link=("investor", "_payer_id"),
+            description_en="Who made the payment: the buyer, the owner of the wallet topped up, or — for an installment "
+                           "— the plan's holder when it was charged (blank when the plan changed hands after it).",
+            description_ar="من سدّد الدفعة: المشتري، أو صاحب المحفظة المشحونة، أو — للقسط — حامل الخطة وقت تحصيله "
+                           "(فارغ إذا انتقلت الخطة بعده)."),
         # A4: the record each payment paid for — the purchase, the installment plan or the top-up.
         Col("purchase", "Purchase", "عملية الشراء", type="ref", link=("investment", "investment_id"),
             value=lambda o: _ref_of("investments.investment", o.investment_id)),
@@ -586,9 +612,7 @@ class Payments(Dataset):
 
     def base_queryset(self):
         return (Payment.objects.select_related("investment__user", "deposit__user", "installment_payment__plan__investor")
-                # an installment charge also names the plan's first purchase: the plan's holder paid it
-                .annotate(_payer_id=Coalesce(F("installment_payment__plan__investor_id"), F("investment__user_id"),
-                                             F("deposit__user_id"))))
+                .annotate(_payer_id=_payment_payer("id")))
 
 
 DEPOSIT_METHODS = {"card": ("Card", "بطاقة"), "crypto": ("Crypto", "عملات رقمية"), "bank": ("Bank transfer", "تحويل بنكي")}
@@ -665,7 +689,8 @@ class Withdrawals(Dataset):
             description_en="The client's account the money was sent to (opens the registered account).",
             description_ar="حساب العميل الذي أُرسلت إليه الأموال (يفتح الحساب المسجل)."),
         Col("bank", "Bank", "البنك", field="bank_account__bank_name", category="bank", default=False),
-        Col("speed", "Speed", "السرعة", type="status", field="speed", default=False),
+        Col("speed", "Speed", "السرعة", type="status", field="speed", default=False,
+            choices={"standard": ("Standard", "عادي"), "instant": ("Instant (to a debit card)", "فوري (إلى بطاقة خصم)")}),
         Col("fee", "Fee (USD)", "الرسوم (دولار)", type="money", field="fee_amount", default=False),
         Col("status", "Status", "الحالة", type="status", field="status", choices=choices_of(Withdrawal, "status")),
         Col("processed", "Executed", "تاريخ التنفيذ", type="datetime", field="processed_at"),
@@ -700,7 +725,8 @@ class Wallets(Dataset):
     search_fields = ("user__email", "user__wallet__wallet_address")
     columns = [
         Col("party", "Owner", "المالك", field="user__email", category="personal", link=("investor", "user_id")),
-        Col("role", "Account role", "نوع الحساب", type="status", field="user__profile__role"),
+        Col("role", "Account role", "نوع الحساب", type="status", field="user__profile__role",
+            choices=choices_of(Profile, "role")),
         Col("balance", "Available (USD)", "المتاح (دولار)", type="money", field="current_balance", agg="sum",
             description_en="Spendable balance (withdrawal requests are already deducted).",
             description_ar="الرصيد القابل للاستخدام (طلبات السحب مخصومة منه بالفعل)."),
@@ -719,7 +745,8 @@ class Wallets(Dataset):
         Col("currency", "Currency", "العملة", field="currency"),
         Col("address", "Blockchain wallet", "محفظة البلوكشين", type="address", field="user__wallet__wallet_address",
             link=("chain_wallet", "user__wallet__id")),
-        Col("network", "Network", "الشبكة", field="user__wallet__network", default=False),
+        Col("network", "Network", "الشبكة", type="status", field="user__wallet__network", choices=NETWORKS,
+            default=False),
     ]
     filters = [Filter("currency", "Currency", "العملة", "multi", field="currency", choices=lambda: {
                    c: (c, c) for c in UserBalance.objects.order_by().values_list("currency", flat=True).distinct()}),
@@ -788,6 +815,51 @@ def _entry_record_status():
         _by_source("distributions.distributionpayout", DistributionPayout, "distribution__status"),
         _by_source("control.approvalrequest", ApprovalRequest, "status"),
         default=Value(None), output_field=CharField())
+
+
+class _LazyStatuses(dict):
+    """The statuses an entry's operation can have — every model `_entry_record_status` reads — named in both
+    languages; read on first use (the models' choices are loaded by then)."""
+
+    def _fill(self):
+        if not dict.__len__(self):
+            from apps.control.models import ApprovalRequest
+            from apps.distributions.models import Distribution
+            from apps.lp.models import LPMarketListing
+            from apps.secondary_market.models import SecondaryMarketListing
+            from apps.transfers.models import UnitTransfer
+
+            for model, f in ((Withdrawal, "status"), (Deposit, "status"), (Payment, "status"),
+                             (Investment, "payment_status"), (InstallmentPayment, "status"),
+                             (SecondaryMarketListing, "status"), (LPMarketListing, "status"), (UnitTransfer, "status"),
+                             (Distribution, "status"), (ApprovalRequest, "status")):
+                for k, v in choices_of(model, f).items():
+                    self.setdefault(k, v)
+        return self
+
+    def get(self, k, default=None):
+        return dict.get(self._fill(), k, default)
+
+    def __getitem__(self, k):
+        return dict.__getitem__(self._fill(), k)
+
+    def __contains__(self, k):
+        return dict.__contains__(self._fill(), k)
+
+    def __iter__(self):
+        return dict.__iter__(self._fill())
+
+    def __len__(self):
+        return dict.__len__(self._fill())
+
+    def items(self):
+        return dict.items(self._fill())
+
+    def keys(self):
+        return dict.keys(self._fill())
+
+    def values(self):
+        return dict.values(self._fill())
 
 
 def _entry_property():
@@ -869,6 +941,7 @@ class WalletEntries(Dataset):
         Col("linked", "Created by", "أنشأتها العملية", type="ref", value=lambda o: _linked_ref(o),
             link=("record", "pk")),
         Col("record_status", "Operation status", "حالة العملية", type="status", annot=_entry_record_status(),
+            choices=_LazyStatuses(),
             description_en="The status of the operation that created the entry (e.g. a withdrawal still pending).",
             description_ar="حالة العملية التي أنشأت القيد (مثل طلب سحب ما زال قيد الانتظار)."),
         Col("property", "Property", "العقار", annot=_entry_property()),
@@ -977,7 +1050,8 @@ class ChainTransactions(Dataset):
     columns = [
         Col("date", "Date", "التاريخ", type="datetime", field="created_at"),
         Col("hash", "Transaction id", "معرف المعاملة", type="hash", field="tx_hash"),
-        Col("type", "Operation", "العملية", type="status", field="tx_type"),
+        Col("type", "Operation", "العملية", type="status", field="tx_type",
+            choices={"mint": ("Issue", "إصدار"), "transfer": ("Transfer", "نقل")}),
         Col("direction", "Direction", "الاتجاه", type="status", field="direction",
             choices={"in": ("Received", "وارد"), "out": ("Sent", "صادر")}),
         Col("wallet", "Wallet", "المحفظة", type="address", field="wallet__wallet_address"),
@@ -991,7 +1065,9 @@ class ChainTransactions(Dataset):
         Col("linked", "Belongs to", "تابعة لـ", type="ref", value=lambda o: _linked_ref(o),
             link=("chain_record", "pk")),
         Col("contract", "Contract", "العقد", type="address", field="contract_address", default=False),
-        Col("status", "Status", "الحالة", type="status", field="status"),
+        Col("status", "Status", "الحالة", type="status", field="status",
+            choices={"confirmed": ("Confirmed", "مؤكدة"), "pending": ("Pending", "قيد الانتظار"),
+                     "failed": ("Failed", "فشلت")}),
         Col("block", "Block", "الكتلة", type="int", field="block_number", default=False),
         Col("chain", "Chain", "الشبكة", type="int", field="chain_id", default=False),
     ]
@@ -1051,8 +1127,8 @@ class BlockchainWallets(Dataset):
     columns = [
         Col("party", "Owner", "المالك", field="user__email", category="personal", link=("investor", "user_id")),
         Col("address", "Address", "العنوان", type="address", field="wallet_address"),
-        Col("network", "Network", "الشبكة", field="network"),
-        Col("type", "Type", "النوع", field="wallet_type"),
+        Col("network", "Network", "الشبكة", type="status", field="network", choices=NETWORKS),
+        Col("type", "Type", "النوع", type="status", field="wallet_type", choices=WALLET_TYPES),
         Col("holdings", "Properties held", "العقارات المملوكة", type="int",
             annot=sub_count(OwnershipToken, "wallet", status="active", token_amount__gt=0)),
         Col("units", "Units held", "الوحدات المملوكة", type="int", agg="sum", annot=sub_sum(

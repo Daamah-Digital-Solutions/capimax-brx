@@ -55,11 +55,14 @@ interface Props {
   onRowClick?: (row: Row) => void;
   hideExport?: boolean;
   pageSize?: number;
+  /** Page-specific actions on the list as filtered on screen, or on the rows picked
+   *  (e.g. approve every dictionary entry shown). */
+  bulkActions?: (ctx: { params: QueryParams; total: number; selected: string[]; refresh: () => void; clear: () => void }) => React.ReactNode;
 }
 
 const DRILL_KEYS = ["pin", "ids", "where", "dq"] as const;
 
-export function DataTable({ dataset, initial, locked, title, compact, rowActions, onRowClick, hideExport, pageSize }: Props) {
+export function DataTable({ dataset, initial, locked, title, compact, rowActions, onRowClick, hideExport, pageSize, bulkActions }: Props) {
   const { L, lang, pick, can, valueLabel } = useControl();
   const navigate = useNavigate();
   const metaQ = useDatasetMeta(dataset);
@@ -156,7 +159,10 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
     if (onRowClick) return onRowClick(row);
     const link = row._links?.ref ?? Object.values(row._links ?? {})[0];
     if (link && meta && link.entity === meta.entity) navigate(recordPath(link.entity, link.id));
-    else if (meta) navigate(recordPath(meta.entity, row._id));
+    else if (meta?.entity) {
+      const id = row._open === undefined ? row._id : row._open;
+      if (id) navigate(recordPath(meta.entity, id));
+    }
   };
 
   const toggleSort = (c: ColumnMeta) => {
@@ -238,7 +244,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
           />
         )}
         <div className="ms-auto flex items-center gap-1.5">
-          {!compact && (
+          {!compact && meta?.has_test !== false && (
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-cc-mist-500" title={L("Test records are excluded from live reports unless you include them.", "سجلات الاختبار مستبعدة من التقارير الحية ما لم تضمّنها.")}>
               <Switch
                 checked={includeTest || !!locked?.include_test}
@@ -262,6 +268,7 @@ export function DataTable({ dataset, initial, locked, title, compact, rowActions
             </Btn>
           )}
           {meta && <ColumnsPopover meta={meta} visible={visibleCols.map((c) => c.key)} onChange={setColumns} />}
+          {bulkActions && meta && bulkActions({ params, total, selected: [...selected], refresh, clear: () => setSelected(new Set()) })}
           {!hideExport && can("export", "masked") && meta && (
             <Btn variant="primary" size="sm" className="h-9" onClick={() => setExportOpen(true)}>
               <Download className="h-4 w-4" />

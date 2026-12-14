@@ -116,10 +116,13 @@ def chart(grant, key, en, ar, kind, dataset, by, measures, params=None, period=N
                          "values": {m[0]: r.get(m[0]) for m in measures}, "share_pct": share,
                          "drill": {"dataset": dataset,
                                    "params": dict(base_drill, where={q["group_by"][0]: bucket})}})
+    # a chart with no date window reads every record up to now — the position now, not the period's
+    dated = (bool(q.get("period")) and bool(ds.date_field)) or any(
+        isinstance(v, dict) and ("from" in v or "to" in v) for v in (q.get("filters") or {}).values())
     return {"key": key, "en": en, "ar": ar, "kind": kind, "dataset": dataset, "by": q["group_by"][0],
             "series": [{"key": m[0], "fn": m[1], "column": m[2], "unit": m[3], "en": m[4], "ar": m[5]}
                        for m in measures],
-            "rows": out_rows, "totals": res["totals"], "restricted": restricted,
+            "rows": out_rows, "totals": res["totals"], "restricted": restricted, "position": not dated,
             "drill": {"dataset": dataset, "params": base_drill}, **({"scope_not_applied": missing} if missing else {})}
 
 
@@ -180,7 +183,7 @@ def stacked_months(grant, key, en, ar, dataset, by2, column, unit, params, windo
                          "drill": {"dataset": dataset, "params": dict(base, where={"period:month": bucket})},
                          "series_drill": sd})
     return {"key": key, "en": en, "ar": ar, "kind": "bar", "stacked": True, "dataset": dataset, "by": "period:month",
-            "series": series, "rows": out_rows, "totals": res["totals"], "restricted": restricted,
+            "series": series, "rows": out_rows, "totals": res["totals"], "restricted": restricted, "position": False,
             "drill": {"dataset": dataset, "params": base},
             **({"scope_not_applied": missing} if missing else {})}
 
@@ -347,7 +350,7 @@ def _owner_concentration(grant, period, holdings=False):
             if holdings else
             {"key": "owners", "en": "Primary sales by owner", "ar": "المبيعات الأولية حسب المالك",
              "series": [{"key": "v", "fn": "sum", "unit": "money", "en": "Sales (USD)", "ar": "المبيعات (دولار)"}]})
-    return {**head, "kind": "bar",
+    return {**head, "kind": "bar", "position": sales.get("position", holdings),
             "rows": [{"key": None if masked else o["key"], "label_en": "•••" if masked else o["key"],
                       "label_ar": "•••" if masked else o["key"], "values": {"v": str(o["v"].quantize(Decimal("0.01")))},
                       "share_pct": str((o["v"] / total * 100).quantize(Decimal("0.1"))) if total else None,

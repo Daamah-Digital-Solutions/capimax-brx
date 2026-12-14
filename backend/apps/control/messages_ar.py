@@ -109,6 +109,15 @@ EXACT: dict[str, str] = {
     "Unknown action.": "الإجراء غير معروف.",
     "Unknown purpose.": "الغرض غير معروف.",
     "Unknown figure.": "الرقم غير معروف.",
+    "Choose a report, a saved template or a dashboard screen.": "اختر تقريراً أو قالباً محفوظاً أو شاشة من لوحة المؤشرات.",
+    "Unknown dashboard screen.": "شاشة لوحة المؤشرات غير معروفة.",
+    "Choose the team that owns this entry.": "اختر الفريق المسؤول عن هذا البند.",
+    "Choose the team that owns this entry before approving it.": "اختر الفريق المسؤول عن هذا البند قبل اعتماده.",
+    "Nothing to approve in this list — every entry shown is approved already or has no owning team.":
+        "لا شيء للاعتماد في هذه القائمة — كل بند معروض معتمد بالفعل أو بلا فريق مسؤول.",
+    "Enter the corrected figure as a number.": "أدخل الرقم المصحَّح كقيمة رقمية.",
+    "This figure is the position at approval — the period does not apply, so a later position is not a correction of this report.":
+        "هذا الرقم هو الموقف وقت الاعتماد — لا تنطبق عليه الفترة، فالموقف في يوم لاحق ليس تصحيحاً لهذا التقرير.",
     "This document is not kept at Capimax (see its archive status).":
         "هذه الوثيقة غير محفوظة لدى Capimax (راجع حالة أرشفتها).",
     "The archived file is missing.": "الملف المؤرشف مفقود.",

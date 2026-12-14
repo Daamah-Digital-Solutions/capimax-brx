@@ -145,6 +145,7 @@ NAMES: dict[str, tuple[str, str]] = {
     "control.dashboard": ("Dashboard", "لوحة المؤشرات"),
     "control.dataset": ("Data list", "قائمة بيانات"),
     "control.quality": ("Data quality", "جودة البيانات"),
+    "control.dictionary": ("Data dictionary entry", "بند في دليل البيانات"),
     "control.investor": ("Investor", "مستثمر"),
     "control.property": ("Property", "عقار"),
     "control.developer": ("Developer", "مطوّر"),
