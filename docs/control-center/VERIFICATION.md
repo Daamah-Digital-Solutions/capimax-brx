@@ -2115,6 +2115,37 @@ Each development exists in the data and was exercised in the module that uses it
   owning team for every field and KPI, in both languages — M14.
 - Full run (14 apps) after the DF-01 change: **1162 OK**.
 
+### KPI — the 36 approved indicators and the example definition (proposal §06; 2026-12-14)
+- **K-01 … K-36** All 36 are in the catalogue under the proposal's names and groups (growth, sales, collection,
+  trading & liquidity, revenue & finance, quality & operations), plus K-37…K-40 added in the module reviews.
+  Each has a definition, source, calculation method and update time in English and Arabic (the
+  "All KPIs and their definitions" screen and the data dictionary, `kpi.k-NN`), computes for any period
+  with a comparison, and opens the records it is computed from; `test_kpis` checks that each value equals
+  the total of the records it opens, chart by chart. Each was also exercised in the module that owns it
+  (M01 summary, M02 journey, M07 / M08 liquidity, M09 finance, M12 quality…).
+  Found in review: the calculation method did not say how the period applies when it goes through a filter
+  — K-05 read "Count of records (Investors)" with nothing on "active in the period", and the date ranges
+  read "Verified between", "Units sold between" with nothing after them. The method now names the filter
+  and the part of the period it takes: "between the start and end of the period" for a figure of what
+  happened in it, "up to the end of the period" for a position (K-02 "Verified up to the end of the
+  period"); the Arabic method uses the Arabic semicolon. (A change to a method withdraws the approval of an
+  approved dictionary entry, audited — none are approved on the live site yet.)
+- **K-DEF** The example definition, word for word: K-05 "Verified investors holding at least one unit at
+  the end of the period, or who bought or sold (primary, secondary or liquidity market) during it. Each
+  investor is counted once." — Source: **holdings and transactions** (it read "Investors (M02)", the list it
+  is counted on, which is now named after them); Update: **live** — computed from the records each time it
+  is shown; each investor counted once (a count of investors, not of trades). Found in review: an investor
+  who bought or sold without completed verification was counted active (the earlier reading took
+  "verified" for the holders only). The proposal defines a *verified* investor who holds a unit or traded,
+  so verification now applies to both; in practice the platform already refuses a purchase before
+  verification (`kyc_required`) — locally one test buyer without a verification record dropped out (12 → 11).
+  Shown in the browser (Arabic): K-05's definition, source "الحيازات والمعاملات — …", method
+  "عدد السجلات (المستثمرون) — بشرط نشط في الفترة", update "مباشر — يُحسب من السجلات في كل مرة يُعرض فيها".
+- Tests: `test_kpi_review.py` (3) and the updated `test_backend_review` A1 (an unverified June buyer is
+  not active) and `test_kpis` (K-05 is 0 until the three buyers are verified, then 3); mutation checks 6/6
+  killed.
+- Full run (14 apps): **1165 OK**.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

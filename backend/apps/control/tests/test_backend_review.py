@@ -144,8 +144,14 @@ class InvestorDefinitionTests(TestCase):
                                                   property_name=p.name, token_symbol="DEF", token_amount=1,
                                                   total_value=Decimal("100"), status="completed",
                                                   completed_at=self.d(2026, 6, day))
-        UserKYC.objects.update_or_create(user=self.holder, defaults={"status": "approved",
-                                                                       "approved_at": self.d(2026, 1, 1)})
+        for u in (self.holder, self.seller, self.peer, self.late):
+            UserKYC.objects.update_or_create(user=u, defaults={"status": "approved", "approved_at": self.d(2026, 1, 1)})
+        # K-DEF: the definition is of a VERIFIED investor — one who traded without completed verification is not
+        self.unverified = investor("unverified@ex.com")
+        SecondaryMarketListing.objects.create(seller=self.seller, buyer=self.unverified, property_id=p.slug,
+                                              property_name=p.name, token_symbol="DEF", token_amount=1,
+                                              total_value=Decimal("100"), status="completed",
+                                              completed_at=self.d(2026, 6, 25))
         from apps.wallets.models import OwnershipToken, UserWallet
 
         w, _ = UserWallet.objects.get_or_create(user=self.holder, defaults={"wallet_address": "0x" + "1" * 40})
@@ -189,6 +195,7 @@ class InvestorDefinitionTests(TestCase):
         # bought or sold in June: late (primary 10 Jun), peer (bought), seller (sold)
         self.assertTrue({str(self.late.pk), str(self.peer.pk), str(self.seller.pk)} <= got)
         self.assertNotIn(str(self.gifted.pk), got)
+        self.assertNotIn(str(self.unverified.pk), got)      # bought in June but never verified
         # a verified holder with no trade counts when the period ends today (current holdings)
         now = {"from": today.replace(day=1).isoformat(), "to": today.isoformat()}
         self.assertIn(str(self.holder.pk), self._users({"active": now}))

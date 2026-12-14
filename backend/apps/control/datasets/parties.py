@@ -178,8 +178,9 @@ def _repeat(qs, v):
 
 
 def _active(qs, v):
-    """§06 approved definition — an active investor in a period: a verified investor holding at
-    least one unit at the end of the period, OR anyone who bought or sold during it."""
+    """§06 approved definition (K-DEF) — an active investor in a period: a verified investor holding at
+    least one unit at the end of the period, or who bought or sold during it (verified either way: the
+    definition is of a verified investor; each counted once)."""
     from apps.lp.models import LPMarketListing
 
     from .base import _parse_dt
@@ -198,7 +199,7 @@ def _active(qs, v):
                      _a_lp_sold=Exists(lp_sold))
     holders = _holders_at(end)
     verified = Q(kyc__status="approved") & (Q(kyc__approved_at__lte=end) if end is not None else Q())
-    return qs.filter(traded | (verified & Q(pk__in=holders)))
+    return qs.filter(verified & (traded | Q(pk__in=holders)))
 
 
 def holders_known(end) -> bool:

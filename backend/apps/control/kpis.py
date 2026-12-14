@@ -61,6 +61,7 @@ class Kpi:
     extra_label: tuple = ("", "")  # (en, ar) what the second figure is, shown beside it
     plus: tuple = ()               # ((en, ar, Spec), …) further parts added to the numerator (shown as parts)
     num_part: tuple = ("", "")     # (en, ar) name of the numerator itself when it is shown as a part
+    source_text: tuple = ()        # (en, ar) the source in words when it is more than the list counted
 
     @property
     def source(self):
@@ -98,12 +99,19 @@ KPIS: list[Kpi] = [
         "count", Spec("investors", params={"filters": {"holder": True}}, mode="stock")),
     Kpi("K-05", "growth", "Active investors in period", "المستثمرون النشطون في الفترة",
         "Verified investors holding at least one unit at the end of the period, or who bought or sold "
-        "(primary, secondary or liquidity market) during it. For a period that has ended, the units held are "
-        "read from the closing snapshot of its last day; without one the figure is unavailable.",
+        "(primary, secondary or liquidity market) during it. Each investor is counted once. For a period that "
+        "has ended, the units held are read from the closing snapshot of its last day; without one the figure "
+        "is unavailable.",
         "المستثمرون الذين أكملوا التحقق ويملكون حصة واحدة على الأقل في نهاية الفترة، أو نفذوا عملية شراء أو "
-        "بيع (أولية أو في السوق الثانوي أو سوق السيولة) خلالها. لفترة انتهت تُقرأ الحيازات من لقطة إقفال "
-        "يومها الأخير، ودونها يكون الرقم غير متاح.", "count",
-        Spec("investors", mode="flow", period_filter="active")),
+        "بيع (أولية أو في السوق الثانوي أو سوق السيولة) خلالها. يُحسب كل مستثمر مرة واحدة. لفترة انتهت تُقرأ "
+        "الحيازات من لقطة إقفال يومها الأخير، ودونها يكون الرقم غير متاح.", "count",
+        Spec("investors", mode="flow", period_filter="active"),
+        # K-DEF: the proposal's own example — source "holdings & transactions"
+        source_text=("Holdings and transactions — each investor's holdings (the closing snapshot for an ended "
+                     "period) and purchases and sales (primary, secondary, liquidity market); counted on "
+                     "Investors (M02)",
+                     "الحيازات والمعاملات — حيازات كل مستثمر (لقطة الإقفال لفترة انتهت) وعمليات شرائه وبيعه "
+                     "(أولية وثانوية وسوق السيولة)؛ ويُعدّ على قائمة المستثمرين (M02)")),
     Kpi("K-06", "growth", "Repeat purchase rate", "معدل تكرار الشراء",
         "Investors who bought more than once ÷ investors who bought at least once.",
         "المستثمرون الذين اشتروا أكثر من مرة ÷ المستثمرون الذين اشتروا مرة على الأقل.", "percent",
@@ -608,8 +616,18 @@ def definition(kpi: Kpi):
         name = d.en if lang == "en" else d.ar
         filters = spec.params.get("filters") or {}
         flt = ""
+        labels = []
+
+        def between(label):
+            """The date-range filter that receives the KPI's period: say which part of it instead of a bare
+            "… between" — the whole period for a flow, up to its end for a position."""
+            flow = spec.mode == "flow"
+            for tail, whole, upto in ((" between", " the start and end of the period", " up to the end of the period"),
+                                      (" بين", " بداية الفترة ونهايتها", " حتى نهاية الفترة")):
+                if label.endswith(tail):
+                    return (label + whole) if flow else (label[: -len(tail)] + upto)
+            return label
         if filters:
-            labels = []
             for k, v in filters.items():
                 f = next((x for x in d.filters if x.key == k), None)
                 lab = (f.en if lang == "en" else f.ar) if f else k
@@ -622,7 +640,11 @@ def definition(kpi: Kpi):
                         return c[0] if lang == "en" else c[1]
                     return str(x).replace("_", " ")
                 labels.append(lab if v is True else f"{lab}: {', '.join(name_of(x) for x in v) if isinstance(v, list) else name_of(v)}")
-            flt = (" — where " if lang == "en" else " — بشرط ") + "; ".join(labels)
+        pf = next((x for x in d.filters if x.key == spec.period_filter), None) if spec.period_filter else None
+        if pf is not None:   # the period is applied through this filter (e.g. "Active in the period")
+            labels.append(between(pf.en if lang == "en" else pf.ar))
+        if labels:
+            flt = (" — where " if lang == "en" else " — بشرط ") + ("; " if lang == "en" else "؛ ").join(labels)
         return f"{fn_en if lang == 'en' else fn_ar}{what} ({name}){flt}"
 
     method_en = describe(kpi.num, "en")
@@ -633,7 +655,8 @@ def definition(kpi: Kpi):
     mode_en, mode_ar = MODE_TEXT[kpi.num.mode]
     return {"code": kpi.code, "group": kpi.group, "group_en": GROUPS[kpi.group][0], "group_ar": GROUPS[kpi.group][1],
             "en": kpi.en, "ar": kpi.ar, "definition_en": kpi.def_en, "definition_ar": kpi.def_ar, "unit": kpi.unit,
-            "source_en": f"{ds.en} ({ds.module})", "source_ar": f"{ds.ar} ({ds.module})", "dataset": ds.key,
+            "source_en": kpi.source_text[0] if kpi.source_text else f"{ds.en} ({ds.module})",
+            "source_ar": kpi.source_text[1] if kpi.source_text else f"{ds.ar} ({ds.module})", "dataset": ds.key,
             "method_en": f"{method_en}. {mode_en}", "method_ar": f"{method_ar}. {mode_ar}",
             "refresh_en": "Live — computed from the records each time it is shown.",
             "refresh_ar": "مباشر — يُحسب من السجلات في كل مرة يُعرض فيها.",

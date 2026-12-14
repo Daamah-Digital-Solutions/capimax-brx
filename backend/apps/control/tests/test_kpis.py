@@ -84,7 +84,12 @@ class KpiTests(TestCase):
         year = {"from": (timezone.localdate() - dt.timedelta(days=500)).isoformat(),
                 "to": timezone.localdate().isoformat()}
         self.assertEqual(Decimal(kpis.compute(kpis.BY_CODE["K-07"], self.g, year)["value"]), Decimal("2500.00"))
-        # Active investors counts each person once (a bought twice).
+        # Active investors: verified ones only (K-DEF), each person once (a bought twice).
+        from apps.kyc.models import UserKYC
+
+        self.assertEqual(kpis.compute(kpis.BY_CODE["K-05"], self.g, self.period)["value"], "0")
+        for u in (self.a, self.b, self.c):
+            UserKYC.objects.update_or_create(user=u, defaults={"status": "approved", "approved_at": self.last_year})
         self.assertEqual(kpis.compute(kpis.BY_CODE["K-05"], self.g, self.period)["value"], "3")
         # Repeat rate: a and c bought more than once, of 3 buyers.
         self.assertEqual(kpis.compute(kpis.BY_CODE["K-06"], self.g, self.period)["value"], "66.67")

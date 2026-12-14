@@ -295,13 +295,13 @@ Capabilities:
 - [x] M16-D Download: PDF pack, Excel supporting tables
 
 ## KPI — 36 approved KPIs (§06) — each: definition, source, method, update time, drill-down
-Growth: - [ ] K-01 Registered investors - [ ] K-02 Completed verification - [ ] K-03 Completed first purchase - [ ] K-04 Current unit holders - [ ] K-05 Active investors in period - [ ] K-06 Repeat purchase rate
-Sales: - [ ] K-07 Primary sales - [ ] K-08 Units sold - [ ] K-09 Average investment value - [ ] K-10 Offering completion rate - [ ] K-11 Value of contracted properties - [ ] K-12 Offering value
-Collection: - [ ] K-13 Collection in period - [ ] K-14 Outstanding installments - [ ] K-15 Overdue installments - [ ] K-16 Default rate - [ ] K-17 Expected collection - [ ] K-18 Average days overdue
-Trading & liquidity: - [ ] K-19 Secondary trade value - [ ] K-20 Units traded - [ ] K-21 Offer execution time - [ ] K-22 Executed liquidity requests - [ ] K-23 Available liquidity - [ ] K-24 Settlement time
-Revenue & finance: - [ ] K-25 Platform revenue - [ ] K-26 Fees by source - [ ] K-27 Client money balances - [ ] K-28 Pending withdrawals - [ ] K-29 Unreconciled differences - [ ] K-30 Distributed returns
-Quality & operations: - [ ] K-31 Open exceptions - [ ] K-32 Average handling time - [ ] K-33 Open support requests - [ ] K-34 Expired documents - [ ] K-35 Pending certificates - [ ] K-36 Ownership differences
-- [ ] K-DEF Example definition honoured exactly: "Active investor = verified investor holding ≥1 unit at period end, or executed a buy/sell in the period. Source: holdings & transactions. Update: real-time. Each investor counted once."
+Growth: - [x] K-01 Registered investors - [x] K-02 Completed verification - [x] K-03 Completed first purchase - [x] K-04 Current unit holders - [x] K-05 Active investors in period - [x] K-06 Repeat purchase rate
+Sales: - [x] K-07 Primary sales - [x] K-08 Units sold - [x] K-09 Average investment value - [x] K-10 Offering completion rate - [x] K-11 Value of contracted properties - [x] K-12 Offering value
+Collection: - [x] K-13 Collection in period - [x] K-14 Outstanding installments - [x] K-15 Overdue installments - [x] K-16 Default rate - [x] K-17 Expected collection - [x] K-18 Average days overdue
+Trading & liquidity: - [x] K-19 Secondary trade value - [x] K-20 Units traded - [x] K-21 Offer execution time - [x] K-22 Executed liquidity requests - [x] K-23 Available liquidity - [x] K-24 Settlement time
+Revenue & finance: - [x] K-25 Platform revenue - [x] K-26 Fees by source - [x] K-27 Client money balances - [x] K-28 Pending withdrawals - [x] K-29 Unreconciled differences - [x] K-30 Distributed returns
+Quality & operations: - [x] K-31 Open exceptions - [x] K-32 Average handling time - [x] K-33 Open support requests - [x] K-34 Expired documents - [x] K-35 Pending certificates - [x] K-36 Ownership differences
+- [x] K-DEF Example definition honoured exactly: "Active investor = verified investor holding ≥1 unit at period end, or executed a buy/sell in the period. Source: holdings & transactions. Update: real-time. Each investor counted once."
 
 ## RPT — 50-report library (§07) — each filterable by period/property/country/status/party; Excel/CSV/PDF; save as template; schedule
 Investors (8): - [ ] R-01 Comprehensive investors register - [ ] R-02 Investors by country & nationality - [ ] R-03 Verification & activation path - [ ] R-04 Current unit holders - [ ] R-05 Inactive investors - [ ] R-06 Top investors - [ ] R-07 Individual investor statement - [ ] R-08 Registrations by referral source
