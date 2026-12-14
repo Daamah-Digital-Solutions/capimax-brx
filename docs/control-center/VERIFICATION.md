@@ -2038,6 +2038,28 @@ Tests: `test_m01_review.py` (14).
   no column removed or renamed), so the running code keeps working until the reload. Left unticked until
   installed at the next deploy.
 
+### P — Design principles (proposal §02; 2026-12-14)
+- **P-01** Every number opens its records, down to the record itself: traced in every module — e.g. M01
+  primary sales $500.00 → 2 purchases → the investor's 360° profile → the property's profile; M16 pack
+  K-01 → investors list; M09 a ledger figure → its entries → the transaction that created each.
+- **P-02** One source and one definition: the dashboards, the KPI page, the report library, approved
+  copies and funding packs all compute through `kpis.compute` over the same datasets
+  (`apps/control/datasets`), and print the approved dictionary definition (M14). The M16 trace read the
+  same 8 for K-01 in the pack and on its list.
+- **P-03** A party is one row of its list (investors, developers, owners, brokers, liquidity providers),
+  so a KPI over parties counts each once; its transactions are separate columns (purchases, invested
+  properties, deals, referrals, commissions). Test: `test_kpis` — an investor who bought twice is one
+  active investor and one repeat buyer.
+- **P-04** History: daily closing snapshots, any report re-extracted as of a past date, approved copies
+  and later corrections recorded against them (M14).
+- **P-05** Permission before data, on screen, in search and in export, at the role's level per data type
+  (M15; checked role by role, including the external due-diligence role and a role without figures).
+- **P-06** Extensible without rebuilding reports: countries are values (a new one appears in every
+  country filter, chart and group-by); currencies go through the exchange-rate table (the local EUR rate
+  converted a bank line into dollars, M09); transaction types and statuses are read from the platform's
+  own choices (`choices_of`), so a new one shows in every filter and label; a new data source is a new
+  dataset the report builder and every list read at once (R-ANY).
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

@@ -20,12 +20,12 @@ Evidence for each ticked item goes in `VERIFICATION.md` (test name / screenshot 
 - [ ] G-06 Weekly-usable delivery per phase; deploy without platform downtime — graceful-reload deploy script ready (deploy/backend), applies at the next deploy
 
 ## P — Design principles (§02)
-- [ ] P-01 Every number opens its records: total → list → individual profile → transaction/entry/document
-- [ ] P-02 Single source of truth: all screens and reports read the same records with the same definitions
-- [ ] P-03 Unique parties counted once within a KPI's scope; their transaction count shown separately
-- [ ] P-04 History kept: any report re-extractable as of a past date, later corrections recorded
-- [ ] P-05 Permission before data: staff see only what their permission allows — on screen, in search, in export
-- [ ] P-06 Extensible: add a country / currency / transaction type / data source without rebuilding core reports
+- [x] P-01 Every number opens its records: total → list → individual profile → transaction/entry/document
+- [x] P-02 Single source of truth: all screens and reports read the same records with the same definitions
+- [x] P-03 Unique parties counted once within a KPI's scope; their transaction count shown separately
+- [x] P-04 History kept: any report re-extractable as of a past date, later corrections recorded
+- [x] P-05 Permission before data: staff see only what their permission allows — on screen, in search, in export
+- [x] P-06 Extensible: add a country / currency / transaction type / data source without rebuilding core reports
 
 ## DF — Data foundation, 20 developments (§05)
 - [ ] DF-01 Stable unified identifiers for every property, party, transaction, document — used by all screens and reports
