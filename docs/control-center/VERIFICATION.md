@@ -2146,6 +2146,57 @@ Each development exists in the data and was exercised in the module that uses it
   killed.
 - Full run (14 apps): **1165 OK**.
 
+### RPT — the 50-report library (proposal §07; 2026-12-14)
+- **R-01 … R-50** All 50 are in the library under the proposal's names and ten categories (plus R-51…R-60,
+  the statements the module downloads ask for). Each was checked in the module that owns it; this pass
+  built **every report in every format and both languages** from the local data — 59 reports × PDF, Excel,
+  CSV × English, Arabic = 354 files, each statement for a real subject: **all built, none failed**.
+  Found in review:
+  - **R-46 (audit log) never finished as a PDF** — the first run sat on it for over 80 minutes. Each entry
+    carries its changes before → after (thousands of characters for a property edit), and the PDF engine
+    shortened a value too long for its cell one letter at a time, measuring the whole text again each
+    time. It now finds the longest start that fits by halving, never measures more than a cell can show,
+    measures a value once to fit its size, and stops wrapping once a cell is full — with exactly the same
+    printed output (tests compare with the letter-by-letter way, a whole-text column — a definition —
+    stays whole). R-46: from not finishing to 0.4 s (EN) / 1.4 s (AR) for 323 entries; the 354 files take
+    20 s in all. The same engine prints every PDF of the Control Center (lists, dashboards, packs).
+  - The investor reports (R-01…R-06, R-08) could not be narrowed to a property or a property country — the
+    investors list had no path to a property. The investors of a property are now those who bought units
+    in it (any completed purchase, primary or resale) or hold units of it now; in the browser (Arabic) the
+    register narrowed to برجا العليا التوأم lists its two investors (USR-5FCAABD5EAC3, USR-F7797E6A3B1D).
+- Filtering (each by period, property, country, status, party): every report offers what its sections
+  can take — the period; a property, a property country, an investor and a residence country (E1, built
+  in the UI in M02); each section's own filters (status, channel, method…). A statement is already about
+  one party or property. A developer's or owner's properties are its statement (R-51 / R-52); the audit
+  and access logs (R-46 / R-47) filter by action, source, record type and staff member. A section that
+  cannot take a chosen scope says so on screen and in the file.
+- Excel / CSV / PDF, saved as a template and scheduled: M13 (templates, schedules with a file language,
+  the downloads centre) and every module's downloads.
+- **R-ANY** Any further report from the builder without programming: a source, columns, filters, a
+  grouping and measures, saved as a template, run, downloaded and scheduled like a library report (M13:
+  purchases by month, 10 purchases / 24 units); a new data source is a new dataset the builder reads at
+  once (P-06).
+- Tests: `test_rpt_review.py` (6 — the investors of a property and of a property country, R-01 with the
+  scope, the PDF engine's shortening = the letter-by-letter one, the audit log as a PDF, a long cell
+  printed the same with the bound, wrapping = as before); mutation checks 9/9 killed
+  (one, a binary search that never ends, by stopping it).
+
+### ROLE — the 8 ready roles, customisable, and dual approval (proposal §08; 2026-12-14)
+- **RL-01 … RL-08** Each ready role is the proposal's row, cell by cell (numbers & reports · personal data ·
+  ID documents · full bank data · edit · approve · export): `test_role_review.py` holds the proposal's table
+  as written and compares it with each role and with what a staff member holding it is granted. Export
+  "view" (operations, auditor) is the file of what the role sees — each column at its own level for its
+  data type (M15-C1: a file is full, masked or refused; export "view" always built that file).
+  Each role was exercised in the browser during the module reviews (customer service, external
+  due-diligence, a role without figures, finance, operations).
+- **RL-09** New roles created and any role edited from the panel (M15: matrix of the levels each
+  capability offers; the general manager alone edits roles and assignments; every change audited).
+- **MC-01 / MC-02 / MC-03** Maker–checker on manual settlement, balance adjustment (value before → after,
+  nothing executed before approval) and distribution approval — M15 (with commission approval and, from
+  the back office, withdrawals, bank deposits, estate claims, provider withdrawals and transfer
+  cancellations); the requester never approves their own request.
+- Full run (14 apps) after these changes: **1172 OK**.
+
 ## Local test data created during verification (local DB only — never on the server)
 QA platform account (fake number), 2 bank statement lines, EUR rate, rent period Q2 2026 (QA test),
 "QA Test Project" (is_test; its developer set to devjourney on 2026-12-08, which filled Olaya Twin

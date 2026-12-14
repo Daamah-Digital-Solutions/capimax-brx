@@ -329,6 +329,15 @@ def _bought_property(qs, property_id):
 
 
 
+def _investors_of(props):
+    """RPT scope by property / property country on the investor reports: the investors of those
+    properties — who bought units in them (any completed purchase, primary or resale) or hold units
+    of them now."""
+    return (Q(pk__in=Investment.objects.filter(payment_status="completed", property__in=props).values("user_id"))
+            | Q(pk__in=OwnershipToken.objects.filter(status="active", token_amount__gt=0,
+                                                     property_id__in=props.values("slug")).values("wallet__user_id")))
+
+
 def _invested_names(user_ref="pk", q=None):
     """The names of the properties a user bought, one entry per property. `user_ref`: the row's path to
     the user; `q`: which purchases count (default: any completed one)."""
@@ -395,6 +404,7 @@ class Investors(Dataset):
                                           lambda v: _party_names(DeveloperProfile)(v)),
                   "bought_owner_id": ("Bought from the properties of", "اشتروا من عقارات",
                                       lambda v: _party_names(OwnerProfile)(v))}
+    property_q = staticmethod(_investors_of)
     description_en = "Every investor account: identity, verification, activity and balances."
     description_ar = "كل حسابات المستثمرين: الهوية والتحقق والنشاط والأرصدة."
     date_field = "date_joined"

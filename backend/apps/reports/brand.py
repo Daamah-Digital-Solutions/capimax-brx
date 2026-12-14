@@ -108,19 +108,34 @@ def width(text, font: str, size: float) -> float:
     return stringWidth(s, f, size)
 
 
+# No glyph of the fonts used is narrower than this share of the font size (Helvetica "i" / "l" are 0.22):
+# a column of width w can never show more than w / (MIN_GLYPH × size) characters.
+MIN_GLYPH = 0.2
+
+
 def clip(text, font: str, size: float, max_w: float) -> str:
-    """Shorten with an ellipsis so the value fits its column."""
+    """Shorten with an ellipsis so the value fits its column — the longest start that fits, found by halving
+    (a value of thousands of characters, such as an audit entry's changes, is never measured letter by
+    letter: that took minutes per row)."""
     s = "" if text is None else str(text)
     if width(s, font, size) <= max_w:
         return s
-    while s and width(s + "…", font, size) > max_w:
-        s = s[:-1]
-    return s + "…"
+    hi = min(len(s), int(max_w / (MIN_GLYPH * size)) + 1)   # more than this can never fit
+    lo = 0
+    while lo < hi:                       # the longest s[:n] with s[:n] + "…" inside the column
+        mid = (lo + hi + 1) // 2
+        if width(s[:mid] + "…", font, size) <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return s[:lo] + "…"
 
 
 def fit_size(text, font: str, size: float, max_w: float, smallest: float) -> float:
-    """A smaller size before anything is cut off (translated text can run longer)."""
-    while size > smallest and width(text, font, size) > max_w:
+    """A smaller size before anything is cut off (translated text can run longer). The text is measured
+    once: its width grows in proportion to the size."""
+    unit = width(text, font, 1.0)
+    while size > smallest and unit * size > max_w:
         size -= 0.2
     return size
 
@@ -135,6 +150,9 @@ def wrap(text, font: str, size: float, max_w: float, max_lines: int | None = Non
         else:
             lines.append(cur)
             cur = w
+            if max_lines and len(lines) > max_lines:   # enough to know it is cut: the rest is never shown
+                cur = ""
+                break
     if cur:
         lines.append(cur)
     if max_lines and len(lines) > max_lines:
@@ -702,6 +720,13 @@ class Doc:
                 val = show(row.get(col.key, ""), col.fmt)
                 if not col.raw:
                     val = tr_value(val)
+                # never more than the cell can show (its lines × the most letters a line holds at the
+                # smallest size): an audit entry's changes run to thousands of characters, and measuring
+                # all of them for each row made the audit log take minutes
+                # (a column that prints its whole text — max_lines None — is left whole)
+                most = ((col.max_lines or 2) + 1) * (int((cw - 2 * pad) / (MIN_GLYPH * 5.4)) + 1)
+                if len(val) > most and not (col.wrap and col.max_lines is None):
+                    val = val[:most] + "…"
                 size = 8.2
                 # a date too long for its column ("09 ديسمبر 2026") goes on two lines rather than being cut
                 long_date = col.fmt == "date" and width(val, "Helvetica", 6.6) > cw - 2 * pad

@@ -304,33 +304,33 @@ Quality & operations: - [x] K-31 Open exceptions - [x] K-32 Average handling tim
 - [x] K-DEF Example definition honoured exactly: "Active investor = verified investor holding ≥1 unit at period end, or executed a buy/sell in the period. Source: holdings & transactions. Update: real-time. Each investor counted once."
 
 ## RPT — 50-report library (§07) — each filterable by period/property/country/status/party; Excel/CSV/PDF; save as template; schedule
-Investors (8): - [ ] R-01 Comprehensive investors register - [ ] R-02 Investors by country & nationality - [ ] R-03 Verification & activation path - [ ] R-04 Current unit holders - [ ] R-05 Inactive investors - [ ] R-06 Top investors - [ ] R-07 Individual investor statement - [ ] R-08 Registrations by referral source
-Properties & offering (6): - [ ] R-09 Property portfolio - [ ] R-10 Offering status & construction status - [ ] R-11 Sales by property - [ ] R-12 Buyers statement per property - [ ] R-13 Price & valuation history - [ ] R-14 Expected vs realised yield
-Sales & collection (6): - [ ] R-15 Daily & monthly primary sales - [ ] R-16 Collection by payment method - [ ] R-17 Installments due - [ ] R-18 Arrears ageing - [ ] R-19 Defaults & forfeitures - [ ] R-20 Expected collection for coming months
-Secondary market & liquidity (6): - [ ] R-21 Secondary deals - [ ] R-22 Open offers & their age - [ ] R-23 Partial exit - [ ] R-24 LP transactions - [ ] R-25 Provider account statement - [ ] R-26 Available & committed liquidity
-Finance (9): - [ ] R-27 Client money balances - [ ] R-28 Platform revenue by source - [ ] R-29 Deposits - [ ] R-30 Withdrawals - [ ] R-31 Bank reconciliation - [ ] R-32 Gateway reconciliation - [ ] R-33 Pending differences - [ ] R-34 Fees collected - [ ] R-35 Statements by legal entity
-Brokers & partners (4): - [ ] R-36 Referrals - [ ] R-37 Commissions accrued & paid - [ ] R-38 Referral channel performance - [ ] R-39 Individual broker statement
-Digital ownership (4): - [ ] R-40 Smart contracts register - [ ] R-41 Blockchain transactions - [ ] R-42 Holdings reconciliation - [ ] R-43 Certificates issued & pending
-Compliance & audit (4): - [ ] R-44 Missing & expired documents - [ ] R-45 Documents archive status - [ ] R-46 Audit log - [ ] R-47 Sensitive documents access
-Management & funding (3): - [ ] R-48 Monthly executive report - [ ] R-49 Growth KPIs - [ ] R-50 Funding & acquisition pack
-- [ ] R-ANY Any additional report creatable from the builder without programming
+Investors (8): - [x] R-01 Comprehensive investors register - [x] R-02 Investors by country & nationality - [x] R-03 Verification & activation path - [x] R-04 Current unit holders - [x] R-05 Inactive investors - [x] R-06 Top investors - [x] R-07 Individual investor statement - [x] R-08 Registrations by referral source
+Properties & offering (6): - [x] R-09 Property portfolio - [x] R-10 Offering status & construction status - [x] R-11 Sales by property - [x] R-12 Buyers statement per property - [x] R-13 Price & valuation history - [x] R-14 Expected vs realised yield
+Sales & collection (6): - [x] R-15 Daily & monthly primary sales - [x] R-16 Collection by payment method - [x] R-17 Installments due - [x] R-18 Arrears ageing - [x] R-19 Defaults & forfeitures - [x] R-20 Expected collection for coming months
+Secondary market & liquidity (6): - [x] R-21 Secondary deals - [x] R-22 Open offers & their age - [x] R-23 Partial exit - [x] R-24 LP transactions - [x] R-25 Provider account statement - [x] R-26 Available & committed liquidity
+Finance (9): - [x] R-27 Client money balances - [x] R-28 Platform revenue by source - [x] R-29 Deposits - [x] R-30 Withdrawals - [x] R-31 Bank reconciliation - [x] R-32 Gateway reconciliation - [x] R-33 Pending differences - [x] R-34 Fees collected - [x] R-35 Statements by legal entity
+Brokers & partners (4): - [x] R-36 Referrals - [x] R-37 Commissions accrued & paid - [x] R-38 Referral channel performance - [x] R-39 Individual broker statement
+Digital ownership (4): - [x] R-40 Smart contracts register - [x] R-41 Blockchain transactions - [x] R-42 Holdings reconciliation - [x] R-43 Certificates issued & pending
+Compliance & audit (4): - [x] R-44 Missing & expired documents - [x] R-45 Documents archive status - [x] R-46 Audit log - [x] R-47 Sensitive documents access
+Management & funding (3): - [x] R-48 Monthly executive report - [x] R-49 Growth KPIs - [x] R-50 Funding & acquisition pack
+- [x] R-ANY Any additional report creatable from the builder without programming
 
 ## ROLE — 8 ready roles, customisable (§08)
 Permission columns: numbers & reports · personal data · ID documents · full bank data · edit · approve · export.
 Access levels: full · view (read-only) · masked (aggregated / identity hidden) · none.
 Columns in order: numbers&reports · personal data · ID documents · full bank data · edit · approve · export ("—" = no access)
-- [ ] RL-01 General manager — full · full · full · full · full · full · full
-- [ ] RL-02 Executive management — full · view · — · masked · — · full · full
-- [ ] RL-03 Finance — full · view · — · full · full · full · full
-- [ ] RL-04 Compliance & verification — full · full · full · view · full · full · full
-- [ ] RL-05 Operations — full · view · — · masked · full · — · view
-- [ ] RL-06 Customer service — — · view · — · masked · full · — · —
-- [ ] RL-07 Auditor — full · view · view · view · — · — · view
-- [ ] RL-08 External due-diligence party — masked · masked · — · — · — · — · masked
-- [ ] RL-09 New roles can be created and any role edited from the panel at any time
-- [ ] MC-01 Maker-checker: manual settlements (any manual settlement of a balance or pending transaction needs a second staff approval)
-- [ ] MC-02 Maker-checker: balance adjustments (recorded with value before/after, not executed before approval)
-- [ ] MC-03 Maker-checker: distribution approval (reviewed and approved before being added to investor balances)
+- [x] RL-01 General manager — full · full · full · full · full · full · full
+- [x] RL-02 Executive management — full · view · — · masked · — · full · full
+- [x] RL-03 Finance — full · view · — · full · full · full · full
+- [x] RL-04 Compliance & verification — full · full · full · view · full · full · full
+- [x] RL-05 Operations — full · view · — · masked · full · — · view
+- [x] RL-06 Customer service — — · view · — · masked · full · — · —
+- [x] RL-07 Auditor — full · view · view · view · — · — · view
+- [x] RL-08 External due-diligence party — masked · masked · — · — · — · — · masked
+- [x] RL-09 New roles can be created and any role edited from the panel at any time
+- [x] MC-01 Maker-checker: manual settlements (any manual settlement of a balance or pending transaction needs a second staff approval)
+- [x] MC-02 Maker-checker: balance adjustments (recorded with value before/after, not executed before approval)
+- [x] MC-03 Maker-checker: distribution approval (reviewed and approved before being added to investor balances)
 
 ## AT — Acceptance tests (§11) — all must pass before handover
 - [ ] AT-1 Request a count of investors / properties / brokers / LPs, open the list that made the number, reach the individual profile
