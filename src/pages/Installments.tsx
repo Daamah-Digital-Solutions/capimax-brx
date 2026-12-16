@@ -410,7 +410,7 @@ export default function Installments() {
                           {/* Full schedule — view + download per property (client note 4). Dates,
                               amounts and status per installment come straight from plan.payments. */}
                           <div className="mb-6">
-                            <div className="flex items-center justify-between gap-3 mb-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                               <button
                                 type="button"
                                 onClick={() => setOpenSchedule(openSchedule === plan.id ? null : plan.id)}
@@ -532,9 +532,9 @@ export default function Installments() {
 
                           {/* Next Payment — Pay Now disabled this wave */}
                           {plan.nextDueDate && (
-                            <div className="flex items-center justify-between p-4 bg-primary/5 rounded-xl border border-primary/20">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 bg-primary/5 rounded-xl border border-primary/20">
                               <div className="flex items-center gap-3">
-                                <div className="w-12 h-12 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
+                                <div className="w-12 h-12 shrink-0 bg-gradient-gold rounded-xl flex items-center justify-center shadow-gold">
                                   <Calendar className="w-6 h-6 text-primary-foreground" />
                                 </div>
                                 <div>
@@ -542,8 +542,10 @@ export default function Installments() {
                                   <div className="text-sm text-muted-foreground">{plan.nextDueDate}</div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-3">
-                                <div className="text-right">
+                              {/* On a phone the amount sits on its own line and the two buttons share the
+                                  full width below it, so neither is ever pushed off the card. */}
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto">
+                                <div className="text-start sm:text-end">
                                   <div className="text-xl font-bold text-foreground">
                                     ${(plan.nextPaymentAmount || plan.installmentAmount).toLocaleString()}
                                   </div>
@@ -557,10 +559,11 @@ export default function Installments() {
                                 </div>
                                 {/* Early payoff: clear ALL remaining installments in one charge
                                     (only worth showing when more than one remains). */}
+                                <div className="flex items-center gap-2 w-full sm:w-auto">
                                 {plan.status === "active" && plan.remainingInstallments > 1 && (
                                   <Button
                                     variant="outline"
-                                    className="gap-2"
+                                    className="gap-2 flex-1 sm:flex-none"
                                     onClick={() => { setPayMode("payoff"); setPayPlan(plan); }}
                                   >
                                     {language === "ar" ? "سداد الكل" : "Pay off"}
@@ -568,7 +571,7 @@ export default function Installments() {
                                 )}
                                 <Button
                                   variant="hero"
-                                  className="gap-2"
+                                  className="gap-2 flex-1 sm:flex-none"
                                   disabled={plan.status !== "active"}
                                   title={
                                     plan.status !== "active"
@@ -582,6 +585,7 @@ export default function Installments() {
                                   <CreditCard className="w-4 h-4" />
                                   {t("installments.payNow")}
                                 </Button>
+                                </div>
                               </div>
                             </div>
                           )}

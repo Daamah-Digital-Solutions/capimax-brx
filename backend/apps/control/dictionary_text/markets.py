@@ -718,8 +718,44 @@ FIELDS = {
         "البريد الإلكتروني للمستفيد، ويُستخدم للتحقق منه عند تقديمه مطالبة ميراث؛ ولا يتكرر لدى المستثمر نفسه.",
     ),
     "beneficiaries.relationship": (
-        "Relationship to the investor as they typed it (up to 40 characters); blank if not given.",
-        "صلة القرابة بالمستثمر كما كتبها (حتى 40 حرفاً)؛ فارغة إذا لم تُذكر.",
+        "Relationship to the investor, chosen from a list (spouse, son, daughter, father, mother, brother, sister, "
+        "grandchild or other relative); an entry saved before the list existed keeps the text the investor typed.",
+        "صلة القرابة بالمستثمر، تُختار من قائمة (زوج أو زوجة، ابن، ابنة، أب، أم، أخ، أخت، حفيد، أو قريب آخر)؛ "
+        "ويحتفظ السجل المحفوظ قبل وجود القائمة بالنص الذي كتبه المستثمر.",
+    ),
+    "beneficiaries.born": (
+        "Beneficiary's date of birth as entered by the investor; required on every save and always in the past.",
+        "تاريخ ميلاد المستفيد كما أدخله المستثمر؛ مطلوب عند كل حفظ ويكون دائماً في الماضي.",
+    ),
+    "beneficiaries.nationality": (
+        "Beneficiary's nationality as entered by the investor; required on every save.",
+        "جنسية المستفيد كما أدخلها المستثمر؛ مطلوبة عند كل حفظ.",
+    ),
+    "beneficiaries.id_type": (
+        "Type of the identity document the investor gave for the beneficiary: national ID, passport or residence "
+        "permit; staff compare it with the claimant's verified identity.",
+        "نوع وثيقة الهوية التي أدخلها المستثمر للمستفيد: بطاقة هوية وطنية أو جواز سفر أو إقامة؛ ويقارنها الموظفون "
+        "بالهوية الموثّقة لمقدّم المطالبة.",
+    ),
+    "beneficiaries.id_number": (
+        "Number of that identity document (at least 4 characters), as entered by the investor.",
+        "رقم وثيقة الهوية تلك (4 خانات على الأقل)، كما أدخله المستثمر.",
+    ),
+    "beneficiaries.phone": (
+        "Beneficiary's phone number with the country code (at least 7 digits).",
+        "رقم هاتف المستفيد مع رمز الدولة (7 أرقام على الأقل).",
+    ),
+    "beneficiaries.country": (
+        "Country where the beneficiary lives; optional.",
+        "الدولة التي يقيم فيها المستفيد؛ اختيارية.",
+    ),
+    "beneficiaries.city": (
+        "City where the beneficiary lives; optional.",
+        "المدينة التي يقيم فيها المستفيد؛ اختيارية.",
+    ),
+    "beneficiaries.address": (
+        "Beneficiary's postal address; optional.",
+        "العنوان البريدي للمستفيد؛ اختياري.",
     ),
     "beneficiaries.percent": (
         "Share of the investor's units and wallet this beneficiary inherits, in percent; above 0, and an "

@@ -111,7 +111,27 @@ class UnitTransfer(models.Model):
 
 
 class Beneficiary(models.Model):
-    """Who inherits a holder's units and wallet, and in what share (all shares ≤ 100%)."""
+    """Who inherits a holder's units and wallet, and in what share (all shares ≤ 100%).
+
+    The identity fields let staff match a claimant to the person the holder named: name, relationship,
+    date of birth, nationality, an identity document and a phone are required on every save (entries
+    saved before they existed keep them blank until the holder edits the list)."""
+
+    class Relationship(models.TextChoices):
+        SPOUSE = "spouse", "Spouse"
+        SON = "son", "Son"
+        DAUGHTER = "daughter", "Daughter"
+        FATHER = "father", "Father"
+        MOTHER = "mother", "Mother"
+        BROTHER = "brother", "Brother"
+        SISTER = "sister", "Sister"
+        GRANDCHILD = "grandchild", "Grandchild"
+        OTHER = "other", "Other relative"
+
+    class IdType(models.TextChoices):
+        NATIONAL_ID = "national_id", "National ID"
+        PASSPORT = "passport", "Passport"
+        RESIDENCE = "residence_permit", "Residence permit"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     holder = models.ForeignKey(
@@ -120,6 +140,14 @@ class Beneficiary(models.Model):
     full_name = models.CharField(max_length=120)
     email = models.EmailField()
     relationship = models.CharField(max_length=40, blank=True, default="")
+    date_of_birth = models.DateField(null=True, blank=True)
+    nationality = models.CharField(max_length=80, blank=True, default="")
+    id_type = models.CharField(max_length=20, choices=IdType.choices, blank=True, default="")
+    id_number = models.CharField(max_length=60, blank=True, default="")
+    phone = models.CharField(max_length=32, blank=True, default="")
+    country = models.CharField(max_length=80, blank=True, default="")
+    city = models.CharField(max_length=80, blank=True, default="")
+    address = models.CharField(max_length=255, blank=True, default="")
     percent = models.DecimalField(max_digits=5, decimal_places=2)
     created_at = models.DateTimeField(auto_now_add=True)
 

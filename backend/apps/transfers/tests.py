@@ -202,15 +202,24 @@ class FamilyTransferTests(TestCase):
         self.assertEqual(FamilyTransaction.objects.get(reference_number=t.reference).status, "completed")
 
 
+def _ben(name, email, percent, **extra):
+    """A beneficiary row with every required identity field filled."""
+    row = {"full_name": name, "email": email, "percent": percent, "relationship": "son",
+           "date_of_birth": "1990-05-01", "nationality": "Egyptian", "id_type": "passport",
+           "id_number": "A1234567", "phone": "+20 100 123 4567"}
+    row.update(extra)
+    return row
+
+
 class EstateTests(TestCase):
     def setUp(self):
         self.prop = _undeployed_property("e1")
         self.holder = _holder("holder@ex.com", self.prop, units=10)
         credit_user_balance(self.holder, Decimal("100"), source="test")
         services.set_beneficiaries(self.holder, [
-            {"full_name": "A", "email": "a@ex.com", "percent": "50"},
-            {"full_name": "B", "email": "b@ex.com", "percent": "30"},
-            {"full_name": "C", "email": "c@ex.com", "percent": "20"},
+            _ben("A", "a@ex.com", "50"),
+            _ben("B", "b@ex.com", "30"),
+            _ben("C", "c@ex.com", "20"),
         ])
         self.number = self.holder.estate_certificate.number
         self.a = _verified("a@ex.com")
@@ -230,7 +239,30 @@ class EstateTests(TestCase):
 
     def test_shares_over_100_refused(self):
         with self.assertRaises(ValidationError):
-            services.set_beneficiaries(self.holder, [{"full_name": "X", "email": "x@ex.com", "percent": 101}])
+            services.set_beneficiaries(self.holder, [_ben("X", "x@ex.com", 101)])
+
+    def test_identity_fields_required(self):
+        for missing, value in (("relationship", ""), ("relationship", "child"), ("date_of_birth", ""),
+                               ("date_of_birth", "2999-01-01"), ("nationality", " "), ("id_type", "licence"),
+                               ("id_number", "12"), ("phone", "12-34")):
+            with self.subTest(missing=missing, value=value), self.assertRaises(ValidationError):
+                services.set_beneficiaries(self.holder, [_ben("X", "x@ex.com", 50, **{missing: value})])
+        # the earlier list stays untouched after a refused save
+        self.assertEqual(self.holder.beneficiaries.count(), 3)
+
+    def test_identity_fields_saved_and_on_the_certificate(self):
+        services.set_beneficiaries(self.holder, [_ben("Mona Ali", "m@ex.com", 100, relationship="daughter",
+                                                     city="Cairo", country="Egypt", address="12 Nile St")])
+        b = self.holder.beneficiaries.get()
+        self.assertEqual((b.relationship, b.id_type, b.id_number, b.nationality, b.city),
+                         ("daughter", "passport", "A1234567", "Egyptian", "Cairo"))
+        self.assertEqual(str(b.date_of_birth), "1990-05-01")
+        from apps.reports.doc_lang import doc_language
+
+        for lang in ("en", "ar"):
+            with doc_language(lang):
+                number, pdf = services.certificate_pdf(self.holder)
+            self.assertTrue(pdf.startswith(b"%PDF"))
 
     def test_only_a_beneficiary_can_claim(self):
         outsider = _verified("z@ex.com")
@@ -285,7 +317,7 @@ class TransferApiTests(APITestCase):
         self.assertEqual(cancel.json()["status"], "cancelled")
 
         put = self.client.put("/api/transfers/estate/beneficiaries/", {"beneficiaries": [
-            {"full_name": "Kid", "email": "kid@ex.com", "relationship": "child", "percent": 100},
+            _ben("Kid", "kid@ex.com", 100),
         ]}, format="json")
         self.assertTrue(put.json()["certificate_number"].startswith("CPB-"))
         pdf = self.client.get("/api/transfers/estate/certificate/pdf/")

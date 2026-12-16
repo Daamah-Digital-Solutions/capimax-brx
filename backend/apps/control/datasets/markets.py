@@ -576,6 +576,17 @@ class EstateClaims(Dataset):
         return EstateClaim.objects.select_related("holder", "claimant", "decided_by")
 
 
+BENEFICIARY_RELATIONSHIPS = {
+    "spouse": ("Spouse", "زوج / زوجة"), "son": ("Son", "ابن"), "daughter": ("Daughter", "ابنة"),
+    "father": ("Father", "أب"), "mother": ("Mother", "أم"), "brother": ("Brother", "أخ"),
+    "sister": ("Sister", "أخت"), "grandchild": ("Grandchild", "حفيد / حفيدة"), "other": ("Other relative", "قريب آخر"),
+}
+BENEFICIARY_ID_TYPES = {
+    "national_id": ("National ID", "بطاقة هوية وطنية"), "passport": ("Passport", "جواز سفر"),
+    "residence_permit": ("Residence permit", "إقامة"),
+}
+
+
 @register
 class Beneficiaries(Dataset):
     key, en, ar, module, entity = "beneficiaries", "Beneficiaries", "المستفيدون", "M12", "beneficiary"
@@ -583,13 +594,22 @@ class Beneficiaries(Dataset):
     party_field = "holder"
     test_field = "holder__is_test"
     default_sort = "-created_at"
-    search_fields = ("holder__email", "full_name", "email")
+    search_fields = ("holder__email", "full_name", "email", "id_number", "phone")
     columns = [
         ref_col("beneficiary"),
         Col("holder", "Investor", "المستثمر", field="holder__email", category="personal", link=("investor", "holder_id")),
         Col("name", "Beneficiary", "المستفيد", field="full_name", category="personal"),
         Col("email", "Email", "البريد الإلكتروني", type="email", field="email", category="personal"),
-        Col("relationship", "Relationship", "صلة القرابة", field="relationship"),
+        Col("relationship", "Relationship", "صلة القرابة", field="relationship", choices=BENEFICIARY_RELATIONSHIPS),
+        Col("born", "Date of birth", "تاريخ الميلاد", type="date", field="date_of_birth", category="personal"),
+        Col("nationality", "Nationality", "الجنسية", field="nationality", category="personal"),
+        Col("id_type", "Identity document", "وثيقة الهوية", field="id_type", choices=BENEFICIARY_ID_TYPES,
+            category="id_documents"),
+        Col("id_number", "Document number", "رقم الوثيقة", field="id_number", category="id_documents"),
+        Col("phone", "Phone", "الهاتف", field="phone", category="personal"),
+        Col("country", "Country", "الدولة", field="country", category="personal", default=False),
+        Col("city", "City", "المدينة", field="city", category="personal", default=False),
+        Col("address", "Address", "العنوان", field="address", category="personal", default=False),
         Col("percent", "Share %", "النسبة %", type="percent", field="percent"),
         Col("date", "Added", "تاريخ الإضافة", type="datetime", field="created_at"),
         Col("claimed", "Holder's estate claimed", "طُولب بتركة الحائز", type="bool",

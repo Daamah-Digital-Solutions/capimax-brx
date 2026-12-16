@@ -627,13 +627,38 @@ def _new_certificate_number() -> str:
 
 def set_beneficiaries(holder, rows: list[dict]) -> list[Beneficiary]:
     """Replace the holder's beneficiaries (shares must total 100% or less)."""
+    import datetime as dt
+
     clean, seen, total = [], set(), Decimal("0")
+    text = lambda r, k, n: " ".join(str(r.get(k) or "").split())[:n]  # noqa: E731
     for r in rows:
         email = (r.get("email") or "").strip().lower()
-        name = (r.get("full_name") or "").strip()
+        name = text(r, "full_name", 120)
         pct = Decimal(str(r.get("percent") or 0)).quantize(CENT)
         if not email or not name:
             raise ValidationError({"beneficiaries": "Each beneficiary needs a name and an email."})
+        who = f"{name}: "
+        relationship = (r.get("relationship") or "").strip()
+        if relationship not in Beneficiary.Relationship.values:
+            raise ValidationError({"beneficiaries": who + "choose the relationship."})
+        try:
+            born = dt.date.fromisoformat(str(r.get("date_of_birth") or "")[:10])
+        except ValueError:
+            raise ValidationError({"beneficiaries": who + "enter the date of birth."})
+        if born >= timezone.localdate() or born.year < 1900:
+            raise ValidationError({"beneficiaries": who + "the date of birth must be in the past."})
+        nationality = text(r, "nationality", 80)
+        if not nationality:
+            raise ValidationError({"beneficiaries": who + "enter the nationality."})
+        id_type = (r.get("id_type") or "").strip()
+        if id_type not in Beneficiary.IdType.values:
+            raise ValidationError({"beneficiaries": who + "choose the identity document type."})
+        id_number = text(r, "id_number", 60)
+        if len(id_number) < 4:
+            raise ValidationError({"beneficiaries": who + "enter the identity document number."})
+        phone = text(r, "phone", 32)
+        if sum(c.isdigit() for c in phone) < 7:
+            raise ValidationError({"beneficiaries": who + "enter a phone number with the country code."})
         if email == holder.email.lower():
             raise ValidationError({"beneficiaries": "You can't name yourself."})
         if email in seen:
@@ -642,8 +667,12 @@ def set_beneficiaries(holder, rows: list[dict]) -> list[Beneficiary]:
             raise ValidationError({"beneficiaries": "Each share must be above 0%."})
         seen.add(email)
         total += pct
-        clean.append(Beneficiary(holder=holder, full_name=name[:120], email=email,
-                                 relationship=(r.get("relationship") or "")[:40], percent=pct))
+        clean.append(Beneficiary(
+            holder=holder, full_name=name, email=email, relationship=relationship, date_of_birth=born,
+            nationality=nationality, id_type=id_type, id_number=id_number, phone=phone,
+            country=text(r, "country", 80), city=text(r, "city", 80), address=text(r, "address", 255),
+            percent=pct,
+        ))
     if total > 100:
         raise ValidationError({"beneficiaries": "The shares add up to more than 100%."})
     with transaction.atomic():
@@ -664,28 +693,50 @@ def set_beneficiaries(holder, rows: list[dict]) -> list[Beneficiary]:
 
 def certificate_pdf(holder) -> tuple[str, bytes]:
     from apps.reports.brand import Col, day, holder_for
-    from apps.reports.pdf import render_statement_pdf
 
     cert = EstateCertificate.objects.filter(holder=holder).first()
     if cert is None:
         raise NotFound("Add your beneficiaries first.")
-    rows = [{"name": b.full_name, "email": b.email, "relationship": b.relationship or "—",
-             "share": f"{b.percent}%"} for b in holder.beneficiaries.all()]
-    pdf = render_statement_pdf(
-        title="Beneficiary Designation Certificate",
-        period=f"Certificate {cert.number}",
-        ref=cert.number,
-        holder=holder_for(holder),
-        table_title="Beneficiaries",
-        columns=[Col("name", "Beneficiary", 1.8, wrap=True), Col("email", "Email", 2.0),
-                 Col("relationship", "Relationship", 1.1), Col("share", "Share", 0.7, "right")],
-        rows=rows,
-        meta=[("Certificate number", cert.number), ("Beneficiaries", str(len(rows))),
-              ("Last updated", day(timezone.localtime(cert.updated_at)))],
-        disclaimer=("A beneficiary submits a claim with this number and an official death "
-                    "certificate. After review, the holder's free property units and wallet "
-                    "balance are divided in the shares above."),
-    )
+    from apps.reports.doc_lang import tr
+    from apps.reports.pdf import render_payload
+
+    people = list(holder.beneficiaries.all())
+    shares = [{
+        "name": b.full_name,
+        "relationship": Beneficiary.Relationship(b.relationship).label
+        if b.relationship in Beneficiary.Relationship.values else (b.relationship or "—"),
+        "identity": f"{tr(b.get_id_type_display())} · {b.id_number}" if b.id_number else "—",
+        "share": f"{b.percent:g}%",
+    } for b in people]
+    details = [{
+        "name": b.full_name,
+        "born": day(b.date_of_birth) if b.date_of_birth else "—",
+        "nationality": b.nationality or "—",
+        "phone": b.phone or "—",
+        "email": b.email,
+        "place": ", ".join(x for x in (b.address, b.city, b.country) if x) or "—",
+    } for b in people]
+    # two tables so nothing is cut: who inherits what (with the identity document), then how to reach them
+    pdf = render_payload({
+        "title": "Beneficiary Designation Certificate",
+        "subtitle": f"Certificate {cert.number}",
+        "ref": cert.number,
+        "note": ("A beneficiary submits a claim with this number and an official death "
+                 "certificate. After review, the holder's free property units and wallet "
+                 "balance are divided in the shares above."),
+        "summary": [("Certificate number", cert.number), ("Beneficiaries", str(len(people))),
+                    ("Last updated", day(timezone.localtime(cert.updated_at)))],
+        "sections": [
+            {"title": "Beneficiaries", "rows": shares, "columns": [
+                Col("name", "Beneficiary", 2.0, wrap=True, raw=True), Col("relationship", "Relationship", 1.1),
+                Col("identity", "Identity document", 2.2, wrap=True, raw=True),
+                Col("share", "Share", 0.8, "right", raw=True)]},
+            {"title": "Contact details", "rows": details, "columns": [
+                Col("name", "Beneficiary", 1.6, wrap=True, raw=True), Col("born", "Date of birth", 1.0, raw=True),
+                Col("nationality", "Nationality", 1.0, wrap=True), Col("phone", "Phone", 1.4, raw=True),
+                Col("email", "Email", 2.0, wrap=True, raw=True), Col("place", "Address", 1.6, wrap=True)]},
+        ],
+    }, holder_for(holder))
     return cert.number, pdf
 
 

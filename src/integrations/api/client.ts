@@ -2561,6 +2561,14 @@ export interface BeneficiaryRow {
   full_name: string;
   email: string;
   relationship: string;
+  date_of_birth: string | null;
+  nationality: string;
+  id_type: string;
+  id_number: string;
+  phone: string;
+  country: string;
+  city: string;
+  address: string;
   percent: number;
 }
 

@@ -215,7 +215,8 @@ class BeneficiarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Beneficiary
-        fields = ("id", "full_name", "email", "relationship", "percent")
+        fields = ("id", "full_name", "email", "relationship", "date_of_birth", "nationality", "id_type",
+                  "id_number", "phone", "country", "city", "address", "percent")
 
 
 class BeneficiariesView(APIView):
