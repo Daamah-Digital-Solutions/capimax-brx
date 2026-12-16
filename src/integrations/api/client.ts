@@ -2556,26 +2556,62 @@ export interface Giftable {
   claim_days: number;
 }
 
+export type BeneficiaryRole = "beneficiary" | "heir" | "authorized" | "legal";
+export type BeneficiaryTrigger = "death" | "inactivity_1y" | "authorized" | "manual";
+export type BeneficiaryScope = "ownership" | "passive_income" | "rental_returns" | "wallet" | "portfolio";
+
+export interface BeneficiaryDocument {
+  id: string;
+  filename: string;
+  content_type: string;
+  size: number;
+  uploaded_at: string | null;
+}
+
+/** One person in the holder's beneficiary register (the same register as Capimax PropShare's). */
 export interface BeneficiaryRow {
-  id?: string;
+  id: string;
   full_name: string;
-  email: string;
   relationship: string;
-  date_of_birth: string | null;
-  nationality: string;
+  role: BeneficiaryRole;
+  email: string;
+  phone: string;
   id_type: string;
   id_number: string;
-  phone: string;
-  country: string;
-  city: string;
-  address: string;
   percent: number;
+  scope: BeneficiaryScope[];
+  trigger: BeneficiaryTrigger;
+  notes: string;
+  status: "active" | "pending";
+  certificate_no: string;
+  version: number;
+  documents: BeneficiaryDocument[];
+  locked: boolean;
 }
+
+export type BeneficiaryInput = Pick<
+  BeneficiaryRow,
+  "full_name" | "relationship" | "role" | "email" | "phone" | "id_type" | "id_number" | "percent" | "scope" | "trigger" | "notes"
+>;
 
 export interface BeneficiariesPayload {
   beneficiaries: BeneficiaryRow[];
-  certificate_number: string | null;
-  certificate_updated_at: string | null;
+  locked: boolean;
+  claim_url: string;
+}
+
+/** An authed file from the API; a refusal carries the server's own message (e.g. what the
+ *  certificate still needs). */
+async function authedBlob(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
+  });
+  if (!res.ok) {
+    const data = await parse(res);
+    throw buildError(messageFromBody(data, `Request failed (${res.status})`), res.status, data);
+  }
+  const cd = res.headers.get("Content-Disposition") || "";
+  return { blob: await res.blob(), filename: /filename="?([^"]+)"?/.exec(cd)?.[1] ?? null };
 }
 
 export const transfersApi = {
@@ -2606,13 +2642,26 @@ export const transfersApi = {
     rawRequest(`/transfers/${id}/cancel/`, { method: "POST", auth: true }) as Promise<TransferRow>,
   beneficiaries: () =>
     rawRequest("/transfers/estate/beneficiaries/", { auth: true }) as Promise<BeneficiariesPayload>,
-  saveBeneficiaries: (beneficiaries: BeneficiaryRow[]) =>
-    rawRequest("/transfers/estate/beneficiaries/", {
-      method: "PUT",
+  addBeneficiary: (body: BeneficiaryInput) =>
+    rawRequest("/transfers/estate/beneficiaries/", { method: "POST", auth: true, body }) as Promise<BeneficiaryRow>,
+  updateBeneficiary: (id: string, body: Partial<BeneficiaryInput>) =>
+    rawRequest(`/transfers/estate/beneficiaries/${id}/`, { method: "PATCH", auth: true, body }) as Promise<BeneficiaryRow>,
+  removeBeneficiary: (id: string) =>
+    rawRequest(`/transfers/estate/beneficiaries/${id}/`, { method: "DELETE", auth: true }),
+  addBeneficiaryDocument: (id: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return rawUpload(`/transfers/estate/beneficiaries/${id}/documents/`, form) as Promise<BeneficiaryRow>;
+  },
+  removeBeneficiaryDocument: (id: string, docId: string) =>
+    rawRequest(`/transfers/estate/beneficiaries/${id}/documents/${docId}/`, {
+      method: "DELETE",
       auth: true,
-      body: { beneficiaries },
-    }) as Promise<BeneficiariesPayload>,
-  certificatePdf: () => downloadKybDocumentBlob(withDocLang("/transfers/estate/certificate/pdf/"), "beneficiary-certificate.pdf"),
+    }) as Promise<BeneficiaryRow>,
+  beneficiaryDocument: async (id: string, docId: string) =>
+    (await authedBlob(`/transfers/estate/beneficiaries/${id}/documents/${docId}/`)).blob,
+  beneficiaryCertificate: (id: string) =>
+    authedBlob(withDocLang(`/transfers/estate/beneficiaries/${id}/certificate/`)),
   submitClaim: (fields: { certificate_number: string; date_of_death?: string; notes?: string; file: File }) => {
     const form = new FormData();
     form.append("certificate_number", fields.certificate_number);

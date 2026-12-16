@@ -621,123 +621,266 @@ def _new_certificate_number() -> str:
     while True:
         raw = "".join(secrets.choice(_CERT_ALPHABET) for _ in range(8))
         number = f"CPB-{raw[:4]}-{raw[4:]}"
-        if not EstateCertificate.objects.filter(number=number).exists():
+        if not (EstateCertificate.objects.filter(number=number).exists()
+                or Beneficiary.objects.filter(certificate_no=number).exists()):
             return number
 
 
-def set_beneficiaries(holder, rows: list[dict]) -> list[Beneficiary]:
-    """Replace the holder's beneficiaries (shares must total 100% or less)."""
-    import datetime as dt
+# --- the beneficiary register (the same as Capimax PropShare's) --------------- #
+# A copy of an identity document: a photo or a PDF, checked by its first bytes too.
+_ID_UPLOAD_TYPES = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+                    "webp": "image/webp"}
+_ID_MAX_BYTES = 10 * 1024 * 1024
 
-    clean, seen, total = [], set(), Decimal("0")
-    text = lambda r, k, n: " ".join(str(r.get(k) or "").split())[:n]  # noqa: E731
-    for r in rows:
-        email = (r.get("email") or "").strip().lower()
-        name = text(r, "full_name", 120)
-        pct = Decimal(str(r.get("percent") or 0)).quantize(CENT)
-        if not email or not name:
-            raise ValidationError({"beneficiaries": "Each beneficiary needs a name and an email."})
-        who = f"{name}: "
-        relationship = (r.get("relationship") or "").strip()
-        if relationship not in Beneficiary.Relationship.values:
-            raise ValidationError({"beneficiaries": who + "choose the relationship."})
+
+def _clean(value, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _latin(text: str | None) -> str:
+    """`text` when the certificate can print it in Latin letters (as on a passport), else ""."""
+    import unicodedata
+
+    kept, lost = [], False
+    for ch in unicodedata.normalize("NFKC", text or ""):
         try:
-            born = dt.date.fromisoformat(str(r.get("date_of_birth") or "")[:10])
-        except ValueError:
-            raise ValidationError({"beneficiaries": who + "enter the date of birth."})
-        if born >= timezone.localdate() or born.year < 1900:
-            raise ValidationError({"beneficiaries": who + "the date of birth must be in the past."})
-        nationality = text(r, "nationality", 80)
-        if not nationality:
-            raise ValidationError({"beneficiaries": who + "enter the nationality."})
-        id_type = (r.get("id_type") or "").strip()
-        if id_type not in Beneficiary.IdType.values:
-            raise ValidationError({"beneficiaries": who + "choose the identity document type."})
-        id_number = text(r, "id_number", 60)
-        if len(id_number) < 4:
-            raise ValidationError({"beneficiaries": who + "enter the identity document number."})
-        phone = text(r, "phone", 32)
-        if sum(c.isdigit() for c in phone) < 7:
-            raise ValidationError({"beneficiaries": who + "enter a phone number with the country code."})
-        if email == holder.email.lower():
-            raise ValidationError({"beneficiaries": "You can't name yourself."})
-        if email in seen:
-            raise ValidationError({"beneficiaries": f"{email} is listed twice."})
-        if pct <= 0:
-            raise ValidationError({"beneficiaries": "Each share must be above 0%."})
-        seen.add(email)
-        total += pct
-        clean.append(Beneficiary(
-            holder=holder, full_name=name, email=email, relationship=relationship, date_of_birth=born,
-            nationality=nationality, id_type=id_type, id_number=id_number, phone=phone,
-            country=text(r, "country", 80), city=text(r, "city", 80), address=text(r, "address", 255),
-            percent=pct,
-        ))
-    if total > 100:
-        raise ValidationError({"beneficiaries": "The shares add up to more than 100%."})
+            ch.encode("cp1252")
+            kept.append(ch)
+        except UnicodeEncodeError:
+            lost = lost or ch.isalnum()
+    out = " ".join("".join(kept).split())
+    return "" if lost else out
+
+
+def register_closed(holder) -> bool:
+    """True once a claim on this holder was approved: the register is what it was that day."""
+    return EstateClaim.objects.filter(holder=holder, status=EstateClaim.Status.APPROVED).exists()
+
+
+def _require_open(holder) -> None:
+    if register_closed(holder):
+        raise ValidationError({"detail": "This register is closed: a transfer event was recorded for this "
+                                         "account."})
+    if EstateClaim.objects.filter(holder=holder, status=EstateClaim.Status.SUBMITTED).exists():
+        raise ValidationError({"detail": "An inheritance claim is under review."})
+
+
+def has_verified_account(b: Beneficiary) -> bool:
+    """The person's email belongs to an account with a verified email and approved KYC."""
+    if not b.email:
+        return False
+    user = _user_model().objects.filter(email__iexact=b.email).first()
+    return recipient_ready(user)
+
+
+def _scope(raw) -> list[str]:
+    given = raw if isinstance(raw, list) else []
+    scope = list(dict.fromkeys(s for s in given if s in Beneficiary.SCOPES))
+    return scope or ["ownership"]
+
+
+def _percent(holder, value, exclude=None) -> Decimal:
+    try:
+        pct = int(value or 0)
+    except (TypeError, ValueError):
+        raise ValidationError({"detail": "Allocation must be 0–100%."})
+    if pct < 0 or pct > 100:
+        raise ValidationError({"detail": "Allocation must be 0–100%."})
+    others = Beneficiary.objects.filter(holder=holder)
+    if exclude is not None:
+        others = others.exclude(pk=exclude.pk)
+    if (others.aggregate(t=Sum("percent"))["t"] or 0) + pct > 100:
+        raise ValidationError({"detail": "Total beneficiary allocation cannot exceed 100%."})
+    return Decimal(pct)
+
+
+def _email(holder, value, exclude=None) -> str:
+    from django.core.validators import validate_email
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    email = _clean(value, 254).lower()
+    if not email:
+        return ""
+    try:
+        validate_email(email)
+    except DjangoValidationError:
+        raise ValidationError({"detail": "Enter a valid email address, or leave it empty."})
+    if email == (holder.email or "").lower():
+        raise ValidationError({"detail": "You can't name yourself."})
+    taken = Beneficiary.objects.filter(holder=holder, email__iexact=email)
+    if exclude is not None:
+        taken = taken.exclude(pk=exclude.pk)
+    if taken.exists():
+        raise ValidationError({"detail": f"{email} is already in your register."})
+    return email
+
+
+def _printed(b: Beneficiary) -> dict:
+    """What the certificate prints from a record."""
+    return {"full_name": b.full_name, "relationship": b.relationship, "email": b.email,
+            "percent": int(b.percent or 0), "role": b.role, "id_type": b.id_type, "id_number": b.id_number,
+            "scope": list(b.scope or []), "trigger": b.trigger}
+
+
+def _apply(b: Beneficiary, holder, data: dict, *, creating: bool) -> None:
+    if creating or "full_name" in data:
+        name = _clean(data.get("full_name"), 200)
+        if not name:
+            raise ValidationError({"detail": "Full name is required."})
+        b.full_name = name
+    if creating or data.get("percent") is not None:
+        b.percent = _percent(holder, data.get("percent"), None if creating else b)
+    if creating or "email" in data:
+        b.email = _email(holder, data.get("email"), None if creating else b)
+    for field, limit in (("relationship", 80), ("phone", 40), ("id_number", 80)):
+        if creating or field in data:
+            setattr(b, field, _clean(data.get(field), limit))
+    if creating or "notes" in data:
+        b.notes = str(data.get("notes") or "").strip()[:2000]
+    if creating or "role" in data:
+        b.role = data.get("role") if data.get("role") in Beneficiary.Role.values else Beneficiary.Role.BENEFICIARY
+    if creating or "id_type" in data:
+        b.id_type = _clean(data.get("id_type"), 40) or "Passport"
+    if creating or "scope" in data:
+        b.scope = _scope(data.get("scope"))
+    if creating or "trigger" in data:
+        b.trigger = data.get("trigger") if data.get("trigger") in Beneficiary.Trigger.values \
+            else Beneficiary.Trigger.DEATH
+
+
+def add_beneficiary(holder, data: dict) -> Beneficiary:
     with transaction.atomic():
-        if EstateClaim.objects.filter(holder=holder, status=EstateClaim.Status.SUBMITTED).exists():
-            raise ValidationError({"beneficiaries": "An inheritance claim is under review."})
-        Beneficiary.objects.filter(holder=holder).delete()
-        Beneficiary.objects.bulk_create(clean)
-        from apps.control.hooks import bulk_created
-
-        bulk_created(Beneficiary, clean)
-        cert = EstateCertificate.objects.filter(holder=holder).first()
-        if clean and cert is None:
-            EstateCertificate.objects.create(holder=holder, number=_new_certificate_number())
-        elif cert is not None:
-            cert.save(update_fields=["updated_at"])
-    return list(Beneficiary.objects.filter(holder=holder))
+        _user_model().objects.select_for_update().filter(pk=holder.pk).first()  # one change at a time
+        _require_open(holder)
+        b = Beneficiary(holder=holder)
+        _apply(b, holder, data, creating=True)
+        b.certificate_no = _new_certificate_number()
+        b.save()
+    return b
 
 
-def certificate_pdf(holder) -> tuple[str, bytes]:
-    from apps.reports.brand import Col, day, holder_for
+def _owned(holder, beneficiary_id) -> Beneficiary:
+    b = Beneficiary.objects.filter(holder=holder, pk=beneficiary_id).first()
+    if b is None:
+        raise NotFound("Beneficiary not found.")
+    return b
 
-    cert = EstateCertificate.objects.filter(holder=holder).first()
-    if cert is None:
-        raise NotFound("Add your beneficiaries first.")
-    from apps.reports.doc_lang import tr
-    from apps.reports.pdf import render_payload
 
-    people = list(holder.beneficiaries.all())
-    shares = [{
-        "name": b.full_name,
-        "relationship": Beneficiary.Relationship(b.relationship).label
-        if b.relationship in Beneficiary.Relationship.values else (b.relationship or "—"),
-        "identity": f"{tr(b.get_id_type_display())} · {b.id_number}" if b.id_number else "—",
-        "share": f"{b.percent:g}%",
-    } for b in people]
-    details = [{
-        "name": b.full_name,
-        "born": day(b.date_of_birth) if b.date_of_birth else "—",
-        "nationality": b.nationality or "—",
-        "phone": b.phone or "—",
-        "email": b.email,
-        "place": ", ".join(x for x in (b.address, b.city, b.country) if x) or "—",
-    } for b in people]
-    # two tables so nothing is cut: who inherits what (with the identity document), then how to reach them
-    pdf = render_payload({
-        "title": "Beneficiary Designation Certificate",
-        "subtitle": f"Certificate {cert.number}",
-        "ref": cert.number,
-        "note": ("A beneficiary submits a claim with this number and an official death "
-                 "certificate. After review, the holder's free property units and wallet "
-                 "balance are divided in the shares above."),
-        "summary": [("Certificate number", cert.number), ("Beneficiaries", str(len(people))),
-                    ("Last updated", day(timezone.localtime(cert.updated_at)))],
-        "sections": [
-            {"title": "Beneficiaries", "rows": shares, "columns": [
-                Col("name", "Beneficiary", 2.0, wrap=True, raw=True), Col("relationship", "Relationship", 1.1),
-                Col("identity", "Identity document", 2.2, wrap=True, raw=True),
-                Col("share", "Share", 0.8, "right", raw=True)]},
-            {"title": "Contact details", "rows": details, "columns": [
-                Col("name", "Beneficiary", 1.6, wrap=True, raw=True), Col("born", "Date of birth", 1.0, raw=True),
-                Col("nationality", "Nationality", 1.0, wrap=True), Col("phone", "Phone", 1.4, raw=True),
-                Col("email", "Email", 2.0, wrap=True, raw=True), Col("place", "Address", 1.6, wrap=True)]},
-        ],
-    }, holder_for(holder))
-    return cert.number, pdf
+def update_beneficiary(holder, beneficiary_id, data: dict) -> Beneficiary:
+    """Only the fields sent change; every change to what the certificate prints raises `version`,
+    so an older copy can be told from the current one."""
+    with transaction.atomic():
+        _user_model().objects.select_for_update().filter(pk=holder.pk).first()
+        _require_open(holder)
+        b = _owned(holder, beneficiary_id)
+        before = _printed(b)
+        _apply(b, holder, data, creating=False)
+        if _printed(b) != before:
+            b.version = (b.version or 1) + 1
+        b.save()
+    return b
+
+
+def remove_beneficiary(holder, beneficiary_id) -> None:
+    with transaction.atomic():
+        _require_open(holder)
+        b = _owned(holder, beneficiary_id)
+        files = [d.file for d in b.documents.all()]
+        b.delete()
+        transaction.on_commit(lambda: [f.delete(save=False) for f in files])
+
+
+def add_document(holder, beneficiary_id, upload) -> Beneficiary:
+    """Keep a copy of the person's identity document with their record (at most 4 files)."""
+    import os
+
+    from .models import BeneficiaryDocument
+
+    _require_open(holder)
+    b = _owned(holder, beneficiary_id)
+    if b.documents.count() >= Beneficiary.MAX_DOCUMENTS:
+        raise ValidationError({"detail": f"At most {Beneficiary.MAX_DOCUMENTS} files per person. Remove one first."})
+    if not upload or not upload.size:
+        raise ValidationError({"detail": "The file is empty."})
+    if upload.size > _ID_MAX_BYTES:
+        raise ValidationError({"detail": "The file is larger than 10 MB."})
+    name = os.path.basename(upload.name or "document")[:200]
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    head = upload.read(12)
+    upload.seek(0)
+    looks_right = {"pdf": head.startswith(b"%PDF"), "png": head.startswith(b"\x89PNG"),
+                   "jpg": head.startswith(b"\xff\xd8"), "jpeg": head.startswith(b"\xff\xd8"),
+                   "webp": head.startswith(b"RIFF") and head[8:12] == b"WEBP"}
+    if ext not in _ID_UPLOAD_TYPES or not looks_right[ext]:
+        raise ValidationError({"detail": "Upload a photo (JPG, PNG or WebP) or a PDF."})
+    BeneficiaryDocument.objects.create(beneficiary=b, file=upload, filename=name,
+                                       content_type=_ID_UPLOAD_TYPES[ext], size=upload.size)
+    b.save(update_fields=["updated_at"])
+    return b
+
+
+def get_document(holder, beneficiary_id, document_id):
+    b = _owned(holder, beneficiary_id)
+    doc = b.documents.filter(pk=document_id).first()
+    if doc is None:
+        raise NotFound("File not found.")
+    return doc
+
+
+def remove_document(holder, beneficiary_id, document_id) -> Beneficiary:
+    _require_open(holder)
+    doc = get_document(holder, beneficiary_id, document_id)
+    b = doc.beneficiary
+    f = doc.file
+    doc.delete()
+    transaction.on_commit(lambda: f.delete(save=False))
+    b.save(update_fields=["updated_at"])
+    return b
+
+
+def claim_url(certificate_no: str = "") -> str:
+    base = f"{settings.FRONTEND_URL.rstrip('/')}/inheritance-claim"
+    return f"{base}?certificate={certificate_no}" if certificate_no else base
+
+
+def certificate_pdf(holder, beneficiary_id) -> tuple[str, bytes]:
+    """(file name, PDF) of one person's certificate: what the register says about them today. The
+    name is stated in Latin letters, as on the person's passport, and it must identify them, so their
+    identity document number must be on the record."""
+    from apps.reports.brand import day, holder_for
+    from apps.reports.doc_lang import is_rtl, tr
+
+    from .certificate import render
+
+    b = _owned(holder, beneficiary_id)
+    name = _latin(b.full_name)
+    if not name:
+        raise ValidationError({"code": "certificate_latin_name", "detail": (
+            "The certificate states the name in Latin letters. Edit this person and write their full name in "
+            "Latin letters, exactly as in their passport or identity card.")})
+    id_number = _latin(b.id_number)
+    if not id_number:
+        raise ValidationError({"code": "certificate_needs_id", "detail": (
+            "Add this person's identity document number first (Edit), so the certificate identifies them.")})
+    owner = holder_for(holder).name
+    role = b.get_role_display()
+    pct = int(b.percent or 0)
+    share = tr(f"with an allocation of {pct}%,") if pct > 0 else tr("with no share allocated,")
+    scope = _scope(b.scope)
+    coverage = tr(Beneficiary.SCOPES["portfolio"]) if "portfolio" in scope \
+        else "، ".join(tr(Beneficiary.SCOPES[s]) for s in scope) if is_rtl() \
+        else ", ".join(tr(Beneficiary.SCOPES[s]) for s in scope)
+    site = claim_url().split("://", 1)[-1]
+    pdf = render(
+        beneficiary=name, holder=owner, role=tr(role),
+        designation=f"{tr(f'as {role.lower()},')} {share}", relationship=b.relationship or "-",
+        id_type=tr(_latin(b.id_type) or "-"), id_number=id_number,
+        allocation=tr(f"{pct}%" if pct > 0 else "No share allocated"), coverage=coverage,
+        condition=tr(b.get_trigger_display()), email=_latin(b.email) or "-", certificate_no=b.certificate_no,
+        issued=day(timezone.localdate()), version=b.version or 1, claim_url=claim_url(b.certificate_no),
+        claim_site=site,
+    )
+    return f"beneficiary-certificate-{b.certificate_no}.pdf", pdf
 
 
 def submit_claim(claimant, *, certificate_number, death_certificate, date_of_death=None,
@@ -746,19 +889,28 @@ def submit_claim(claimant, *, certificate_number, death_certificate, date_of_dea
 
     if not recipient_ready(claimant):
         raise PermissionDenied("Verify your email and identity (KYC) before submitting a claim.")
-    cert = EstateCertificate.objects.filter(number__iexact=(certificate_number or "").strip()).first()
-    if cert is None or not Beneficiary.objects.filter(
-        holder=cert.holder, email__iexact=claimant.email,
-    ).exists() or cert.holder_id == claimant.pk:
-        raise NotFound("No beneficiary designation matches this certificate number and your email.")
-    if EstateClaim.objects.filter(holder=cert.holder, status=EstateClaim.Status.SUBMITTED).exists():
+    number = (certificate_number or "").strip()
+    # the person's own certificate; staff compare the claimant's identity with the copy on record
+    ben = Beneficiary.objects.select_related("holder").filter(certificate_no__iexact=number).first() \
+        if number else None
+    if ben is None and number:
+        # an older certificate for the holder's whole list: the claimant must be named with their email
+        old = EstateCertificate.objects.filter(number__iexact=number).first()
+        ben = Beneficiary.objects.select_related("holder").filter(
+            holder=old.holder, email__iexact=claimant.email).first() if old else None
+    if ben is None or ben.holder_id == claimant.pk:
+        raise NotFound("No beneficiary designation matches this certificate number.")
+    holder = ben.holder
+    if EstateClaim.objects.filter(holder=holder, status=EstateClaim.Status.SUBMITTED).exists():
         raise ValidationError({"code": "claim_open", "detail": "A claim for this holder is already under review."})
+    if register_closed(holder):
+        raise ValidationError({"code": "claim_closed", "detail": "A claim on this holder was already approved."})
     claim = EstateClaim.objects.create(
-        holder=cert.holder, claimant=claimant, certificate_number=cert.number,
+        holder=holder, claimant=claimant, beneficiary=ben, certificate_number=number.upper(),
         death_certificate=death_certificate, date_of_death=date_of_death, notes=(notes or "")[:1000],
     )
     notify_admins("estate_claim", obj=claim,
-                  summary=f"{claimant.email} submitted an inheritance claim on {cert.number}.")
+                  summary=f"{claimant.email} submitted an inheritance claim on {claim.certificate_number}.")
     return claim
 
 
@@ -772,8 +924,14 @@ def approve_claim(claim_id, admin) -> EstateClaim:
         bens = list(Beneficiary.objects.filter(holder=holder))
         if not bens:
             raise ValidationError({"detail": "The holder has no beneficiaries."})
-        pcts = [b.percent for b in bens]
-        kept = []
+        # where each person's share goes: their email on record, or the claimant's own account when the
+        # claimant is that person; someone with neither keeps their share with the estate (noted)
+        to = {b.pk: b.email or (claim.claimant.email if claim.beneficiary_id == b.pk else "") for b in bens}
+        unreachable = [b for b in bens if not to[b.pk] and b.percent > 0]
+        pcts = [b.percent if to[b.pk] else Decimal("0") for b in bens]
+        # the wallet only for those whose coverage includes Wallet Balance or Full Portfolio
+        cash_pcts = [p if b.covers_wallet else Decimal("0") for b, p in zip(bens, pcts)]
+        kept = [f"the share of {b.full_name} (no email on record)" for b in unreachable]
         wallet = UserWallet.objects.filter(user=holder).first()
         positions = list(OwnershipToken.objects.filter(
             wallet=wallet, status=OwnershipToken.Status.ACTIVE, token_amount__gt=0,
@@ -784,18 +942,18 @@ def approve_claim(claim_id, admin) -> EstateClaim:
             for b, n in zip(bens, shares):
                 if n > 0:
                     create_transfer(kind=UnitTransfer.Kind.ESTATE, asset=UnitTransfer.Asset.UNITS,
-                                    sender=holder, recipient_email=b.email, recipient_name=b.full_name,
+                                    sender=holder, recipient_email=to[b.pk], recipient_name=b.full_name,
                                     property_slug=pos.property_id, units=n, estate_claim=claim)
             left = int(pos.token_amount) - sum(shares)
             if left:
                 kept.append(f"{left} unit(s) of {pos.property_name}")
         bal = UserBalance.objects.filter(user=holder).first()
         cents = int((Decimal(bal.current_balance or 0) * 100)) if bal else 0
-        cash_shares = hamilton(cents, pcts)
+        cash_shares = hamilton(cents, cash_pcts)
         for b, c in zip(bens, cash_shares):
             if c > 0:
                 create_transfer(kind=UnitTransfer.Kind.ESTATE, asset=UnitTransfer.Asset.CASH,
-                                sender=holder, recipient_email=b.email, recipient_name=b.full_name,
+                                sender=holder, recipient_email=to[b.pk], recipient_name=b.full_name,
                                 amount=Decimal(c) / 100, estate_claim=claim)
         if cents - sum(cash_shares):
             kept.append(f"${Decimal(cents - sum(cash_shares)) / 100:,.2f} of the wallet")
@@ -804,7 +962,7 @@ def approve_claim(claim_id, admin) -> EstateClaim:
         claim.status = EstateClaim.Status.APPROVED
         claim.decided_by = admin
         claim.decided_at = timezone.now()
-        claim.decision_note = ("Not distributed (locked in plans/listings, or shares under 100%): "
+        claim.decision_note = ("Not distributed (locked in plans/listings, shares under 100%, or not covered): "
                                + "; ".join(kept)) if kept else "Fully distributed."
         claim.save(update_fields=["status", "decided_by", "decided_at", "decision_note"])
         notify(claim.claimant, NotificationType.ESTATE_CLAIM_DECIDED,

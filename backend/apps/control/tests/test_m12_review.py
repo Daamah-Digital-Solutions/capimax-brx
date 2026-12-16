@@ -144,7 +144,8 @@ class ClaimAndFamilyTests(TestCase):
         self.p = prop("m12-c")
         self.dead = holder("m12dead@ex.com", self.p, 4)
         self.heir = investor("m12heir@ex.com")
-        Beneficiary.objects.create(holder=self.dead, full_name="Heir", email=self.heir.email, percent=D("100"))
+        Beneficiary.objects.create(holder=self.dead, full_name="Heir", email=self.heir.email, percent=D("100"),
+                                   certificate_no="CPB-M12C-0001")
         self.claim = EstateClaim.objects.create(
             holder=self.dead, claimant=self.heir, certificate_number="DC-1", status="approved",
             death_certificate=SimpleUploadedFile("dc.pdf", b"%PDF-1.4", content_type="application/pdf"))

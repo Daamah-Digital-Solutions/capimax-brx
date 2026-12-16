@@ -17,9 +17,18 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { transfersApi } from "@/integrations/api/client";
 
 /** A named beneficiary reports the holder's death with the certificate number + death certificate. */
-export function EstateClaimDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function EstateClaimDialog({
+  open,
+  onOpenChange,
+  initialNumber = "",
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** the number from the certificate's QR code (/inheritance-claim?certificate=…) */
+  initialNumber?: string;
+}) {
   const { isRTL } = useLanguage();
-  const [number, setNumber] = useState("");
+  const [number, setNumber] = useState(initialNumber);
   const [date, setDate] = useState("");
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -53,8 +62,8 @@ export function EstateClaimDialog({ open, onOpenChange }: { open: boolean; onOpe
           </DialogTitle>
           <DialogDescription>
             {isRTL
-              ? "للمستفيدين المسجّلين فقط: أدخل رقم شهادة المستفيدين وارفع شهادة الوفاة. يجب أن يكون بريدك موثّقاً وهويتك مُعتمدة."
-              : "For named beneficiaries: enter the beneficiary certificate number and upload the death certificate. Your email and identity must be verified."}
+              ? "للمستفيدين المسجّلين فقط: أدخل رقم الشهادة التي باسمك وارفع شهادة الوفاة. يجب أن يكون بريدك موثّقاً وهويتك مُعتمدة؛ ويقارن فريقنا هويتك بالنسخة المحفوظة في سجل صاحب الحساب."
+              : "For named beneficiaries: enter the number of the certificate in your name and upload the death certificate. Your email and identity must be verified; our team compares your identity with the copy in the holder's register."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

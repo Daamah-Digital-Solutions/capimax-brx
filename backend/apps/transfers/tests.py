@@ -203,10 +203,10 @@ class FamilyTransferTests(TestCase):
 
 
 def _ben(name, email, percent, **extra):
-    """A beneficiary row with every required identity field filled."""
-    row = {"full_name": name, "email": email, "percent": percent, "relationship": "son",
-           "date_of_birth": "1990-05-01", "nationality": "Egyptian", "id_type": "passport",
-           "id_number": "A1234567", "phone": "+20 100 123 4567"}
+    """A register entry as the holder's form sends it."""
+    row = {"full_name": name, "email": email, "percent": percent, "relationship": "Son", "role": "heir",
+           "phone": "+20 100 123 4567", "id_type": "Passport", "id_number": "A1234567",
+           "scope": ["ownership", "wallet"], "trigger": "death", "notes": ""}
     row.update(extra)
     return row
 
@@ -216,19 +216,16 @@ class EstateTests(TestCase):
         self.prop = _undeployed_property("e1")
         self.holder = _holder("holder@ex.com", self.prop, units=10)
         credit_user_balance(self.holder, Decimal("100"), source="test")
-        services.set_beneficiaries(self.holder, [
-            _ben("A", "a@ex.com", "50"),
-            _ben("B", "b@ex.com", "30"),
-            _ben("C", "c@ex.com", "20"),
-        ])
-        self.number = self.holder.estate_certificate.number
+        self.ba = services.add_beneficiary(self.holder, _ben("A", "a@ex.com", 50))
+        self.bb = services.add_beneficiary(self.holder, _ben("B", "b@ex.com", 30))
+        self.bc = services.add_beneficiary(self.holder, _ben("C", "c@ex.com", 20))
         self.a = _verified("a@ex.com")
         self.b = _verified("b@ex.com")
         self.admin = User.objects.create_user(email="adm@ex.com", password="pw-12345-strong", is_staff=True)
 
-    def _claim(self, who=None):
+    def _claim(self, who=None, number=None):
         return services.submit_claim(
-            who or self.a, certificate_number=self.number.lower(),
+            who or self.a, certificate_number=(number or self.ba.certificate_no).lower(),
             death_certificate=SimpleUploadedFile("dc.pdf", b"%PDF-1.4", content_type="application/pdf"),
         )
 
@@ -237,42 +234,70 @@ class EstateTests(TestCase):
         self.assertEqual(sum(services.hamilton(7, [Decimal(33.33)] * 3)), 6)
         self.assertEqual(services.hamilton(7, [Decimal(50), Decimal(50)]), [4, 3])
 
-    def test_shares_over_100_refused(self):
-        with self.assertRaises(ValidationError):
-            services.set_beneficiaries(self.holder, [_ben("X", "x@ex.com", 101)])
+    def test_each_person_has_their_own_certificate(self):
+        numbers = {self.ba.certificate_no, self.bb.certificate_no, self.bc.certificate_no}
+        self.assertEqual(len(numbers), 3)
+        self.assertTrue(all(n.startswith("CPB-") for n in numbers))
 
-    def test_identity_fields_required(self):
-        for missing, value in (("relationship", ""), ("relationship", "child"), ("date_of_birth", ""),
-                               ("date_of_birth", "2999-01-01"), ("nationality", " "), ("id_type", "licence"),
-                               ("id_number", "12"), ("phone", "12-34")):
-            with self.subTest(missing=missing, value=value), self.assertRaises(ValidationError):
-                services.set_beneficiaries(self.holder, [_ben("X", "x@ex.com", 50, **{missing: value})])
-        # the earlier list stays untouched after a refused save
-        self.assertEqual(self.holder.beneficiaries.count(), 3)
+    def test_rules_of_the_register(self):
+        bad = (({"full_name": " "}, "name"), ({"percent": 101}, "0–100"), ({"percent": 1}, "exceed 100"),
+               ({"email": "not-an-email"}, "valid email"), ({"email": "holder@ex.com"}, "yourself"),
+               ({"email": "a@ex.com"}, "already"))
+        for change, words in bad:
+            with self.subTest(change=change), self.assertRaisesRegex(ValidationError, words):
+                services.add_beneficiary(self.holder, {**_ben("X", "", 0), **change})
+        # name only is enough, like PropShare: everything else is optional; unknown choices fall back
+        b = services.add_beneficiary(self.holder, {"full_name": "Only Name", "role": "king", "trigger": "x",
+                                                   "scope": ["moon"]})
+        self.assertEqual((b.role, b.trigger, b.scope, b.id_type, int(b.percent)),
+                         ("beneficiary", "death", ["ownership"], "Passport", 0))
 
-    def test_identity_fields_saved_and_on_the_certificate(self):
-        services.set_beneficiaries(self.holder, [_ben("Mona Ali", "m@ex.com", 100, relationship="daughter",
-                                                     city="Cairo", country="Egypt", address="12 Nile St")])
-        b = self.holder.beneficiaries.get()
-        self.assertEqual((b.relationship, b.id_type, b.id_number, b.nationality, b.city),
-                         ("daughter", "passport", "A1234567", "Egyptian", "Cairo"))
-        self.assertEqual(str(b.date_of_birth), "1990-05-01")
+    def test_a_change_to_what_the_certificate_prints_raises_the_version(self):
+        b = services.update_beneficiary(self.holder, self.ba.pk, {"phone": "+20 111"})
+        self.assertEqual(b.version, 1)  # the phone is not on the certificate
+        b = services.update_beneficiary(self.holder, self.ba.pk, {"scope": ["portfolio"], "percent": 40})
+        self.assertEqual((b.version, b.scope, int(b.percent)), (2, ["portfolio"], 40))
+        self.assertEqual(b.certificate_no, self.ba.certificate_no)
+
+    def test_identity_document_copies(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+        for i in range(4):
+            services.add_document(self.holder, self.ba.pk, SimpleUploadedFile(f"id{i}.png", png))
+        with self.assertRaisesRegex(ValidationError, "At most 4"):
+            services.add_document(self.holder, self.ba.pk, SimpleUploadedFile("id5.png", png))
+        doc = self.ba.documents.first()
+        services.remove_document(self.holder, self.ba.pk, doc.pk)
+        with self.assertRaisesRegex(ValidationError, "photo"):  # an image named .pdf is refused
+            services.add_document(self.holder, self.ba.pk, SimpleUploadedFile("id.pdf", png))
+        self.assertEqual(self.ba.documents.count(), 3)
+
+    def test_the_certificate_needs_a_latin_name_and_a_document_number(self):
         from apps.reports.doc_lang import doc_language
 
-        for lang in ("en", "ar"):
+        arabic = services.add_beneficiary(self.holder, _ben("منى علي", "", 0))
+        with self.assertRaisesRegex(ValidationError, "Latin"):
+            services.certificate_pdf(self.holder, arabic.pk)
+        services.update_beneficiary(self.holder, arabic.pk, {"full_name": "Mona Ali", "id_number": ""})
+        with self.assertRaisesRegex(ValidationError, "document number"):
+            services.certificate_pdf(self.holder, arabic.pk)
+        for lang in ("en", "ar", "fr"):
             with doc_language(lang):
-                number, pdf = services.certificate_pdf(self.holder)
+                name, pdf = services.certificate_pdf(self.holder, self.ba.pk)
             self.assertTrue(pdf.startswith(b"%PDF"))
+            self.assertIn(self.ba.certificate_no, name)
 
     def test_only_a_beneficiary_can_claim(self):
         outsider = _verified("z@ex.com")
         from rest_framework.exceptions import NotFound
 
         with self.assertRaises(NotFound):
-            self._claim(outsider)
+            self._claim(outsider, number="CPB-XXXX-XXXX")
+        with self.assertRaises(NotFound):  # the holder cannot claim on their own register
+            self._claim(self.holder)
 
-    def test_approved_claim_distributes_and_closes_the_account(self):
+    def test_approved_claim_distributes_and_closes_the_register(self):
         claim = self._claim()
+        self.assertEqual(claim.beneficiary_id, self.ba.pk)
         with self.captureOnCommitCallbacks(execute=True):
             services.approve_claim(claim.pk, self.admin)
         self.assertEqual(_pos(self.a, self.prop).token_amount, 5)
@@ -292,11 +317,35 @@ class EstateTests(TestCase):
         self.assertEqual(_pos(self.holder, self.prop).token_amount, 0)
         claim.refresh_from_db()
         self.assertEqual(claim.status, EstateClaim.Status.APPROVED)
+        # the register is closed from then on
+        self.assertTrue(services.register_closed(self.holder))
+        with self.assertRaisesRegex(ValidationError, "closed"):
+            services.update_beneficiary(self.holder, self.ba.pk, {"phone": "1"})
+
+    def test_the_wallet_goes_only_to_those_whose_coverage_includes_it(self):
+        services.update_beneficiary(self.holder, self.bb.pk, {"scope": ["ownership", "rental_returns"]})
+        # a person with no email who claims with their own certificate receives in their own account
+        services.update_beneficiary(self.holder, self.ba.pk, {"email": ""})
+        claim = self._claim()
+        with self.captureOnCommitCallbacks(execute=True):
+            services.approve_claim(claim.pk, self.admin)
+        self.assertEqual(_pos(self.a, self.prop).token_amount, 5)
+        self.assertEqual(_bal(self.a), Decimal("50"))
+        self.assertEqual(_pos(self.b, self.prop).token_amount, 3)
+        self.assertEqual(_bal(self.b), Decimal("0"))       # units only
+        self.assertEqual(_bal(self.holder), Decimal("30"))  # B's 30% stays (C's 20% is held for C)
+
+    def test_an_older_whole_list_certificate_still_works_for_a_named_email(self):
+        from .models import EstateCertificate
+
+        EstateCertificate.objects.create(holder=self.holder, number="CPB-OLD1-OLD2")
+        claim = self._claim(self.b, number="CPB-OLD1-OLD2")
+        self.assertEqual(claim.beneficiary_id, self.bb.pk)
 
     def test_one_open_claim_at_a_time(self):
         self._claim()
         with self.assertRaises(ValidationError):
-            self._claim(self.b)
+            self._claim(self.b, number=self.bb.certificate_no)
 
 
 class TransferApiTests(APITestCase):
@@ -316,10 +365,25 @@ class TransferApiTests(APITestCase):
         cancel = self.client.post(f"/api/transfers/{rows[0]['id']}/cancel/")
         self.assertEqual(cancel.json()["status"], "cancelled")
 
-        put = self.client.put("/api/transfers/estate/beneficiaries/", {"beneficiaries": [
-            _ben("Kid", "kid@ex.com", 100),
-        ]}, format="json")
-        self.assertTrue(put.json()["certificate_number"].startswith("CPB-"))
-        pdf = self.client.get("/api/transfers/estate/certificate/pdf/")
+        made = self.client.post("/api/transfers/estate/beneficiaries/", _ben("Kid", "kid@ex.com", 100),
+                                format="json")
+        self.assertEqual(made.status_code, status.HTTP_201_CREATED, made.content)
+        kid = made.json()
+        self.assertTrue(kid["certificate_no"].startswith("CPB-"))
+        self.assertEqual((kid["status"], kid["locked"], kid["percent"]), ("pending", False, 100))
+        base = f"/api/transfers/estate/beneficiaries/{kid['id']}/"
+        up = self.client.post(base + "documents/", {"file": SimpleUploadedFile("id.pdf", b"%PDF-1.4 x")},
+                              format="multipart")
+        self.assertEqual(up.status_code, status.HTTP_201_CREATED, up.content)
+        doc = up.json()["documents"][0]
+        self.assertEqual(self.client.get(f"{base}documents/{doc['id']}/").status_code, 200)
+        self.assertEqual(self.client.patch(base, {"notes": "For school"}, format="json").json()["version"], 1)
+        pdf = self.client.get(base + "certificate/")
         self.assertEqual(pdf.status_code, 200)
         self.assertEqual(pdf["Content-Type"], "application/pdf")
+        listed = self.client.get("/api/transfers/estate/beneficiaries/").json()
+        self.assertEqual(len(listed["beneficiaries"]), 1)
+        self.assertEqual(self.client.delete(base).status_code, status.HTTP_204_NO_CONTENT)
+        other = _holder("other@ex.com", prop)  # someone else's record is not found
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.get(base + "certificate/").status_code, 404)

@@ -138,13 +138,16 @@ export default function Documents() {
           download: async () => saveBlob(await certificatesApi.downloadPdf(c.id), `${c.certificate_id}.pdf`),
         });
       }
-      if (benef?.certificate_number) {
+      // one certificate of designation per person in the beneficiary register
+      for (const b of benef?.beneficiaries ?? []) {
         out.push({
-          key: "beneficiary", cat: "certificates",
-          ar: "شهادة المستفيدين", en: "Beneficiary designation certificate",
-          subAr: benef.certificate_number, subEn: benef.certificate_number,
-          date: benef.certificate_updated_at,
-          download: () => transfersApi.certificatePdf(),
+          key: `beneficiary-${b.id}`, cat: "certificates",
+          ar: `شهادة تعيين — ${b.full_name}`, en: `Certificate of designation — ${b.full_name}`,
+          subAr: `${b.certificate_no} · الإصدار ${b.version}`, subEn: `${b.certificate_no} · version ${b.version}`,
+          download: async () => {
+            const { blob, filename } = await transfersApi.beneficiaryCertificate(b.id);
+            saveBlob(blob, filename || `beneficiary-certificate-${b.certificate_no}.pdf`);
+          },
         });
       }
       out.push(...STATEMENTS);

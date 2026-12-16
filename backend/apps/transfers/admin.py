@@ -54,7 +54,8 @@ class BeneficiaryInline(admin.TabularInline):
     fk_name = "holder"
     extra = 0
     can_delete = False
-    readonly_fields = ("full_name", "email", "relationship", "percent")
+    readonly_fields = ("full_name", "relationship", "role", "email", "phone", "id_type", "id_number", "percent",
+                       "scope", "trigger", "notes", "certificate_no", "version")
 
 
 @admin.register(EstateCertificate)
@@ -76,7 +77,7 @@ class EstateClaimAdmin(admin.ModelAdmin):
     list_display = ("certificate_number", "holder", "claimant", "status", "created_at", "decided_at")
     list_filter = ("status",)
     search_fields = ("certificate_number", "holder__email", "claimant__email")
-    readonly_fields = ("id", "holder", "claimant", "certificate_number", "death_certificate",
+    readonly_fields = ("id", "holder", "claimant", "certificate_number", "beneficiary", "death_certificate",
                        "date_of_death", "notes", "status", "decided_by", "decided_at", "created_at")
     actions = ("action_approve", "action_reject")
 
@@ -86,8 +87,23 @@ class EstateClaimAdmin(admin.ModelAdmin):
     def holder_beneficiaries(self, obj):
         return ", ".join(f"{b.full_name} ({b.percent}%)" for b in obj.holder.beneficiaries.all())
 
+    @admin.display(description="The person in the register (compare with the claimant's identity)")
+    def claimed_person(self, obj):
+        from django.utils.html import format_html, format_html_join
+
+        b = obj.beneficiary
+        if b is None:
+            return "—"
+        docs = format_html_join(", ", '<a href="{}" target="_blank" rel="noopener">{}</a>',
+                                ((d.file.url, d.filename) for d in b.documents.all()))
+        return format_html(
+            "{} · {} · {} · {} {} · {}%<br>Identity document copies: {}",
+            b.full_name, b.relationship or "—", b.get_role_display(), b.id_type, b.id_number or "—",
+            int(b.percent or 0), docs or "none on file",
+        )
+
     def get_readonly_fields(self, request, obj=None):
-        return self.readonly_fields + ("holder_beneficiaries",)
+        return self.readonly_fields + ("holder_beneficiaries", "claimed_person")
 
     @admin.action(description="APPROVE — distribute the estate to the beneficiaries")
     def action_approve(self, request, queryset):

@@ -6,12 +6,15 @@
   POST gifts/                     give units or an amount to anyone, now or on a date
   POST family/                    move units or an amount to one of my family members
   POST <id>/cancel/               cancel an open gift / family transfer (everything returns)
-  GET|PUT estate/beneficiaries/   my beneficiaries (+ certificate number)
-  GET  estate/certificate/pdf/    my beneficiary certificate (PDF)
+  GET|POST estate/beneficiaries/                    my beneficiary register / add a person
+  PATCH|DELETE estate/beneficiaries/<id>/            change / remove a person
+  GET  estate/beneficiaries/<id>/certificate/        that person's certificate (PDF)
+  POST estate/beneficiaries/<id>/documents/          add a copy of their identity document
+  GET|DELETE estate/beneficiaries/<id>/documents/<doc>/   open / remove a copy
   GET|POST estate/claims/         claims I submitted / submit one (multipart, death certificate)
 """
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from rest_framework import serializers, status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -21,7 +24,7 @@ from rest_framework.views import APIView
 from apps.core.permissions import EMAIL_UNVERIFIED, needs_email_verification
 
 from . import services
-from .models import Beneficiary, EstateCertificate, EstateClaim, UnitTransfer
+from .models import Beneficiary, EstateClaim, UnitTransfer
 
 _CLAIM_MAX_BYTES = 10 * 1024 * 1024
 _CLAIM_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
@@ -210,50 +213,95 @@ class TransferCancelView(APIView):
         return Response(TransferSerializer(t, context=_ctx(request)).data)
 
 
-class BeneficiarySerializer(serializers.ModelSerializer):
-    percent = serializers.FloatField()
+def _beneficiary(b: Beneficiary, *, locked: bool) -> dict:
+    return {
+        "id": str(b.id), "full_name": b.full_name, "relationship": b.relationship, "role": b.role,
+        "email": b.email, "phone": b.phone, "id_type": b.id_type, "id_number": b.id_number,
+        "percent": int(b.percent or 0), "scope": list(b.scope or []), "trigger": b.trigger, "notes": b.notes,
+        "status": "active" if services.has_verified_account(b) else "pending",
+        "certificate_no": b.certificate_no, "version": b.version,
+        "created_at": b.created_at, "updated_at": b.updated_at,
+        # the copies by name only: the files are fetched through this API, never from /media/
+        "documents": [{"id": str(d.id), "filename": d.filename, "content_type": d.content_type, "size": d.size,
+                       "uploaded_at": d.uploaded_at} for d in b.documents.all()],
+        "locked": locked,
+    }
 
-    class Meta:
-        model = Beneficiary
-        fields = ("id", "full_name", "email", "relationship", "date_of_birth", "nationality", "id_type",
-                  "id_number", "phone", "country", "city", "address", "percent")
 
-
-class BeneficiariesView(APIView):
+class _RegisterView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def _payload(self, user):
-        cert = EstateCertificate.objects.filter(holder=user).first()
-        return {
-            "beneficiaries": BeneficiarySerializer(Beneficiary.objects.filter(holder=user), many=True).data,
-            "certificate_number": cert.number if cert else None,
-            "certificate_updated_at": cert.updated_at if cert else None,
-        }
+    def _one(self, request, b):
+        return _beneficiary(b, locked=services.register_closed(request.user))
 
-    def get(self, request):
-        return Response(self._payload(request.user))
-
-    def put(self, request):
+    def _gate(self, request):
         if needs_email_verification(request.user):
             return Response(EMAIL_UNVERIFIED, status=status.HTTP_403_FORBIDDEN)
-        rows = request.data.get("beneficiaries")
-        if not isinstance(rows, list) or len(rows) > 20:
-            return Response({"beneficiaries": "Send a list of up to 20 beneficiaries."},
-                            status=status.HTTP_400_BAD_REQUEST)
-        services.set_beneficiaries(request.user, rows)
-        return Response(self._payload(request.user))
+        return None
 
 
-class CertificatePdfView(APIView):
-    permission_classes = [IsAuthenticated]
-
+class BeneficiariesView(_RegisterView):
     def get(self, request):
+        locked = services.register_closed(request.user)
+        qs = Beneficiary.objects.filter(holder=request.user).prefetch_related("documents")
+        return Response({"beneficiaries": [_beneficiary(b, locked=locked) for b in qs], "locked": locked,
+                         "claim_url": services.claim_url()})
+
+    def post(self, request):
+        if (gate := self._gate(request)) is not None:
+            return gate
+        if Beneficiary.objects.filter(holder=request.user).count() >= 20:
+            return Response({"detail": "At most 20 people in the register."}, status=status.HTTP_400_BAD_REQUEST)
+        b = services.add_beneficiary(request.user, request.data)
+        return Response(self._one(request, b), status=status.HTTP_201_CREATED)
+
+
+class BeneficiaryDetailView(_RegisterView):
+    def patch(self, request, pk):
+        if (gate := self._gate(request)) is not None:
+            return gate
+        return Response(self._one(request, services.update_beneficiary(request.user, pk, request.data)))
+
+    def delete(self, request, pk):
+        if (gate := self._gate(request)) is not None:
+            return gate
+        services.remove_beneficiary(request.user, pk)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BeneficiaryDocumentsView(_RegisterView):
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, pk):
+        if (gate := self._gate(request)) is not None:
+            return gate
+        b = services.add_document(request.user, pk, request.FILES.get("file"))
+        return Response(self._one(request, b), status=status.HTTP_201_CREATED)
+
+
+class BeneficiaryDocumentView(_RegisterView):
+    def get(self, request, pk, doc):
+        d = services.get_document(request.user, pk, doc)
+        try:
+            fh = d.file.open("rb")
+        except (FileNotFoundError, OSError):
+            return Response({"detail": "The file is missing."}, status=status.HTTP_404_NOT_FOUND)
+        return FileResponse(fh, content_type=d.content_type, as_attachment=False, filename=d.filename)
+
+    def delete(self, request, pk, doc):
+        if (gate := self._gate(request)) is not None:
+            return gate
+        return Response(self._one(request, services.remove_document(request.user, pk, doc)))
+
+
+class BeneficiaryCertificateView(_RegisterView):
+    def get(self, request, pk):
         from apps.reports.doc_lang import doc_language, language_of
 
         with doc_language(language_of(request)):
-            number, pdf = services.certificate_pdf(request.user)
+            filename, pdf = services.certificate_pdf(request.user, pk)
         resp = HttpResponse(pdf, content_type="application/pdf")
-        resp["Content-Disposition"] = f'attachment; filename="{number}.pdf"'
+        resp["Content-Disposition"] = f'attachment; filename="{filename}"'
         return resp
 
 

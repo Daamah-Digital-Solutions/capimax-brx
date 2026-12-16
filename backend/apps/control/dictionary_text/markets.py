@@ -84,10 +84,9 @@ DATASETS = {
         "الموظفون؛ والاعتماد يوزع وحداته ورصيد محفظته على المستفيدين.",
     ),
     "beneficiaries": (
-        "One row per beneficiary an investor named to inherit their units and wallet balance, with the share each "
-        "receives; the whole list is replaced whenever the investor edits it.",
-        "صف لكل مستفيد سمّاه المستثمر ليرث وحداته ورصيد محفظته، مع النسبة التي يحصل عليها؛ وتُستبدل القائمة "
-        "كلها كلما عدّلها المستثمر.",
+        "One row per person in an investor's beneficiary register: who they are, what they are designated as, "
+        "their share, coverage and transfer condition, and their own certificate number.",
+        "صف لكل شخص في سجل مستفيدي المستثمر: من هو، وصفته، ونصيبه، وما يشمله، وشرط النقل، ورقم شهادته الخاصة.",
     ),
     "family_accounts": (
         "One row per family member an investor added: a record with a name and email, not a login, that can "
@@ -651,8 +650,10 @@ FIELDS = {
         "موثقين.",
     ),
     "estate_claims.certificate": (
-        "The number of the holder's beneficiary designation certificate (CPB-XXXX-XXXX) quoted by the claimant; the death certificate itself is the uploaded file.",
-        "رقم شهادة المستفيدين الخاصة بالحائز (CPB-XXXX-XXXX) الذي ذكره المطالب؛ أما شهادة الوفاة نفسها فهي الملف المرفوع.",
+        "The certificate number (CPB-XXXX-XXXX) the claimant quoted: their own certificate of designation, or the "
+        "holder's earlier certificate for the whole list; the death certificate itself is the uploaded file.",
+        "رقم الشهادة (CPB-XXXX-XXXX) الذي ذكره المطالب: شهادة التعيين الخاصة به، أو الشهادة الأقدم للحائز عن القائمة "
+        "كلها؛ أما شهادة الوفاة نفسها فهي الملف المرفوع.",
     ),
     "estate_claims.date_of_death": (
         "Date of death as entered by the claimant; blank if not given.",
@@ -698,9 +699,9 @@ FIELDS = {
 
     # ---- Beneficiaries ------------------------------------------------------------------------ #
     "beneficiaries.ref": (
-        "Reference of this beneficiary entry; it changes when the investor saves the list again, because the "
-        "entries are created anew.",
-        "مرجع سجل المستفيد هذا؛ ويتغير عندما يحفظ المستثمر القائمة من جديد، لأن السجلات تُنشأ مجدداً.",
+        "Reference of this person in the investor's beneficiary register; it stays the same when the investor "
+        "edits them.",
+        "مرجع هذا الشخص في سجل مستفيدي المستثمر؛ ويبقى كما هو عندما يعدّل المستثمر بياناته.",
         "BEN- followed by the first 12 characters of the record's internal identifier, in capitals.",
         "BEN- متبوعاً بأول 12 خانة من المعرّف الداخلي للسجل.",
     ),
@@ -709,64 +710,80 @@ FIELDS = {
         "البريد الإلكتروني للمستثمر الذي سمّى المستفيد.",
     ),
     "beneficiaries.name": (
-        "Full name of the beneficiary as entered by the investor.",
-        "الاسم الكامل للمستفيد كما أدخله المستثمر.",
+        "Full legal name of the person as the investor entered it, in Latin letters as on their passport; the "
+        "certificate prints it that way.",
+        "الاسم القانوني الكامل للشخص كما أدخله المستثمر، بالحروف اللاتينية كما في جواز سفره؛ وتطبعه الشهادة بهذا الشكل.",
     ),
     "beneficiaries.email": (
-        "Email of the beneficiary, used to match them when they file an inheritance claim; never repeated for the "
-        "same investor.",
-        "البريد الإلكتروني للمستفيد، ويُستخدم للتحقق منه عند تقديمه مطالبة ميراث؛ ولا يتكرر لدى المستثمر نفسه.",
+        "Email of the person, optional; when it belongs to an account with a verified email and approved KYC the "
+        "person shows as having a verified account. Never repeated for the same investor.",
+        "البريد الإلكتروني للشخص، اختياري؛ وإذا كان لحساب موثّق البريد ومعتمد الهوية يظهر الشخص على أن لديه حساباً "
+        "موثّقاً. ولا يتكرر لدى المستثمر نفسه.",
     ),
     "beneficiaries.relationship": (
-        "Relationship to the investor, chosen from a list (spouse, son, daughter, father, mother, brother, sister, "
-        "grandchild or other relative); an entry saved before the list existed keeps the text the investor typed.",
-        "صلة القرابة بالمستثمر، تُختار من قائمة (زوج أو زوجة، ابن، ابنة، أب، أم، أخ، أخت، حفيد، أو قريب آخر)؛ "
-        "ويحتفظ السجل المحفوظ قبل وجود القائمة بالنص الذي كتبه المستثمر.",
+        "Relationship to the investor, as the investor typed it (spouse, son, daughter…).",
+        "صلة القرابة بالمستثمر كما كتبها المستثمر (زوج، ابن، ابنة…).",
     ),
-    "beneficiaries.born": (
-        "Beneficiary's date of birth as entered by the investor; required on every save and always in the past.",
-        "تاريخ ميلاد المستفيد كما أدخله المستثمر؛ مطلوب عند كل حفظ ويكون دائماً في الماضي.",
-    ),
-    "beneficiaries.nationality": (
-        "Beneficiary's nationality as entered by the investor; required on every save.",
-        "جنسية المستفيد كما أدخلها المستثمر؛ مطلوبة عند كل حفظ.",
-    ),
-    "beneficiaries.id_type": (
-        "Type of the identity document the investor gave for the beneficiary: national ID, passport or residence "
-        "permit; staff compare it with the claimant's verified identity.",
-        "نوع وثيقة الهوية التي أدخلها المستثمر للمستفيد: بطاقة هوية وطنية أو جواز سفر أو إقامة؛ ويقارنها الموظفون "
-        "بالهوية الموثّقة لمقدّم المطالبة.",
-    ),
-    "beneficiaries.id_number": (
-        "Number of that identity document (at least 4 characters), as entered by the investor.",
-        "رقم وثيقة الهوية تلك (4 خانات على الأقل)، كما أدخله المستثمر.",
+    "beneficiaries.role": (
+        "What the investor designated the person as: beneficiary, heir, authorized person or legal "
+        "representative; printed on the certificate.",
+        "الصفة التي حددها المستثمر للشخص: مستفيد أو وريث أو شخص مفوَّض أو ممثل قانوني؛ وتُطبع على الشهادة.",
     ),
     "beneficiaries.phone": (
-        "Beneficiary's phone number with the country code (at least 7 digits).",
-        "رقم هاتف المستفيد مع رمز الدولة (7 أرقام على الأقل).",
+        "Phone number of the person, optional.",
+        "رقم هاتف الشخص، اختياري.",
     ),
-    "beneficiaries.country": (
-        "Country where the beneficiary lives; optional.",
-        "الدولة التي يقيم فيها المستفيد؛ اختيارية.",
+    "beneficiaries.id_type": (
+        "Type of the person's identity document: passport, national ID or trade license.",
+        "نوع وثيقة هوية الشخص: جواز سفر أو بطاقة هوية وطنية أو رخصة تجارية.",
     ),
-    "beneficiaries.city": (
-        "City where the beneficiary lives; optional.",
-        "المدينة التي يقيم فيها المستفيد؛ اختيارية.",
+    "beneficiaries.id_number": (
+        "Number of that identity document; the certificate can be issued only once it is entered.",
+        "رقم وثيقة الهوية تلك؛ ولا تصدر الشهادة إلا بعد إدخاله.",
     ),
-    "beneficiaries.address": (
-        "Beneficiary's postal address; optional.",
-        "العنوان البريدي للمستفيد؛ اختياري.",
+    "beneficiaries.id_copies": (
+        "How many copies of the person's identity document (photo or PDF, at most 4) the investor uploaded; staff "
+        "compare them with the claimant's own document.",
+        "عدد نسخ وثيقة هوية الشخص (صورة أو PDF، 4 على الأكثر) التي رفعها المستثمر؛ ويقارنها الموظفون بوثيقة مقدّم "
+        "المطالبة نفسه.",
     ),
     "beneficiaries.percent": (
-        "Share of the investor's units and wallet this beneficiary inherits, in percent; above 0, and an "
-        "investor's beneficiaries total 100% or less.",
-        "النسبة التي يرثها هذا المستفيد من وحدات المستثمر ورصيد محفظته؛ أكبر من صفر، ومجموع نسب مستفيدي المستثمر "
-        "100% أو أقل.",
+        "The person's share, a whole percent from 0 to 100; an investor's register totals 100% or less. It "
+        "applies to the investor's free units, and to the wallet balance when the coverage includes Wallet "
+        "Balance or Full Portfolio.",
+        "نصيب الشخص، نسبة صحيحة من 0 إلى 100؛ ومجموع سجل المستثمر 100% أو أقل. وتُطبَّق على وحدات المستثمر "
+        "الحرة، وعلى رصيد المحفظة إذا شمل ما يغطيه رصيد المحفظة أو المحفظة الاستثمارية كاملة.",
+    ),
+    "beneficiaries.scope": (
+        "What the investor ticked for the person: ownership rights, passive income, rental returns, wallet "
+        "balance or the full portfolio. Their share of the units always goes to them; the wallet only with "
+        "Wallet Balance or Full Portfolio.",
+        "ما حدده المستثمر للشخص: حقوق الملكية أو الدخل السلبي أو عوائد الإيجار أو رصيد المحفظة أو المحفظة "
+        "الاستثمارية كاملة. ونصيبه من الوحدات يذهب إليه دائماً؛ ورصيد المحفظة فقط مع رصيد المحفظة أو المحفظة كاملة.",
+    ),
+    "beneficiaries.trigger": (
+        "The transfer condition the investor recorded (on verified death, after 12 months inactivity, an "
+        "authorized transfer event, or manual); it records a wish: nothing moves until staff approve a claim.",
+        "شرط النقل الذي سجّله المستثمر (عند ثبوت الوفاة، أو بعد 12 شهراً من عدم النشاط، أو حدث نقل مفوَّض، أو "
+        "يدوياً)؛ وهو يسجّل رغبة: لا ينتقل شيء حتى يعتمد الموظفون مطالبة.",
+    ),
+    "beneficiaries.notes": (
+        "The investor's notes or instructions for this person.",
+        "ملاحظات المستثمر أو تعليماته لهذا الشخص.",
+    ),
+    "beneficiaries.certificate": (
+        "Number of the person's own certificate of designation (CPB-XXXX-XXXX); the person quotes it when they "
+        "claim.",
+        "رقم شهادة التعيين الخاصة بالشخص (CPB-XXXX-XXXX)؛ ويذكره الشخص عند تقديم المطالبة.",
+    ),
+    "beneficiaries.version": (
+        "Version of the certificate: it rises by one each time the investor changes something the certificate "
+        "prints, so an older copy can be told from the current one.",
+        "إصدار الشهادة: يزيد واحداً كلما غيّر المستثمر شيئاً تطبعه الشهادة، فتُميَّز النسخة الأقدم من الحالية.",
     ),
     "beneficiaries.date": (
-        "When the entry was saved; the whole list is saved again on each edit, so this is the time of the "
-        "investor's last change.",
-        "وقت حفظ السجل؛ وتُحفظ القائمة كلها من جديد عند كل تعديل، فهو وقت آخر تغيير أجراه المستثمر.",
+        "When the investor added the person to the register.",
+        "وقت إضافة المستثمر للشخص إلى السجل.",
     ),
 
     # ---- Family accounts ---------------------------------------------------------------------- #

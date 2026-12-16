@@ -475,11 +475,7 @@ TEXT: dict[str, tuple[str, str]] = {
     "Relationship": ("صلة القرابة", "Lien de parenté"),
     "Share": ("الحصة", "Part"),
     "Identity document": ("وثيقة الهوية", "Pièce d'identité"),
-    "Address": ("العنوان", "Adresse"),
     "Phone": ("الهاتف", "Téléphone"),
-    "Contact details": ("بيانات التواصل", "Coordonnées"),
-    "Date of birth": ("تاريخ الميلاد", "Date de naissance"),
-    "Nationality": ("الجنسية", "Nationalité"),
     "Spouse": ("زوج / زوجة", "Conjoint(e)"),
     "Son": ("ابن", "Fils"),
     "Daughter": ("ابنة", "Fille"),
@@ -491,8 +487,72 @@ TEXT: dict[str, tuple[str, str]] = {
     "Other relative": ("قريب آخر", "Autre parent"),
     "National ID": ("بطاقة هوية وطنية", "Carte d'identité nationale"),
     "Passport": ("جواز سفر", "Passeport"),
-    "Residence permit": ("إقامة", "Titre de séjour"),
     "Certificate number": ("رقم الشهادة", "Numéro du certificat"),
+    "Trade License": ("رخصة تجارية", "Licence commerciale"),
+    # the certificate of designation (one per person, as on Capimax PropShare)
+    "Certificate of Designation": ("شهادة تعيين", "Certificat de désignation"),
+    "{0} - Capimax BRX Beneficiary Register": ("{0} - سجل المستفيدين في Capimax BRX",
+                                               "{0} - Registre des bénéficiaires Capimax BRX"),
+    "This is to certify that": ("نشهد بأن", "Nous certifions que"),
+    "has been designated by the account holder": ("قد عيّنه صاحب الحساب", "a été désigné(e) par le titulaire du compte"),
+    "as beneficiary,": ("مستفيدًا،", "en tant que bénéficiaire,"),
+    "as heir,": ("وريثًا،", "en tant qu'héritier(ère),"),
+    "as authorized person,": ("شخصًا مفوَّضًا،", "en tant que personne autorisée,"),
+    "as legal representative,": ("ممثلًا قانونيًا،", "en tant que représentant légal,"),
+    "with an allocation of {0}%,": ("بنسبة {0}%،", "avec une part de {0} %,"),
+    "with no share allocated,": ("دون نصيب محدد،", "sans part attribuée,"),
+    "as recorded in the Capimax BRX beneficiary register.": ("كما هو مسجّل في سجل المستفيدين في Capimax BRX.",
+                                                             "tel qu'inscrit au registre des bénéficiaires Capimax BRX."),
+    "The person": ("الشخص", "La personne"),
+    "The designation": ("التعيين", "La désignation"),
+    "Relationship to the holder": ("صلة القرابة بصاحب الحساب", "Lien avec le titulaire"),
+    "Designated as": ("الصفة", "Désigné(e) en tant que"),
+    "Document number": ("رقم الوثيقة", "Numéro du document"),
+    "Email on record": ("البريد الإلكتروني المسجّل", "E-mail enregistré"),
+    "Allocation": ("النصيب", "Part"),
+    "No share allocated": ("لا نصيب محدد", "Aucune part attribuée"),
+    "Coverage recorded": ("ما يشمله", "Couverture enregistrée"),
+    "Transfer condition": ("شرط النقل", "Condition de transfert"),
+    "Version": ("الإصدار", "Version"),
+    "Heir": ("وريث", "Héritier(ère)"),
+    "Authorized Person": ("شخص مفوَّض", "Personne autorisée"),
+    "Legal Representative": ("ممثل قانوني", "Représentant légal"),
+    "On verified death": ("عند ثبوت الوفاة", "Au décès vérifié"),
+    "After 12 months inactivity": ("بعد 12 شهرًا من عدم النشاط", "Après 12 mois d'inactivité"),
+    "Authorized transfer event": ("حدث نقل مفوَّض", "Événement de transfert autorisé"),
+    "Manual / on request": ("يدويًا / عند الطلب", "Manuel / sur demande"),
+    "Ownership Rights": ("حقوق الملكية", "Droits de propriété"),
+    "Passive Income": ("الدخل السلبي", "Revenus passifs"),
+    "Rental Returns": ("عوائد الإيجار", "Revenus locatifs"),
+    "Wallet Balance": ("رصيد المحفظة", "Solde du portefeuille"),
+    "Full Portfolio": ("المحفظة الاستثمارية كاملة", "Portefeuille complet"),
+    "How a claim is made": ("كيف تُقدَّم المطالبة", "Comment faire une réclamation"),
+    "The person named above presents this certificate together with their own identity document at {site}. "
+    "After verification, the assets allocated to them are transferred to their own Capimax BRX account. The "
+    "holder's account, password and records are never handed over.": (
+        "يقدّم الشخص المذكور أعلاه هذه الشهادة مع وثيقة هويته على {site}. وبعد التحقق تُنقل إليه الأصول المخصصة له "
+        "في حسابه الخاص على Capimax BRX. ولا يُسلَّم حساب صاحب الحساب ولا كلمة مروره ولا سجلاته لأحد.",
+        "La personne nommée ci-dessus présente ce certificat avec sa propre pièce d'identité sur {site}. Après "
+        "vérification, les actifs qui lui sont attribués sont transférés sur son propre compte Capimax BRX. Le "
+        "compte, le mot de passe et les dossiers du titulaire ne sont jamais remis.",
+    ),
+    "Issued from the platform's beneficiary register": ("صادرة من سجل المستفيدين في المنصة",
+                                                        "Émis depuis le registre des bénéficiaires de la plateforme"),
+    "This certificate records a designation made by the account holder in the Capimax BRX beneficiary register, "
+    "as it stood on the issue date. The holder may change or withdraw it at any time: the register at the time "
+    "of a claim prevails. It is not a will, not a transferable instrument and not evidence of ownership. Any "
+    "transfer is made only after Capimax BRX has verified a claim, and is subject to the platform's terms and "
+    "to applicable law.": (
+        "تسجّل هذه الشهادة تعيينًا أجراه صاحب الحساب في سجل المستفيدين في Capimax BRX كما كان في تاريخ الإصدار. "
+        "ولصاحب الحساب أن يغيّره أو يسحبه في أي وقت: والعبرة بالسجل وقت المطالبة. وهي ليست وصية ولا أداة قابلة "
+        "للتداول ولا دليل ملكية. ولا يتم أي نقل إلا بعد أن تتحقق Capimax BRX من المطالبة، ويخضع لشروط المنصة "
+        "وللقانون المعمول به.",
+        "Ce certificat atteste d'une désignation faite par le titulaire du compte dans le registre des "
+        "bénéficiaires Capimax BRX, tel qu'il était à la date d'émission. Le titulaire peut la modifier ou la "
+        "retirer à tout moment : le registre au moment d'une réclamation prévaut. Ce n'est ni un testament, ni un "
+        "instrument transférable, ni une preuve de propriété. Tout transfert n'a lieu qu'après vérification d'une "
+        "réclamation par Capimax BRX, et reste soumis aux conditions de la plateforme et au droit applicable.",
+    ),
     "Last updated": ("آخر تحديث", "Dernière mise à jour"),
     "A beneficiary submits a claim with this number and an official death certificate. After "
     "review, the holder's free property units and wallet balance are divided in the shares above.": (

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { FileCheck, FileText, ShieldCheck, UserCheck } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
@@ -13,27 +13,30 @@ export default function InheritanceClaim() {
   const isAr = language === "ar";
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  // the certificate's QR code opens this page with its number
+  const [params] = useSearchParams();
+  const certificate = (params.get("certificate") || "").slice(0, 20);
 
   const steps = [
     {
       icon: FileText,
-      ar: "يحتفظ صاحب الحساب بشهادة المستفيدين التي تحمل رقمًا خاصًا وتحدد نصيب كل مستفيد.",
-      en: "The account holder keeps a beneficiary certificate with its own number and each beneficiary's share.",
+      ar: "يسجّل صاحب الحساب كل مستفيد مع نسخة من وثيقة هويته، ويعطيه شهادة باسمه تحمل رقمًا خاصًا ونصيبه.",
+      en: "The account holder records each beneficiary with a copy of their identity document, and gives them a certificate in their name with its own number and their share.",
     },
     {
       icon: UserCheck,
-      ar: "يسجّل المستفيد الدخول بالبريد المسجّل في الشهادة، ويوثّق بريده وهويته.",
-      en: "The beneficiary signs in with the email named on the certificate and verifies their email and identity.",
+      ar: "يسجّل المستفيد الدخول بحسابه الخاص، ويوثّق بريده وهويته.",
+      en: "The beneficiary signs in to their own account and verifies their email and identity.",
     },
     {
       icon: FileCheck,
-      ar: "يرسل المستفيد رقم الشهادة مع شهادة الوفاة الرسمية.",
-      en: "The beneficiary submits the certificate number with the official death certificate.",
+      ar: "يرسل المستفيد رقم شهادته مع شهادة الوفاة الرسمية، ويقارن فريقنا هويته بالنسخة المحفوظة.",
+      en: "The beneficiary submits their certificate number with the official death certificate; our team compares their identity with the copy on record.",
     },
     {
       icon: ShieldCheck,
-      ar: "بعد المراجعة تُوزَّع وحدات العقارات ورصيد المحفظة على المستفيدين بالنسب المحددة.",
-      en: "After review, the property units and wallet balance are divided among the beneficiaries in the stated shares.",
+      ar: "بعد المراجعة تُوزَّع وحدات العقارات على المستفيدين بالنسب المحددة، ورصيد المحفظة على من يشمل نصيبه المحفظة.",
+      en: "After review, the property units are divided among the beneficiaries in the stated shares, and the wallet balance among those whose coverage includes it.",
     },
   ];
 
@@ -92,7 +95,7 @@ export default function InheritanceClaim() {
           </Link>
         </div>
       </div>
-      <EstateClaimDialog open={open} onOpenChange={setOpen} />
+      <EstateClaimDialog open={open} onOpenChange={setOpen} initialNumber={certificate} />
     </MainLayout>
   );
 }

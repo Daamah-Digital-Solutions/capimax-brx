@@ -111,58 +111,98 @@ class UnitTransfer(models.Model):
 
 
 class Beneficiary(models.Model):
-    """Who inherits a holder's units and wallet, and in what share (all shares ≤ 100%).
+    """One person in the holder's beneficiary register, the same register as Capimax PropShare's:
+    who they are (as on their identity document, with copies of it), what they are designated as,
+    their share, what it covers and on what condition, and a certificate of their own
+    (CPB-XXXX-XXXX) whose `version` rises with every change to what it prints.
 
-    The identity fields let staff match a claimant to the person the holder named: name, relationship,
-    date of birth, nationality, an identity document and a phone are required on every save (entries
-    saved before they existed keep them blank until the holder edits the list)."""
+    A transfer happens only after staff approve a claim: the condition records the holder's wish.
+    Their share of the holder's free units always goes to them; the same share of the wallet
+    balance only when Wallet Balance or Full Portfolio is in `scope`."""
 
-    class Relationship(models.TextChoices):
-        SPOUSE = "spouse", "Spouse"
-        SON = "son", "Son"
-        DAUGHTER = "daughter", "Daughter"
-        FATHER = "father", "Father"
-        MOTHER = "mother", "Mother"
-        BROTHER = "brother", "Brother"
-        SISTER = "sister", "Sister"
-        GRANDCHILD = "grandchild", "Grandchild"
-        OTHER = "other", "Other relative"
+    class Role(models.TextChoices):
+        BENEFICIARY = "beneficiary", "Beneficiary"
+        HEIR = "heir", "Heir"
+        AUTHORIZED = "authorized", "Authorized Person"
+        LEGAL = "legal", "Legal Representative"
 
-    class IdType(models.TextChoices):
-        NATIONAL_ID = "national_id", "National ID"
-        PASSPORT = "passport", "Passport"
-        RESIDENCE = "residence_permit", "Residence permit"
+    class Trigger(models.TextChoices):
+        DEATH = "death", "On verified death"
+        INACTIVITY = "inactivity_1y", "After 12 months inactivity"
+        AUTHORIZED = "authorized", "Authorized transfer event"
+        MANUAL = "manual", "Manual / on request"
+
+    # what the holder can tick: their share of the units is always part of it
+    SCOPES = {
+        "ownership": "Ownership Rights",
+        "passive_income": "Passive Income",
+        "rental_returns": "Rental Returns",
+        "wallet": "Wallet Balance",
+        "portfolio": "Full Portfolio",
+    }
+    WALLET_SCOPES = {"wallet", "portfolio"}
+    ID_TYPES = ("Passport", "National ID", "Trade License")
+    MAX_DOCUMENTS = 4
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     holder = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="beneficiaries"
     )
-    full_name = models.CharField(max_length=120)
-    email = models.EmailField()
-    relationship = models.CharField(max_length=40, blank=True, default="")
-    date_of_birth = models.DateField(null=True, blank=True)
-    nationality = models.CharField(max_length=80, blank=True, default="")
-    id_type = models.CharField(max_length=20, choices=IdType.choices, blank=True, default="")
-    id_number = models.CharField(max_length=60, blank=True, default="")
-    phone = models.CharField(max_length=32, blank=True, default="")
-    country = models.CharField(max_length=80, blank=True, default="")
-    city = models.CharField(max_length=80, blank=True, default="")
-    address = models.CharField(max_length=255, blank=True, default="")
+    full_name = models.CharField(max_length=200)
+    relationship = models.CharField(max_length=80, blank=True, default="")
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.BENEFICIARY)
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=40, blank=True, default="")
+    id_type = models.CharField(max_length=40, default="Passport")
+    id_number = models.CharField(max_length=80, blank=True, default="")
     percent = models.DecimalField(max_digits=5, decimal_places=2)
+    scope = models.JSONField(default=list)
+    trigger = models.CharField(max_length=20, choices=Trigger.choices, default=Trigger.DEATH)
+    notes = models.TextField(max_length=2000, blank=True, default="")
+    certificate_no = models.CharField(max_length=20, unique=True)
+    version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["holder", "email"], name="uniq_beneficiary_email"),
+            models.UniqueConstraint(fields=["holder", "email"], condition=~Q(email=""),
+                                    name="uniq_beneficiary_email"),
         ]
 
     def __str__(self):
         return f"{self.full_name} {self.percent}% of {self.holder_id}"
 
+    @property
+    def covers_wallet(self) -> bool:
+        return bool(self.WALLET_SCOPES & set(self.scope or []))
+
+
+class BeneficiaryDocument(models.Model):
+    """A copy of the beneficiary's identity document (photo or PDF), kept with their record:
+    staff compare it with the claimant's own document. Private (never served from /media/)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, related_name="documents")
+    # the private estate folder (apps/core/private_media.py) — no new nginx rule needed
+    file = models.FileField(upload_to=PrivateUpload("estate_claims"), max_length=255)
+    filename = models.CharField(max_length=200)
+    content_type = models.CharField(max_length=60)
+    size = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["uploaded_at"]
+
+    def __str__(self):
+        return self.filename
+
 
 class EstateCertificate(models.Model):
-    """The holder's beneficiary designation, numbered CPB-XXXX-XXXX. A claimant quotes it."""
+    """The holder's earlier, single certificate (CPB-XXXX-XXXX) for the whole list. Each beneficiary
+    now has a certificate of their own (Beneficiary.certificate_no); a claim quoting one of these
+    older numbers is still accepted from a beneficiary named with the claimant's email."""
 
     holder = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="estate_certificate"
@@ -191,6 +231,10 @@ class EstateClaim(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="estate_claims_made"
     )
     certificate_number = models.CharField(max_length=20)
+    # the person in the register the certificate number belongs to
+    beneficiary = models.ForeignKey(
+        Beneficiary, on_delete=models.SET_NULL, null=True, blank=True, related_name="claims",
+    )
     death_certificate = models.FileField(upload_to=PrivateUpload("estate_claims"))
     date_of_death = models.DateField(null=True, blank=True)
     notes = models.CharField(max_length=1000, blank=True, default="")

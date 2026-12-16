@@ -682,7 +682,7 @@ def _beneficiaries(kind, payload, after) -> set[str]:
             return {str(u) for u in (obj.sender_id, obj.recipient_id) if u}
         from apps.core.models import User
 
-        emails = list(obj.holder.beneficiaries.values_list("email", flat=True))
+        emails = [e for e in obj.holder.beneficiaries.values_list("email", flat=True) if e]
         return {str(obj.holder_id), str(obj.claimant_id)} | {
             str(u) for u in User.objects.filter(email__in=emails).values_list("id", flat=True)}
     if kind == ApprovalRequest.Kind.MANUAL_SETTLEMENT:

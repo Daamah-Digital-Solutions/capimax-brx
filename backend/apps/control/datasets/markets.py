@@ -18,7 +18,7 @@ from apps.lp.models import LiquidityProvider, LPHolding, LPMarketListing, LPTran
 from apps.properties.models import Property
 from apps.secondary_market.models import SecondaryMarketListing
 from apps.support.models import SupportTicket
-from apps.transfers.models import Beneficiary, EstateClaim, UnitTransfer
+from apps.transfers.models import Beneficiary, BeneficiaryDocument, EstateClaim, UnitTransfer
 
 from .base import Col, Dataset, Filter, register
 from .helpers import (PURCHASE_CHANNELS, bool_choices, choices_of, hours_between, lp_name, property_names, ref_col, sub_count,
@@ -576,15 +576,28 @@ class EstateClaims(Dataset):
         return EstateClaim.objects.select_related("holder", "claimant", "decided_by")
 
 
-BENEFICIARY_RELATIONSHIPS = {
-    "spouse": ("Spouse", "زوج / زوجة"), "son": ("Son", "ابن"), "daughter": ("Daughter", "ابنة"),
-    "father": ("Father", "أب"), "mother": ("Mother", "أم"), "brother": ("Brother", "أخ"),
-    "sister": ("Sister", "أخت"), "grandchild": ("Grandchild", "حفيد / حفيدة"), "other": ("Other relative", "قريب آخر"),
+BENEFICIARY_ROLES = {
+    "beneficiary": ("Beneficiary", "مستفيد"), "heir": ("Heir", "وريث"),
+    "authorized": ("Authorized Person", "شخص مفوَّض"), "legal": ("Legal Representative", "ممثل قانوني"),
 }
-BENEFICIARY_ID_TYPES = {
-    "national_id": ("National ID", "بطاقة هوية وطنية"), "passport": ("Passport", "جواز سفر"),
-    "residence_permit": ("Residence permit", "إقامة"),
+BENEFICIARY_TRIGGERS = {
+    "death": ("On verified death", "عند ثبوت الوفاة"), "inactivity_1y": ("After 12 months inactivity", "بعد 12 شهرًا من عدم النشاط"),
+    "authorized": ("Authorized transfer event", "حدث نقل مفوَّض"), "manual": ("Manual / on request", "يدويًا / عند الطلب"),
 }
+BENEFICIARY_SCOPES_AR = {
+    "Ownership Rights": "حقوق الملكية", "Passive Income": "الدخل السلبي", "Rental Returns": "عوائد الإيجار",
+    "Wallet Balance": "رصيد المحفظة", "Full Portfolio": "المحفظة الاستثمارية كاملة",
+}
+
+
+def _scope_text(o) -> str:
+    return ", ".join(Beneficiary.SCOPES.get(s, s) for s in (o.scope or []))
+
+
+def _scope_localize(text, lang):
+    if lang != "ar" or not text:
+        return text
+    return "، ".join(BENEFICIARY_SCOPES_AR.get(x.strip(), x.strip()) for x in text.split(","))
 
 
 @register
@@ -594,23 +607,25 @@ class Beneficiaries(Dataset):
     party_field = "holder"
     test_field = "holder__is_test"
     default_sort = "-created_at"
-    search_fields = ("holder__email", "full_name", "email", "id_number", "phone")
+    search_fields = ("holder__email", "full_name", "email", "id_number", "phone", "certificate_no")
     columns = [
         ref_col("beneficiary"),
         Col("holder", "Investor", "المستثمر", field="holder__email", category="personal", link=("investor", "holder_id")),
         Col("name", "Beneficiary", "المستفيد", field="full_name", category="personal"),
         Col("email", "Email", "البريد الإلكتروني", type="email", field="email", category="personal"),
-        Col("relationship", "Relationship", "صلة القرابة", field="relationship", choices=BENEFICIARY_RELATIONSHIPS),
-        Col("born", "Date of birth", "تاريخ الميلاد", type="date", field="date_of_birth", category="personal"),
-        Col("nationality", "Nationality", "الجنسية", field="nationality", category="personal"),
-        Col("id_type", "Identity document", "وثيقة الهوية", field="id_type", choices=BENEFICIARY_ID_TYPES,
-            category="id_documents"),
-        Col("id_number", "Document number", "رقم الوثيقة", field="id_number", category="id_documents"),
+        Col("relationship", "Relationship", "صلة القرابة", field="relationship"),
+        Col("role", "Designated as", "الصفة", type="status", field="role", choices=BENEFICIARY_ROLES),
         Col("phone", "Phone", "الهاتف", field="phone", category="personal"),
-        Col("country", "Country", "الدولة", field="country", category="personal", default=False),
-        Col("city", "City", "المدينة", field="city", category="personal", default=False),
-        Col("address", "Address", "العنوان", field="address", category="personal", default=False),
+        Col("id_type", "Identity document", "وثيقة الهوية", field="id_type", category="id_documents"),
+        Col("id_number", "Document number", "رقم الوثيقة", field="id_number", category="id_documents"),
+        Col("id_copies", "Identity document copies", "نسخ وثيقة الهوية", type="int",
+            annot=sub_count(BeneficiaryDocument, "beneficiary"), category="id_documents"),
         Col("percent", "Share %", "النسبة %", type="percent", field="percent"),
+        Col("scope", "Coverage", "ما يشمله", value=_scope_text, localize=_scope_localize),
+        Col("trigger", "Transfer condition", "شرط النقل", type="status", field="trigger", choices=BENEFICIARY_TRIGGERS),
+        Col("notes", "Notes / instructions", "ملاحظات / تعليمات", field="notes", category="personal", default=False),
+        Col("certificate", "Certificate no.", "رقم الشهادة", field="certificate_no"),
+        Col("version", "Certificate version", "إصدار الشهادة", type="int", field="version", default=False),
         Col("date", "Added", "تاريخ الإضافة", type="datetime", field="created_at"),
         Col("claimed", "Holder's estate claimed", "طُولب بتركة الحائز", type="bool",
             annot=Exists(EstateClaim.objects.filter(holder_id=OuterRef("holder_id")).exclude(status="rejected")),
