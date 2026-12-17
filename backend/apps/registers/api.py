@@ -179,9 +179,9 @@ def _bank_accounts():
 
 
 # --------------------------------------------------------------------------- #
-# Editable lists (platforms, entities, departments, categories)
+# Editable lists (entities, departments, categories)
 # --------------------------------------------------------------------------- #
-OPTION_SECTION = {"platform": None, "legal_entity": None, "department": "expenses", "expense_category": "expenses",
+OPTION_SECTION = {"legal_entity": None, "department": "expenses", "expense_category": "expenses",
                   "provider_category": "fees", "asset_category": "assets"}
 
 
@@ -318,7 +318,7 @@ class FeeDetailView(RegView):
         f = _get(ProviderFee, pk)
         if f.origin == ProviderFee.Origin.AUTO:
             allowed = {"invoice_no", "invoice_date", "due_date", "paid_date", "payment_status", "payment_reference",
-                       "platform", "legal_entity", "notes", "borne_by"}
+                       "legal_entity", "notes", "borne_by"}
             extra = set(body(request)) - allowed
             if extra:
                 bad("A fee read from the gateway keeps its amounts; record a refund or a reversal instead.")
@@ -440,14 +440,11 @@ def expense_json(view, e):
     d = as_json(view, e)
     d["property"] = e.property.slug if e.property_id else None   # the form picks a property by its slug
     d["remaining"] = str(e.remaining)
-    d["allocations"] = [{"platform": str(a.platform_id) if a.platform_id else None,
-                         "platform_label": a.platform.name_en if a.platform_id else "",
-                         "platform_label_ar": (a.platform.name_ar or a.platform.name_en) if a.platform_id else "",
-                         "legal_entity": str(a.legal_entity_id) if a.legal_entity_id else None,
+    d["allocations"] = [{"legal_entity": str(a.legal_entity_id) if a.legal_entity_id else None,
                          "legal_entity_label": a.legal_entity.name_en if a.legal_entity_id else "",
                          "legal_entity_label_ar": (a.legal_entity.name_ar or a.legal_entity.name_en) if a.legal_entity_id else "",
                          "percent": str(a.percent), "amount": str(a.amount)}
-                        for a in e.allocations.select_related("platform", "legal_entity").order_by("-percent")]
+                        for a in e.allocations.select_related("legal_entity").order_by("-percent")]
     d["payments"] = [as_json(view, p, skip=("expense",)) for p in e.payments.select_related("account", "recorded_by")
                      .order_by("paid_on", "created_at")]
     if view.grant.column_mode("bank") != "raw":
@@ -547,7 +544,7 @@ class RecurringListView(RegView):
     def get(self, request):
         self.reg("expenses")
         return Response([as_json(self, r) for r in RecurringExpense.objects.select_related(
-            "category", "provider", "platform", "legal_entity", "department", "created_by").order_by("next_date")])
+            "category", "provider", "legal_entity", "department", "created_by").order_by("next_date")])
 
     def post(self, request):
         self.reg("expenses", "edit")
@@ -671,18 +668,17 @@ class RightActionView(RegView):
 
 
 class RightsStatementView(RegView):
-    """The statement of platforms, assets, holders and documents (JSON; the PDF / Excel come from the
+    """The statement of rights, assets, holders and documents (JSON; the PDF / Excel come from the
     reports library)."""
 
     def get(self, request):
         self.reg("rights")
         rows = []
-        for r in RightRecord.objects.select_related("asset", "provider").prefetch_related("platforms").order_by("title"):
+        for r in RightRecord.objects.select_related("asset", "provider").order_by("title"):
             c = S.completeness(r)
             rows.append({"id": str(r.pk), "ref": _ref(r), "title": r.title, "title_ar": r.title_ar,
                          "subject": r.subject, "right_type": r.right_type, "legal_holder": r.legal_holder,
                          "asset": r.asset.name if r.asset_id else "", "status": r.status,
-                         "platforms": [p.name_en for p in r.platforms.all()],
                          "expires_on": _val(r.expires_on), "completeness": c["state"],
                          "documents": S.documents_of("right", r.pk, current_only=True).count()})
         return Response(rows)

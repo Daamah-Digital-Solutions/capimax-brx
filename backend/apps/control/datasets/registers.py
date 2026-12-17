@@ -64,7 +64,7 @@ def _provider_name_in(text, lang):
 
 
 def opt_col(key, en, ar, path, **kw):
-    """An entry of an editable list (platform, entity, category…) in the reader's language."""
+    """An entry of an editable list (entity, category…) in the reader's language."""
     return Col(key, en, ar, field=f"{path}__name_en", field_ar=f"{path}__name_ar", localize=_option_name_in, **kw)
 
 
@@ -179,7 +179,6 @@ class ProviderServices(Dataset):
             annot=Subquery(ServiceRate.objects.filter(service=OuterRef("pk"))
                            .order_by("-effective_from").values("effective_from")[:1])),
         Col("account", "Account", "الحساب", field="account_ref"),
-        opt_col("platform", "Platform", "المنصة", "platform"),
         opt_col("entity", "Legal entity", "الكيان القانوني", "legal_entity"),
         Col("active", "Active", "فعالة", type="bool", field="is_active", choices=YES_NO),
     ]
@@ -187,7 +186,7 @@ class ProviderServices(Dataset):
                Filter("basis", "Charged", "أساس الاحتساب", "multi", field="basis", choices=L.BASIS)]
 
     def base_queryset(self):
-        return ProviderService.objects.select_related("provider", "platform", "legal_entity")
+        return ProviderService.objects.select_related("provider", "legal_entity")
 
 
 def _counted_in(f):
@@ -226,7 +225,6 @@ class ProviderFees(Dataset):
         Col("net", "Net received", "الصافي المستلم", type="money", field="net_amount", currency_field="currency",
             default=False),
         Col("borne_by", "Borne by", "يتحملها", type="status", field="borne_by", choices=L.BORNE_BY, default=False),
-        opt_col("platform", "Platform", "المنصة", "platform"),
         opt_col("entity", "Legal entity", "الكيان القانوني", "legal_entity", default=False),
         Col("invoice_no", "Invoice no.", "رقم الفاتورة", field="invoice_no", default=False),
         Col("invoice_date", "Invoice date", "تاريخ الفاتورة", type="date", field="invoice_date", default=False),
@@ -251,7 +249,6 @@ class ProviderFees(Dataset):
                                 for s in ProviderService.objects.select_related("provider")}),
         Filter("kind", "Type", "النوع", "multi", field="kind", choices=L.FEE_KIND),
         Filter("payment_status", "Payment", "حالة الدفع", "multi", field="payment_status", choices=L.FEE_PAYMENT),
-        Filter("platform", "Platform", "المنصة", "choice", field="platform_id", choices=_opt_choices(Option.Kind.PLATFORM)),
         Filter("legal_entity", "Legal entity", "الكيان القانوني", "choice", field="legal_entity_id",
                choices=_opt_choices(Option.Kind.LEGAL_ENTITY)),
         Filter("origin", "Source", "المصدر", "multi", field="origin", choices=L.ORIGIN),
@@ -270,20 +267,13 @@ class ProviderFees(Dataset):
     ]
 
     def base_queryset(self):
-        return ProviderFee.objects.select_related("provider", "service", "platform", "legal_entity", "investor",
+        return ProviderFee.objects.select_related("provider", "service", "legal_entity", "investor",
                                                   "property", "expense")
 
 
 # --------------------------------------------------------------------------- #
 # 2 — technical assets
 # --------------------------------------------------------------------------- #
-def _platform_names(obj):
-    from .base import LANG
-
-    if LANG.get() == "ar":
-        return "، ".join(o.name_ar or o.name_en for o in obj.platforms.all())
-    return ", ".join(o.name_en for o in obj.platforms.all())
-
 
 def _renewal_state(a):
     from apps.registers.services import renewal_state
@@ -318,7 +308,6 @@ class TechAssets(Dataset):
         opt_col("category", "Category", "التصنيف", "category"),
         Col("provider", "Provider", "المزود", field="provider__name", field_ar="provider__name_ar", localize=_provider_name_in,
             link=("provider", "provider_id")),
-        Col("platforms", "Platforms served", "المنصات المستفيدة", value=_platform_names),
         Col("criticality", "Importance", "الأهمية للتشغيل", type="status", field="criticality", choices=L.CRITICALITY),
         Col("status", "Status", "الحالة", type="status", field="status", choices=L.ASSET_STATUS),
         Col("next", "Next date", "التاريخ القادم", type="date", annot=next_date()),
@@ -351,7 +340,6 @@ class TechAssets(Dataset):
         Filter("status", "Status", "الحالة", "multi", field="status", choices=L.ASSET_STATUS),
         Filter("category", "Category", "التصنيف", "choice", field="category_id", choices=_opt_choices(Option.Kind.ASSET_CATEGORY)),
         Filter("provider", "Provider", "المزود", "choice", field="provider_id", choices=_provider_choices),
-        Filter("platform", "Platform", "المنصة", "choice", field="platforms", choices=_opt_choices(Option.Kind.PLATFORM)),
         Filter("criticality", "Importance", "الأهمية", "multi", field="criticality", choices=L.CRITICALITY),
         Filter("overdue", "Overdue", "متأخرة", "bool", apply=_overdue),
         Filter("due_soon", "Due within 30 days", "تستحق خلال 30 يوماً", "bool", apply=_due_soon),
@@ -363,7 +351,7 @@ class TechAssets(Dataset):
 
     def base_queryset(self):
         return (TechAsset.objects.select_related("category", "provider", "owner_entity", "internal_owner", "follow_up")
-                .prefetch_related("platforms").distinct())
+                .distinct())
 
 
 @register
@@ -424,7 +412,6 @@ class Expenses(Dataset):
         Col("payee", "Paid to", "الجهة المستفيدة", annot=Coalesce(NullIf(F("provider__name"), Value("")), F("payee"),
                                                                     output_field=CharField())),
         Col("requested_by", "Requested by", "مقدم الطلب", field="requested_by__email", category="personal", default=False),
-        opt_col("platform", "Platform", "المنصة", "platform"),
         opt_col("entity", "Legal entity", "الكيان القانوني", "legal_entity"),
         opt_col("department", "Department", "القسم", "department", default=False),
         Col("property", "Property", "العقار", field="property__name", field_ar="property__name_ar",
@@ -461,7 +448,6 @@ class Expenses(Dataset):
     filters = [
         Filter("status", "Status", "الحالة", "multi", field="status", choices=L.EXPENSE_STATUS),
         Filter("category", "Category", "التصنيف", "choice", field="category_id", choices=_opt_choices(Option.Kind.EXPENSE_CATEGORY)),
-        Filter("platform", "Platform", "المنصة", "choice", field="platform_id", choices=_opt_choices(Option.Kind.PLATFORM)),
         Filter("legal_entity", "Legal entity", "الكيان القانوني", "choice", field="legal_entity_id",
                choices=_opt_choices(Option.Kind.LEGAL_ENTITY)),
         Filter("department", "Department", "القسم", "choice", field="department_id", choices=_opt_choices(Option.Kind.DEPARTMENT)),
@@ -482,14 +468,14 @@ class Expenses(Dataset):
     ]
 
     def base_queryset(self):
-        return (Expense.objects.select_related("category", "provider", "platform", "legal_entity", "department",
+        return (Expense.objects.select_related("category", "provider", "legal_entity", "department",
                                                "property", "project", "requested_by", "approved_by")
                 .annotate(n_alloc=Count("allocations", distinct=True)))
 
 
 @register
 class ExpenseShares(Dataset):
-    key, en, ar, module, entity = "expense_shares", "Expenses by platform & legal entity", "المصروفات حسب المنصة والكيان القانوني", "M19", ""
+    key, en, ar, module, entity = "expense_shares", "Expenses by legal entity", "المصروفات حسب الكيان القانوني", "M19", ""
     register_section = "expenses"
     date_field = "expense__expense_date"
     default_sort = "-expense__expense_date"
@@ -501,7 +487,6 @@ class ExpenseShares(Dataset):
         Col("description", "Description", "الوصف", field="expense__description"),
         opt_col("category", "Category", "التصنيف", "expense__category"),
         Col("status", "Status", "الحالة", type="status", field="expense__status", choices=L.EXPENSE_STATUS),
-        opt_col("platform", "Platform", "المنصة", "platform"),
         opt_col("entity", "Legal entity", "الكيان القانوني", "legal_entity"),
         Col("percent", "Share", "الحصة", type="percent", field="percent"),
         Col("amount", "Amount", "المبلغ", type="money", field="amount", currency_field="currency", agg="sum",
@@ -516,7 +501,6 @@ class ExpenseShares(Dataset):
     filters = [
         Filter("status", "Status", "الحالة", "multi", field="expense__status", choices=L.EXPENSE_STATUS),
         Filter("counted", "Approved (counted)", "معتمدة (محتسبة)", "bool", apply=_flag(Q(expense__status__in=COUNTED))),
-        Filter("platform", "Platform", "المنصة", "choice", field="platform_id", choices=_opt_choices(Option.Kind.PLATFORM)),
         Filter("legal_entity", "Legal entity", "الكيان القانوني", "choice", field="legal_entity_id",
                choices=_opt_choices(Option.Kind.LEGAL_ENTITY)),
         Filter("category", "Category", "التصنيف", "choice", field="expense__category_id",
@@ -524,7 +508,7 @@ class ExpenseShares(Dataset):
     ]
 
     def base_queryset(self):
-        return ExpenseAllocation.objects.select_related("expense", "expense__category", "platform", "legal_entity")
+        return ExpenseAllocation.objects.select_related("expense", "expense__category", "legal_entity")
 
 
 @register
@@ -622,7 +606,6 @@ class Rights(Dataset):
         Col("right_type", "Right", "نوع الحق", type="status", field="right_type", choices=L.RIGHT_TYPE),
         Col("asset", "Linked asset", "الأصل المرتبط", field="asset__name", field_ar="asset__name_ar",
             link=("tech_asset", "asset_id")),
-        Col("platforms", "Platforms", "المنصات", value=_platform_names, default=False),
         Col("legal_holder", "Legal holder", "صاحب الحق القانوني", field="legal_holder"),
         Col("contracting_party", "Contracting party", "الجهة المتعاقدة", field="contracting_party", default=False),
         Col("manager", "Authorised manager", "المفوض بالإدارة", field="authorized_manager", default=False),
@@ -653,7 +636,6 @@ class Rights(Dataset):
         Filter("subject", "Covers", "يغطي", "multi", field="subject", choices=L.SUBJECT),
         Filter("right_type", "Right", "نوع الحق", "multi", field="right_type", choices=L.RIGHT_TYPE),
         Filter("status", "Status", "الحالة", "multi", field="status", choices=L.RIGHT_STATUS),
-        Filter("platform", "Platform", "المنصة", "choice", field="platforms", choices=_opt_choices(Option.Kind.PLATFORM)),
         Filter("incomplete", "Incomplete file", "ملف غير مكتمل", "bool", apply=_incomplete),
         Filter("expiring", "Expiring within 30 days", "ينتهي خلال 30 يوماً", "bool",
                apply=lambda qs, v: qs.filter(expires_on__gte=_today(), expires_on__lte=_today() + dt.timedelta(days=30))
@@ -663,7 +645,7 @@ class Rights(Dataset):
 
     def base_queryset(self):
         return (RightRecord.objects.select_related("asset", "provider", "completion_owner", "reviewer")
-                .prefetch_related("platforms").distinct())
+                .distinct())
 
 
 # --------------------------------------------------------------------------- #

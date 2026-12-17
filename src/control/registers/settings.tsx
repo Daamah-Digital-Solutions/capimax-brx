@@ -28,8 +28,8 @@ export default function RegisterSettingsPage() {
   return (
     <div>
       <PageHeader code="M20-S3" title={L("Register settings & permissions", "إعدادات السجلات وصلاحياتها")}
-        intro={L("The lists every register picks from (platforms, legal entities, departments, categories), the expense approval limits, who may view, preview, download, edit and approve each register, the default reminders and the definition of the operating result. Only the general manager changes them.",
-          "القوائم التي تختار منها السجلات (المنصات والكيانات القانونية والأقسام والتصنيفات)، وحدود اعتماد المصروفات، ومن يحق له العرض والمعاينة والتنزيل والتعديل والاعتماد في كل سجل، ومواعيد التذكير الافتراضية، وتعريف النتيجة التشغيلية. يغيّرها المدير العام فقط.")} />
+        intro={L("The lists every register picks from (legal entities, departments, categories), the expense approval limits, who may view, preview, download, edit and approve each register, the default reminders and the definition of the operating result. Only the general manager changes them.",
+          "القوائم التي تختار منها السجلات (الكيانات القانونية والأقسام والتصنيفات)، وحدود اعتماد المصروفات، ومن يحق له العرض والمعاينة والتنزيل والتعديل والاعتماد في كل سجل، ومواعيد التذكير الافتراضية، وتعريف النتيجة التشغيلية. يغيّرها المدير العام فقط.")} />
       <Tabs value={tab} onChange={setTab} items={[
         { key: "lists", label: L("Lists", "القوائم") },
         { key: "rules", label: L("Approval limits", "حدود الاعتماد") },

@@ -324,8 +324,6 @@ def save_service(data, provider, obj=None):
             setattr(obj, f, text(data, f, n))
     if "basis" in data or obj._state.adding:
         obj.basis = choice(data, "basis", labels.BASIS.items(), obj.basis or "per_transaction")
-    if "platform" in data:
-        obj.platform = option(data, "platform", Option.Kind.PLATFORM)
     if "legal_entity" in data:
         obj.legal_entity = option(data, "legal_entity", Option.Kind.LEGAL_ENTITY)
     if "is_active" in data:
@@ -366,11 +364,10 @@ def save_fee(data, obj=None, by=None, origin=ProviderFee.Origin.MANUAL):
     svc = obj.service
     if creating or "basis" in data:
         obj.basis = choice(data, "basis", labels.BASIS.items(), (svc.basis if svc else ""))
-    for f, opt_kind in (("platform", Option.Kind.PLATFORM), ("legal_entity", Option.Kind.LEGAL_ENTITY)):
-        if f in data:
-            setattr(obj, f, option(data, f, opt_kind))
-        elif creating and svc is not None:
-            setattr(obj, f, getattr(svc, f))
+    if "legal_entity" in data:
+        obj.legal_entity = option(data, "legal_entity", Option.Kind.LEGAL_ENTITY)
+    elif creating and svc is not None:
+        obj.legal_entity = svc.legal_entity
     for f, n in (("account_ref", 160), ("description", 255), ("invoice_no", 80), ("payment_reference", 120),
                  ("notes", 4000)):
         if f in data:
@@ -465,7 +462,7 @@ def fee_as_expense(fee, by):
         exp = create_expense({
             "expense_date": fee.invoice_date or fee.occurred_on, "description": fee.description or
             f"{fee.provider.name} — {fee.service.name if fee.service_id else labels.name(labels.BASIS, fee.basis)}",
-            "provider": str(fee.provider_id), "platform": fee.platform_id and str(fee.platform_id),
+            "provider": str(fee.provider_id),
             "legal_entity": fee.legal_entity_id and str(fee.legal_entity_id), "amount": str(fee.amount),
             "tax": str(fee.tax), "currency": fee.currency, "due_date": fee.due_date,
             "category": _category_code("provider_fees") or _category_code("technology"),
@@ -484,7 +481,7 @@ def _category_code(code):
 # ------------------------------------------------------------------ fee import from a file
 IMPORT_COLUMNS = ("provider", "service", "date", "kind", "description", "amount", "tax", "currency", "gross", "net",
                   "invoice_no", "invoice_date", "due_date", "paid_date", "payment_status", "reference",
-                  "transaction_ref", "platform", "legal_entity")
+                  "transaction_ref", "legal_entity")
 
 
 def import_template() -> bytes:
@@ -539,7 +536,7 @@ def import_fees(raw: bytes, by, dry_run=False):
                 "source_ref": ref}
         if row.get("transaction_ref"):
             data["transaction_ref"] = row["transaction_ref"]
-        for f, kind in (("platform", Option.Kind.PLATFORM), ("legal_entity", Option.Kind.LEGAL_ENTITY)):
+        for f, kind in (("legal_entity", Option.Kind.LEGAL_ENTITY),):
             if row.get(f):
                 o = Option.objects.filter(kind=kind).filter(Q(name_en__iexact=row[f]) | Q(code=row[f])).first()
                 if o is None:
@@ -722,8 +719,6 @@ def save_asset(data, obj=None, by=None):
         obj.status = choice(data, "status", TechAsset.Status.choices, obj.status)
     stamp_usd(obj, obj.cost, obj.currency, obj.start_date or today())
     obj.save()
-    if "platforms" in data:
-        obj.platforms.set(options(data, "platforms", Option.Kind.PLATFORM))
     return obj
 
 
@@ -814,7 +809,6 @@ def add_event(asset, data, by):
                     "expense_date": happened, "description": f"Renewal — {asset.name}",
                     "provider": asset.provider_id and str(asset.provider_id),
                     "legal_entity": asset.owner_entity_id and str(asset.owner_entity_id),
-                    "platform": (asset.platforms.first().pk if asset.platforms.count() == 1 else None),
                     "amount": str(ev.amount), "currency": ev.currency, "category": _category_code("technology"),
                     "due_date": date(data, "due_date"),
                 }, by, source=Expense.Source.ASSET)
@@ -861,8 +855,7 @@ def _expense_fields(exp, data, creating):
         exp.payee = text(data, "payee", 200)
     if "requested_by" in data:
         exp.requested_by = user_ref(data, "requested_by")
-    for f, kind in (("platform", Option.Kind.PLATFORM), ("legal_entity", Option.Kind.LEGAL_ENTITY),
-                    ("department", Option.Kind.DEPARTMENT)):
+    for f, kind in (("legal_entity", Option.Kind.LEGAL_ENTITY), ("department", Option.Kind.DEPARTMENT)):
         if f in data:
             setattr(exp, f, option(data, f, kind))
     if "property" in data:
@@ -900,7 +893,7 @@ def _expense_fields(exp, data, creating):
 
 
 def parse_allocations(total, ccy, rows, basis):
-    """A shared expense split across platforms / legal entities: [(platform, entity, percent, amount)].
+    """A shared expense split across legal entities: [(entity, percent, amount)].
     The parts must add up to the expense — by percentage (to 100 %) or by amount (to the total)."""
     if not isinstance(rows, list) or len(rows) > 20:
         bad("List up to 20 parts.", "allocations")
@@ -909,46 +902,45 @@ def parse_allocations(total, ccy, rows, basis):
     parsed = []
     for i, r in enumerate(rows):
         if not isinstance(r, dict):
-            bad("Each part needs a platform or entity and a share.", "allocations")
-        plat = option(r, "platform", Option.Kind.PLATFORM)
+            bad("Each part needs a legal entity and a share.", "allocations")
         ent = option(r, "legal_entity", Option.Kind.LEGAL_ENTITY)
-        if plat is None and ent is None:
-            bad(f"Part {i + 1}: choose a platform or a legal entity.", "allocations")
+        if ent is None:
+            bad(f"Part {i + 1}: choose a legal entity.", "allocations")
         pct = money(r, "percent", places=4)
         amt = money(r, "amount")
         if pct is None and amt is None:
             bad(f"Part {i + 1}: enter a percentage or an amount.", "allocations")
-        parsed.append([plat, ent, pct, amt])
-    if all(p[2] is not None for p in parsed):
-        total_pct = sum(p[2] for p in parsed)
+        parsed.append([ent, pct, amt])
+    if all(p[1] is not None for p in parsed):
+        total_pct = sum(p[1] for p in parsed)
         if abs(total_pct - 100) > Decimal("0.01"):
             bad(f"The parts add up to {total_pct.normalize():f} % — they must add up to 100 %.", "allocations")
         running = ZERO
         for idx, p in enumerate(parsed):
-            p[3] = (total * p[2] / 100).quantize(CENT) if idx < len(parsed) - 1 else (total - running)
-            running += p[3]
-    elif all(p[3] is not None for p in parsed):
-        total_amt = sum(p[3] for p in parsed)
+            p[2] = (total * p[1] / 100).quantize(CENT) if idx < len(parsed) - 1 else (total - running)
+            running += p[2]
+    elif all(p[2] is not None for p in parsed):
+        total_amt = sum(p[2] for p in parsed)
         if total_amt != total:
             bad(f"The parts add up to {total_amt} {ccy} — they must add up to the expense total "
                 f"({total} {ccy}).", "allocations")
         for p in parsed:
-            p[2] = (p[3] / total * 100).quantize(Decimal("0.0001"))
+            p[1] = (p[2] / total * 100).quantize(Decimal("0.0001"))
     else:
         bad("Give every part as a percentage, or every part as an amount.", "allocations")
     return parsed
 
 
 def _set_allocations(exp, rows, basis):
-    """With no split, the expense is borne 100 % by its own platform and entity."""
+    """With no split, the expense is borne 100 % by its own legal entity."""
     parsed = parse_allocations(exp.total, exp.currency, rows, basis) if rows else None
     ExpenseAllocation.objects.filter(expense=exp).delete()
     if not parsed:
-        ExpenseAllocation.objects.create(expense=exp, platform=exp.platform, legal_entity=exp.legal_entity,
+        ExpenseAllocation.objects.create(expense=exp, legal_entity=exp.legal_entity,
                                          percent=Decimal("100"), amount=exp.total)
         return
-    for plat, ent, pct, amt in parsed:
-        ExpenseAllocation.objects.create(expense=exp, platform=plat, legal_entity=ent, percent=pct, amount=amt)
+    for ent, pct, amt in parsed:
+        ExpenseAllocation.objects.create(expense=exp, legal_entity=ent, percent=pct, amount=amt)
 
 
 def create_expense(data, by, source=Expense.Source.MANUAL, recurring=None):
@@ -974,12 +966,12 @@ def create_expense(data, by, source=Expense.Source.MANUAL, recurring=None):
 EDITABLE = (Expense.Status.DRAFT, Expense.Status.IN_REVIEW)
 PAYABLE = (Expense.Status.APPROVED, Expense.Status.PARTLY_PAID)
 CORRECTABLE = (Expense.Status.APPROVED, Expense.Status.PARTLY_PAID, Expense.Status.PAID)
-TRACKED = ("description", "expense_date", "category_id", "provider_id", "payee", "platform_id", "legal_entity_id",
+TRACKED = ("description", "expense_date", "category_id", "provider_id", "payee", "legal_entity_id",
            "department_id", "property_id", "project_id", "amount", "tax", "total", "currency", "due_date",
            "payment_method", "notes", "allocation_basis")
 
 
-MATERIAL = ("amount", "tax", "total", "currency", "payee", "provider_id", "platform_id", "legal_entity_id",
+MATERIAL = ("amount", "tax", "total", "currency", "payee", "provider_id", "legal_entity_id",
             "allocations")
 
 
@@ -1010,7 +1002,7 @@ def update_expense(exp, data, by, reason=""):
         if correcting and changed and exp.total != old_total:
             _apply_payment_status(exp)
         exp.save()
-        if "allocations" in data or any(k in changed for k in ("total", "platform_id", "legal_entity_id")):
+        if "allocations" in data or any(k in changed for k in ("total", "legal_entity_id")):
             rows = data.get("allocations") if "allocations" in data else _current_split(exp)
             _set_allocations(exp, rows, exp.allocation_basis)
             if _current_split(exp) != split_before:
@@ -1033,8 +1025,8 @@ def _current_split(exp):
     rows = list(exp.allocations.all())
     if len(rows) <= 1:
         return []
-    return [{"platform": r.platform_id and str(r.platform_id), "legal_entity": r.legal_entity_id and
-             str(r.legal_entity_id), "percent": str(r.percent)} for r in rows]
+    return [{"legal_entity": r.legal_entity_id and str(r.legal_entity_id), "percent": str(r.percent)}
+            for r in rows]
 
 
 def _j(v):
@@ -1242,8 +1234,7 @@ def save_recurring(data, obj=None, by=None):
         obj.provider = record(Provider, data["provider"], "provider") if data.get("provider") else None
     if "payee" in data:
         obj.payee = text(data, "payee", 200)
-    for f, kind in (("platform", Option.Kind.PLATFORM), ("legal_entity", Option.Kind.LEGAL_ENTITY),
-                    ("department", Option.Kind.DEPARTMENT)):
+    for f, kind in (("legal_entity", Option.Kind.LEGAL_ENTITY), ("department", Option.Kind.DEPARTMENT)):
         if f in data:
             setattr(obj, f, option(data, f, kind))
     if creating or "amount" in data:
@@ -1305,7 +1296,7 @@ def _generate_one(r, on, by) -> list:
             exp = create_expense({
                 "expense_date": r.next_date, "description": r.description,
                 "category": r.category_id and str(r.category_id), "provider": r.provider_id and str(r.provider_id),
-                "payee": r.payee, "platform": r.platform_id and str(r.platform_id),
+                "payee": r.payee,
                 "legal_entity": r.legal_entity_id and str(r.legal_entity_id),
                 "department": r.department_id and str(r.department_id), "amount": str(r.amount),
                 "tax": str(r.tax), "currency": r.currency,
@@ -1366,8 +1357,6 @@ def save_right(data, obj=None, by=None):
         if f in data:
             setattr(obj, f, user_ref(data, f))
     obj.save()
-    if "platforms" in data:
-        obj.platforms.set(options(data, "platforms", Option.Kind.PLATFORM))
     return obj
 
 

@@ -79,8 +79,9 @@ class RegistersBase(TestCase):
         cls.today = timezone.localdate()
         cls.stripe = Provider.objects.get(name="Stripe")
         cls.sumsub = Provider.objects.get(name="Sumsub")
-        cls.brx = opt("platform", "brx")
-        cls.propshare = opt("platform", "propshare")
+        # legal entities are entered by the client; two test ones to split across
+        cls.ent_a = str(Option.objects.create(kind="legal_entity", code="test_a", name_en="Test entity A").pk)
+        cls.ent_b = str(Option.objects.create(kind="legal_entity", code="test_b", name_en="Test entity B").pk)
         cls.tech_cat = opt("expense_category", "technology")
         FxRate.objects.create(currency="EUR", rate_date=cls.today - dt.timedelta(days=60), rate_to_usd=Decimal("1.1"))
 
@@ -94,7 +95,7 @@ class RegistersBase(TestCase):
 
     def expense(self, by=None, **kw):
         data = {"description": "Hosting", "category": self.tech_cat, "amount": "1000", "currency": "USD",
-                "platform": self.brx, "expense_date": self.today.isoformat()}
+                "legal_entity": self.ent_a, "expense_date": self.today.isoformat()}
         data.update(kw)
         return S.create_expense(data, by or self.fin)
 
@@ -119,7 +120,7 @@ class FeeTests(RegistersBase):
         c = client(self.fin)
         body = {"provider": str(self.stripe.pk), "occurred_on": self.today.isoformat(), "amount": "14.80",
                 "currency": "USD", "gross_amount": "500", "transaction_ref": ref(pay), "source_ref": "txn_1",
-                "payment_status": "deducted", "platform": self.brx}
+                "payment_status": "deducted", "legal_entity": self.ent_a}
         r = c.post("/api/control/registers/fees/", body, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         fee = ProviderFee.objects.get(pk=r.json()["id"])
@@ -184,7 +185,7 @@ class AssetTests(RegistersBase):
     def _asset(self, days=20, **kw):
         data = {"name": "capimaxbrx.com", "category": opt("asset_category", "domain"), "billing_cycle": "annual",
                 "cost": "24", "currency": "USD", "renewal_date": (self.today + dt.timedelta(days=days)).isoformat(),
-                "follow_up": str(self.tech.pk), "platforms": [self.brx], "alert_days": [30, 15, 7],
+                "follow_up": str(self.tech.pk), "alert_days": [30, 15, 7],
                 "secrets_location": "1Password › Infrastructure › Registrar", "start_date": self.today.isoformat()}
         data.update(kw)
         return S.save_asset(data, by=self.tech)
@@ -267,9 +268,9 @@ class ExpenseTests(RegistersBase):
         c = client(self.fin)
         r = c.post("/api/control/registers/expenses/", {
             "description": "Cloud hosting — shared", "category": self.tech_cat, "amount": "900", "tax": "100",
-            "currency": "USD", "platform": self.brx, "due_date": (self.today + dt.timedelta(days=5)).isoformat(),
+            "currency": "USD", "legal_entity": self.ent_a, "due_date": (self.today + dt.timedelta(days=5)).isoformat(),
             "allocation_basis": "By active users",
-            "allocations": [{"platform": self.brx, "percent": "60"}, {"platform": self.propshare, "percent": "40"}]},
+            "allocations": [{"legal_entity": self.ent_a, "percent": "60"}, {"legal_entity": self.ent_b, "percent": "40"}]},
             format="json")
         self.assertEqual(r.status_code, 201, r.content)
         e = r.json()
@@ -308,10 +309,10 @@ class ExpenseTests(RegistersBase):
 
     def test_split_must_add_up_and_name_its_basis(self):
         with self.assertRaises(Exception):
-            self.expense(allocations=[{"platform": self.brx, "percent": "60"}], allocation_basis="x")
+            self.expense(allocations=[{"legal_entity": self.ent_a, "percent": "60"}], allocation_basis="x")
         with self.assertRaises(Exception):
-            self.expense(allocations=[{"platform": self.brx, "percent": "50"},
-                                      {"platform": self.propshare, "percent": "50"}])     # no basis
+            self.expense(allocations=[{"legal_entity": self.ent_a, "percent": "50"},
+                                      {"legal_entity": self.ent_b, "percent": "50"}])     # no basis
 
     def test_approval_limits_by_role_and_amount(self):
         rule = ApprovalRule.objects.create(min_usd=Decimal("5000"), max_usd=None)
@@ -356,7 +357,7 @@ class RightsTests(RegistersBase):
         return client(self.tech).post("/api/control/registers/rights/", {
             "title": "Capimax BRX platform source code", "subject": "source_code", "right_type": "ownership",
             "legal_holder": "Capimax", "repository_url": "https://github.com/example/brx",
-            "release_covered": "v1.0", "completion_owner": str(self.tech.pk), "platforms": [self.brx],
+            "release_covered": "v1.0", "completion_owner": str(self.tech.pk),
             "required_documents": ["development_contract", "assignment"]}, format="json")
 
     def test_rights_record_documents_versions_review_and_completeness(self):
@@ -440,9 +441,9 @@ class ReconcileTests(RegistersBase):
         PlatformLedgerEntry.objects.create(book="revenue", category="purchase_fee", amount_usd=Decimal("1000"),
                                            occurred_at=timezone.now(), source_type="test", source_id="1")
         e1 = S.create_expense({"description": "Server", "category": opt("expense_category", "technology"),
-                               "amount": "300", "platform": cls.brx, "expense_date": t.isoformat()}, cls.fin)
+                               "amount": "300", "legal_entity": cls.ent_a, "expense_date": t.isoformat()}, cls.fin)
         e2 = S.create_expense({"description": "Ads", "category": opt("expense_category", "marketing"),
-                               "amount": "100", "currency": "EUR", "platform": cls.propshare,
+                               "amount": "100", "currency": "EUR", "legal_entity": cls.ent_b,
                                "expense_date": t.isoformat()}, cls.fin)
         for e in (e1, e2):
             S.submit_expense(e, cls.fin)
@@ -502,7 +503,7 @@ class ReconcileTests(RegistersBase):
         self.assertIn("expenses", [h["dataset"] for h in hits])
         self.assertNotIn("expenses", [h["dataset"] for h in client(self.cs).get(
             "/api/control/search/", {"q": self.e1.number}).json()["results"]])
-        rows = ds_base.query(ds_base.get("expense_shares"), {"filters": {"platform": self.propshare}},
+        rows = ds_base.query(ds_base.get("expense_shares"), {"filters": {"legal_entity": self.ent_b}},
                              self.g(self.gm))["rows"]
         self.assertEqual(len(rows), 1)
         from apps.control import jobs

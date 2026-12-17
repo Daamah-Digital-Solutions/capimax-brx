@@ -1,5 +1,5 @@
 """
-The starting lists of the registers: the platforms, the editable categories the client named, the
+The starting lists of the registers: the editable categories the client named, the
 providers the client named (Sumsub, Stripe, PayPal, NOWPayments, bank transfers — no prices: the
 agreed prices are entered from the contracts), the two extra roles (technology, rights documents
 review), and the default reminders. Legal entities are not seeded: they are entered by the client.
@@ -7,8 +7,6 @@ The operating-result definition is a proposal until someone approves it on the s
 """
 from django.db import migrations
 
-PLATFORMS = (("brx", "Capimax BRX", "Capimax BRX"), ("propshare", "Capimax PropShare", "Capimax PropShare"),
-             ("shared", "Shared (both platforms)", "مشترك (المنصتان)"))
 DEPARTMENTS = (("technology", "Technology", "التقنية"), ("marketing", "Marketing", "التسويق"),
                ("finance", "Finance", "المالية"), ("legal", "Legal", "القانونية"),
                ("operations", "Operations", "العمليات"), ("administration", "Administration", "الإدارة"))
@@ -59,7 +57,7 @@ def seed(apps, schema_editor):
     RegisterSettings = apps.get_model("registers", "RegisterSettings")
     StaffRole = apps.get_model("control", "StaffRole")
 
-    for kind, rows in (("platform", PLATFORMS), ("department", DEPARTMENTS), ("expense_category", EXPENSE_CATEGORIES),
+    for kind, rows in (("department", DEPARTMENTS), ("expense_category", EXPENSE_CATEGORIES),
                        ("provider_category", PROVIDER_CATEGORIES), ("asset_category", ASSET_CATEGORIES)):
         for i, (code, en, ar) in enumerate(rows):
             Option.objects.get_or_create(kind=kind, code=code, defaults={"name_en": en, "name_ar": ar, "sort": i})

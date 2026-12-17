@@ -213,7 +213,6 @@ ALERT_STATUS = {
     "dismissed": ("Dismissed", "مستبعد"),
 }
 OPTION_KIND = {
-    "platform": ("Platforms", "المنصات"),
     "legal_entity": ("Legal entities", "الكيانات القانونية"),
     "department": ("Departments", "الأقسام"),
     "expense_category": ("Expense categories", "تصنيفات المصروفات"),

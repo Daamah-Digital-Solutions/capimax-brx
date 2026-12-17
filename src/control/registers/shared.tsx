@@ -77,7 +77,7 @@ export function useInvalidate() {
 export type FieldType =
   | "text" | "textarea" | "money" | "number" | "date" | "bool" | "currency" | "url"
   | { choice: string }            // a label table (FEE_KIND, BASIS…)
-  | { option: string }            // an editable list (platform, expense_category…)
+  | { option: string }            // an editable list (legal_entity, expense_category…)
   | { options: string }           // several entries of an editable list
   | "provider" | "service" | "staff" | "days" | "doctypes" | "asset" | "property" | "project";
 

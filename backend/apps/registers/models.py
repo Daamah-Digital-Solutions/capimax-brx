@@ -7,7 +7,7 @@ The four registers the client asked to add to the Control Center (request of 202
                                     `ExpenseCorrection`, `RecurringExpense`, `ApprovalRule`
 4. Ownership, rights & documents  — `RightRecord`
 
-shared by all four: `Option` (the editable lists: platforms, legal entities, departments and
+shared by all four: `Option` (the editable lists: legal entities, departments and
 categories), `RegisterDocument` (+ `DocumentLink`: one file linked to several records) and
 `RegisterAlert` (renewal, expiry, due-date and incomplete-file alerts).
 
@@ -34,7 +34,6 @@ class Option(models.Model):
     """An entry of one of the editable lists. Entries in use are deactivated, never deleted."""
 
     class Kind(models.TextChoices):
-        PLATFORM = "platform", "Platform"
         LEGAL_ENTITY = "legal_entity", "Legal entity"
         DEPARTMENT = "department", "Department"
         EXPENSE_CATEGORY = "expense_category", "Expense category"
@@ -112,7 +111,6 @@ class ProviderService(models.Model):
     name = models.CharField(max_length=160)
     name_ar = models.CharField(max_length=160, blank=True, default="")
     account_ref = models.CharField(max_length=160, blank=True, default="")
-    platform = _opt(Option.Kind.PLATFORM)
     legal_entity = _opt(Option.Kind.LEGAL_ENTITY)
     basis = models.CharField(max_length=20, choices=Basis.choices, default=Basis.PER_TRANSACTION)
     notes = models.TextField(blank=True, default="")
@@ -196,7 +194,6 @@ class ProviderFee(FxFields):
     service = models.ForeignKey(ProviderService, on_delete=models.PROTECT, null=True, blank=True, related_name="fees")
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.CHARGE, db_index=True)
     basis = models.CharField(max_length=20, choices=Basis.choices, blank=True, default="")
-    platform = _opt(Option.Kind.PLATFORM)
     legal_entity = _opt(Option.Kind.LEGAL_ENTITY)
     account_ref = models.CharField(max_length=160, blank=True, default="")
     description = models.CharField(max_length=255, blank=True, default="")
@@ -291,8 +288,6 @@ class TechAsset(FxFields):
     description = models.TextField(blank=True, default="")
     category = _opt(Option.Kind.ASSET_CATEGORY, related_name="assets")
     provider = models.ForeignKey(Provider, on_delete=models.PROTECT, null=True, blank=True, related_name="assets")
-    platforms = models.ManyToManyField(Option, blank=True, related_name="assets_served",
-                                       limit_choices_to={"kind": Option.Kind.PLATFORM})
     criticality = models.CharField(max_length=10, choices=Criticality.choices, default=Criticality.MEDIUM)
     owner_entity = _opt(Option.Kind.LEGAL_ENTITY)          # the company that holds the account / subscription
     internal_owner = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -405,7 +400,6 @@ class Expense(FxFields):
     provider = models.ForeignKey(Provider, on_delete=models.PROTECT, null=True, blank=True, related_name="expenses")
     payee = models.CharField(max_length=200, blank=True, default="")  # the beneficiary when not a provider
     requested_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
-    platform = _opt(Option.Kind.PLATFORM)
     legal_entity = _opt(Option.Kind.LEGAL_ENTITY)
     department = _opt(Option.Kind.DEPARTMENT)
     property = models.ForeignKey("properties.Property", on_delete=models.SET_NULL, null=True, blank=True,
@@ -448,11 +442,10 @@ class Expense(FxFields):
 
 
 class ExpenseAllocation(models.Model):
-    """A share of a shared expense borne by one platform and / or legal entity."""
+    """A share of a shared expense borne by one legal entity."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     expense = models.ForeignKey(Expense, on_delete=models.CASCADE, related_name="allocations")
-    platform = _opt(Option.Kind.PLATFORM)
     legal_entity = _opt(Option.Kind.LEGAL_ENTITY)
     percent = models.DecimalField(max_digits=7, decimal_places=4)
     amount = models.DecimalField(**MONEY)
@@ -532,7 +525,6 @@ class RecurringExpense(models.Model):
     category = _opt(Option.Kind.EXPENSE_CATEGORY)
     provider = models.ForeignKey(Provider, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     payee = models.CharField(max_length=200, blank=True, default="")
-    platform = _opt(Option.Kind.PLATFORM)
     legal_entity = _opt(Option.Kind.LEGAL_ENTITY)
     department = _opt(Option.Kind.DEPARTMENT)
     amount = models.DecimalField(**MONEY)
@@ -542,7 +534,7 @@ class RecurringExpense(models.Model):
     next_date = models.DateField()
     end_date = models.DateField(null=True, blank=True)
     due_after_days = models.PositiveSmallIntegerField(default=0)
-    allocations = models.JSONField(default=list, blank=True)         # [{"platform": id, "legal_entity": id, "percent": n}]
+    allocations = models.JSONField(default=list, blank=True)         # [{"legal_entity": id, "percent": n}]
     allocation_basis = models.CharField(max_length=255, blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -630,8 +622,6 @@ class RightRecord(models.Model):
     title_ar = models.CharField(max_length=200, blank=True, default="")
     subject = models.CharField(max_length=20, choices=Subject.choices, db_index=True)
     asset = models.ForeignKey(TechAsset, on_delete=models.SET_NULL, null=True, blank=True, related_name="rights")
-    platforms = models.ManyToManyField(Option, blank=True, related_name="rights_over",
-                                       limit_choices_to={"kind": Option.Kind.PLATFORM})
     right_type = models.CharField(max_length=20, choices=RightType.choices, db_index=True)
     legal_holder = models.CharField(max_length=200, blank=True, default="")       # who legally holds the right
     contracting_party = models.CharField(max_length=200, blank=True, default="")  # who signed for the company

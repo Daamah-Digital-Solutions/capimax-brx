@@ -198,7 +198,7 @@ export function FeeRecord({ id }: { id: string }) {
             ) : null}
             <DocumentsPanel recordType="fee" recordId={id} docs={f.documents as never} refresh={reload} suggested="invoice" />
             {edit && <RecordForm open onClose={() => setEdit(false)} wide title={L("Edit fee", "تعديل الرسم")} initial={f}
-              specs={auto ? FEE.filter((s) => ["invoice_no", "invoice_date", "due_date", "paid_date", "payment_status", "payment_reference", "platform", "legal_entity", "notes", "borne_by"].includes(s.key)) : FEE}
+              specs={auto ? FEE.filter((s) => ["invoice_no", "invoice_date", "due_date", "paid_date", "payment_status", "payment_reference", "legal_entity", "notes", "borne_by"].includes(s.key)) : FEE}
               submit={async (b) => { await capi(`/registers/fees/${id}/`, { method: "PATCH", body: b }); done(); }} />}
             {rev && <RecordForm open onClose={() => setRev(null)} title={L("Refund, settlement or reversal of this fee", "استرداد أو تسوية أو عكس لهذا الرسم")}
               specs={FEE.filter((s) => ["kind", "occurred_on", "amount", "tax", "currency", "description", "source_ref", "notes"].includes(s.key))}
@@ -281,7 +281,7 @@ export function AssetRecord({ id }: { id: string }) {
 // --------------------------------------------------------------------------- //
 const show = (v: unknown): string => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? Object.values(v as object).filter(Boolean).join(" · ") : String(v));
 
-interface Allocation { platform_label: string; platform_label_ar: string; legal_entity_label: string; legal_entity_label_ar: string; percent: string; amount: string }
+interface Allocation { legal_entity_label: string; legal_entity_label_ar: string; percent: string; amount: string }
 
 export function ExpenseRecord({ id }: { id: string }) {
   const { L, lang, may, lab, m } = useReg();
@@ -330,13 +330,12 @@ export function ExpenseRecord({ id }: { id: string }) {
             {rule && st === "in_review" && <p className="mb-4 text-[12.5px] text-cc-mist-500">{L(`Approved by: ${rule.roles.join(", ") || "any approver"}${rule.separate_maker ? " — not by whoever entered or requested it" : ""}.`, `يعتمده: ${(rule.roles_ar.length ? rule.roles_ar : rule.roles).join("، ") || "أي معتمد"}${rule.separate_maker ? " — وليس من أدخله أو طلبه" : ""}.`)}</p>}
             <Card className="mb-5"><DetailsGrid specs={EXPENSE} record={e} /></Card>
             <div className="mb-5 grid gap-5 lg:grid-cols-2">
-              <Card title={L("Split across platforms & entities", "التوزيع على المنصات والكيانات")} subtitle={e.allocation_basis ? `${L("Basis", "الأساس")}: ${String(e.allocation_basis)}` : undefined}>
+              <Card title={L("Split across legal entities", "التوزيع على الكيانات القانونية")} subtitle={e.allocation_basis ? `${L("Basis", "الأساس")}: ${String(e.allocation_basis)}` : undefined}>
                 {!allocations.length ? <Empty>{L("Not split.", "غير موزع.")}</Empty> : (
                   <table className="w-full text-[13px]"><tbody>
                     {allocations.map((a, i) => (
                       <tr key={i} className="border-b border-cc-mist-100 last:border-0">
-                        <td className="py-1.5">{(lang === "ar" ? a.platform_label_ar : a.platform_label) || "—"}</td>
-                        <td>{(lang === "ar" ? a.legal_entity_label_ar : a.legal_entity_label) || "—"}</td>
+                        <td className="py-1.5">{(lang === "ar" ? a.legal_entity_label_ar : a.legal_entity_label) || "—"}</td>
                         <td dir="ltr" className="text-end">{Number(a.percent)}%</td>
                         <td dir="ltr" className="cc-num text-end">{fmtMoneyIn(a.amount, ccy)}</td>
                       </tr>

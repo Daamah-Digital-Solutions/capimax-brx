@@ -41,7 +41,7 @@ const INTRO: Record<string, [string, string]> = {
   concentration: ["How concentrated sales and holdings are in specific properties, developers or owners.", "مدى تركز المبيعات والحيازات في عقارات أو مطورين أو ملاك بعينهم."],
   secondary: ["Offers and completed trades between investors: value, units, completed deals, the fees earned, unique sellers and buyers, and the time from offer to execution.", "العروض والصفقات المكتملة بين المستثمرين: القيمة والوحدات والصفقات المكتملة والرسوم المحققة والبائعون والمشترون دون تكرار، والمدة من العرض حتى التنفيذ."],
   secondary_analytics: ["How the secondary market behaves: execution time, traded prices and volume per property, installment positions.", "سلوك السوق الثانوي: زمن التنفيذ والأسعار المتداولة والحجم لكل عقار ومراكز التقسيط."],
-  costs: ["What the platforms cost to run: approved expenses, what was paid and what is still due, provider fees, technical commitments and renewals — and the operating result by the approved definition.", "تكلفة تشغيل المنصات: المصروفات المعتمدة وما سُدد وما زال مستحقاً، ورسوم المزودين، والالتزامات التقنية والتجديدات — والنتيجة التشغيلية حسب التعريف المعتمد."],
+  costs: ["What the platform costs to run: approved expenses, what was paid and what is still due, provider fees, technical commitments and renewals — and the operating result by the approved definition.", "تكلفة تشغيل المنصة: المصروفات المعتمدة وما سُدد وما زال مستحقاً، ورسوم المزودين، والالتزامات التقنية والتجديدات — والنتيجة التشغيلية حسب التعريف المعتمد."],
   lp_market: ["Liquidity providers: what they bought, what they still hold, and the liquidity available to buy more.", "مزودو السيولة: ما اشتروه وما يحتفظون به والسيولة المتاحة لشراء المزيد."],
 };
 

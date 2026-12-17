@@ -750,10 +750,10 @@ LIBRARY: list[Report] = [
                     pdf=("ref", "paid_at", "paid_by", "property", "plan", "sequence", "due", "amount", "fee")),)),
     # ------------------------------------------------------------ the registers (provider fees, assets, expenses, rights)
     Report("R-61", "registers", "Provider costs against fee revenue", "تكاليف المزودين مقابل إيرادات الرسوم",
-           "Provider fees of the period by provider, by service and by platform (refunds and reversals subtract; a "
+           "Provider fees of the period by provider and by service (refunds and reversals subtract; a "
            "fee booked as an expense is counted once, in the expenses), next to the platform's fee revenue of the "
            "same period by source, then every fee with its operation and payment state.",
-           "رسوم المزودين خلال الفترة حسب المزود والخدمة والمنصة (الاستردادات والعكوس تُطرح؛ والرسم المسجل كمصروف "
+           "رسوم المزودين خلال الفترة حسب المزود والخدمة (الاستردادات والعكوس تُطرح؛ والرسم المسجل كمصروف "
            "يُحتسب مرة واحدة ضمن المصروفات)، بجانب إيرادات رسوم المنصة للفترة نفسها حسب المصدر، ثم كل رسم مع عمليته "
            "وحالة سداده.",
            (Section("provider_fees", "By provider", "حسب المزود", group_by=("provider",),
@@ -764,23 +764,20 @@ LIBRARY: list[Report] = [
                     params={"filters": {"counted": True}},
                     measures=(("v", "sum", "total_usd", MONEY, "Fees (USD)", "الرسوم (دولار)"),
                               ("n", "count", None, COUNT, "Records", "السجلات"))),
-            Section("provider_fees", "By platform", "حسب المنصة", group_by=("platform",),
-                    params={"filters": {"counted": True}},
-                    measures=(("v", "sum", "total_usd", MONEY, "Fees (USD)", "الرسوم (دولار)"),)),
             Section("platform_ledger", "Fee revenue of the same period", "إيرادات الرسوم للفترة نفسها",
                     group_by=("category",), params={"filters": {"book": ["revenue"]}},
                     measures=(("v", "sum", "amount", MONEY, "Revenue (USD)", "الإيرادات (دولار)"),)),
             Section("provider_fees", "Every fee", "كل الرسوم",
                     columns=C("ref", "date", "provider", "service", "kind", "description", "total", "currency",
-                              "total_usd", "platform", "transaction", "payment_status", "paid_date", "expense",
+                              "total_usd", "transaction", "payment_status", "paid_date", "expense",
                               "origin"),
                     pdf=("date", "provider", "service", "kind", "total", "currency", "total_usd", "payment_status",
                          "expense")))),
     Report("R-62", "registers", "Expenses due, paid and remaining", "المصروفات المستحقة والمدفوعة والمتبقية",
-           "Approved expenses of the period by category, by platform and legal entity (shared expenses by their "
+           "Approved expenses of the period by category, by legal entity (shared expenses by their "
            "split) and by provider, with what was paid and what remains, in USD; the payments made in the period; "
            "and every expense still to be paid now with its due date.",
-           "المصروفات المعتمدة خلال الفترة حسب التصنيف والمنصة والكيان القانوني (المشتركة حسب توزيعها) والمزود، مع "
+           "المصروفات المعتمدة خلال الفترة حسب التصنيف والكيان القانوني (المشتركة حسب توزيعها) والمزود، مع "
            "المدفوع والمتبقي بالدولار؛ والدفعات المسددة خلال الفترة؛ وكل مصروف ما زال مستحق السداد الآن مع تاريخ "
            "استحقاقه.",
            (Section("expenses", "By category", "حسب التصنيف", group_by=("category",),
@@ -788,8 +785,8 @@ LIBRARY: list[Report] = [
                     measures=(("v", "sum", "total_usd", MONEY, "Total (USD)", "الإجمالي (دولار)"),
                               ("p", "sum", "paid_usd", MONEY, "Paid (USD)", "المدفوع (دولار)"),
                               ("r", "sum", "remaining_usd", MONEY, "Remaining (USD)", "المتبقي (دولار)"))),
-            Section("expense_shares", "By platform and legal entity", "حسب المنصة والكيان القانوني",
-                    group_by=("platform", "entity"), params={"filters": {"counted": True}},
+            Section("expense_shares", "By legal entity", "حسب الكيان القانوني",
+                    group_by=("entity",), params={"filters": {"counted": True}},
                     measures=(("v", "sum", "amount_usd", MONEY, "Total (USD)", "الإجمالي (دولار)"),
                               ("p", "sum", "paid_usd", MONEY, "Paid (USD)", "المدفوع (دولار)"))),
             Section("expenses", "By beneficiary", "حسب الجهة المستفيدة", group_by=("payee",),
@@ -801,7 +798,7 @@ LIBRARY: list[Report] = [
                               "account", "reference")),
             Section("expenses", "Still to be paid now", "ما زال مستحق السداد الآن",
                     params={"filters": {"outstanding": True}, "sort": "due_date"}, use_period=False,
-                    columns=C("ref", "date", "description", "category", "payee", "platform", "entity", "total",
+                    columns=C("ref", "date", "description", "category", "payee", "entity", "total",
                               "paid", "remaining", "currency", "due_date", "status"),
                     pdf=("ref", "description", "payee", "total", "paid", "remaining", "currency", "due_date",
                          "status")))),
@@ -839,7 +836,7 @@ LIBRARY: list[Report] = [
            (Section("rights", "By what it covers", "حسب ما يغطيه", group_by=("subject", "right_type"), use_period=False,
                     measures=(("n", "count", None, COUNT, "Records", "السجلات"),)),
             Section("rights", "The register", "السجل", use_period=False,
-                    columns=C("ref", "title", "subject", "right_type", "asset", "platforms", "legal_holder",
+                    columns=C("ref", "title", "subject", "right_type", "asset", "legal_holder",
                               "counterparty", "document_no", "status", "expires_on", "completeness", "documents"),
                     pdf=("title", "subject", "right_type", "legal_holder", "status", "expires_on", "completeness")),
             Section("rights", "Incomplete files", "الملفات غير المكتملة", params={"filters": {"incomplete": True}},

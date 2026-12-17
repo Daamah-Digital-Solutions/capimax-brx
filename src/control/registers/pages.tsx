@@ -206,8 +206,8 @@ export function AssetsPage() {
   return (
     <div>
       <PageHeader code="M18-S1" title={L("Technical assets & services", "الأصول والخدمات التقنية")}
-        intro={L("The central register of what the platforms run on — domains, servers, hosting, databases, storage, backups, e-mail, software, development, maintenance, AI, certificates and licences — with owner, admins, dates, cost, renewal and backup. Passwords and keys stay in the secrets vault: only where they are kept and who may access them is recorded here.",
-          "السجل المركزي لما تعمل عليه المنصات — النطاقات والخوادم والاستضافة وقواعد البيانات والتخزين والنسخ الاحتياطي والبريد والبرامج والتطوير والصيانة والذكاء الاصطناعي والشهادات والتراخيص — بالمسؤول وأصحاب الصلاحيات والتواريخ والتكلفة والتجديد والنسخ الاحتياطي. كلمات المرور والمفاتيح تبقى في خزنة الأسرار: يُسجل هنا مكان حفظها ومن يحق له الوصول إليها فقط.")}
+        intro={L("The central register of what the platform runs on — domains, servers, hosting, databases, storage, backups, e-mail, software, development, maintenance, AI, certificates and licences — with owner, admins, dates, cost, renewal and backup. Passwords and keys stay in the secrets vault: only where they are kept and who may access them is recorded here.",
+          "السجل المركزي لما تعمل عليه المنصة — النطاقات والخوادم والاستضافة وقواعد البيانات والتخزين والنسخ الاحتياطي والبريد والبرامج والتطوير والصيانة والذكاء الاصطناعي والشهادات والتراخيص — بالمسؤول وأصحاب الصلاحيات والتواريخ والتكلفة والتجديد والنسخ الاحتياطي. كلمات المرور والمفاتيح تبقى في خزنة الأسرار: يُسجل هنا مكان حفظها ومن يحق له الوصول إليها فقط.")}
         actions={may("assets", "edit") && <Btn variant="primary" onClick={() => setForm(true)}><Plus className="h-4 w-4" />{L("New asset", "أصل جديد")}</Btn>} />
       <Guard section="assets">
         <CommitmentCards />
@@ -282,8 +282,8 @@ export function ExpensesPage({ view = "all" }: { view?: "all" | "approvals" }) {
         intro={view === "approvals"
           ? L("Expenses waiting for approval, approved ones still to be paid and those overdue. Approval follows the limits by amount and role; whoever entered or requested an expense never approves it.",
             "المصروفات التي تنتظر الاعتماد، والمعتمدة التي لم تُسدد، والمتأخرة. الاعتماد يتبع الحدود حسب المبلغ والدور؛ ومن أدخل المصروف أو طلبه لا يعتمده أبداً.")
-          : L("Every expense from draft to full payment, with its documents (invoices, receipts, contracts, proofs of payment). Shared expenses are split across platforms and legal entities with the basis stated; the parts always add up to the expense.",
-            "كل مصروف من المسودة حتى السداد الكامل، مع مستنداته (الفواتير والإيصالات والعقود وإثباتات السداد). المصروف المشترك يُوزع على المنصات والكيانات القانونية مع ذكر أساس التوزيع؛ ومجموع الأجزاء يساوي المصروف دائماً.")}
+          : L("Every expense from draft to full payment, with its documents (invoices, receipts, contracts, proofs of payment). Shared expenses are split across legal entities with the basis stated; the parts always add up to the expense.",
+            "كل مصروف من المسودة حتى السداد الكامل، مع مستنداته (الفواتير والإيصالات والعقود وإثباتات السداد). المصروف المشترك يُوزع على الكيانات القانونية مع ذكر أساس التوزيع؛ ومجموع الأجزاء يساوي المصروف دائماً.")}
         actions={may("expenses", "edit") && <Btn variant="primary" onClick={() => setForm(true)}><Plus className="h-4 w-4" />{L("New expense", "مصروف جديد")}</Btn>} />
       <Guard section="expenses">
         {view === "approvals" ? (
@@ -299,7 +299,7 @@ export function ExpensesPage({ view = "all" }: { view?: "all" | "approvals" }) {
             { key: "drafts", dataset: "expenses", en: "Drafts", ar: "المسودات", params: { filters: { status: ["draft"] } } },
             { key: "counted", dataset: "expenses", en: "Approved", ar: "المعتمدة", params: { filters: { counted: true } } },
             { key: "closed", dataset: "expenses", en: "Rejected / cancelled", ar: "المرفوضة / الملغاة", params: { filters: { status: ["rejected", "cancelled"] } } },
-            { key: "shares", dataset: "expense_shares", en: "By platform & entity", ar: "حسب المنصة والكيان" },
+            { key: "shares", dataset: "expense_shares", en: "By legal entity", ar: "حسب الكيان القانوني" },
           ]} />
         )}
       </Guard>
@@ -308,13 +308,13 @@ export function ExpensesPage({ view = "all" }: { view?: "all" | "approvals" }) {
   );
 }
 
-/** The expense form: the fields, and the split across platforms / entities (percent or amount). */
+/** The expense form: the fields, and the split across legal entities (by percent). */
 export function ExpenseForm({ onClose, onSaved, initial, path, reason }: { onClose: () => void; onSaved: (id: string) => void; initial?: Record<string, unknown> & { id: string }; path?: string; reason?: boolean }) {
   const { L, lang, m } = useReg();
-  const [rows, setRows] = useState<{ platform: string; legal_entity: string; percent: string }[]>(
-    () => ((initial?.allocations as { platform: string | null; legal_entity: string | null; percent: string }[] | undefined) ?? [])
+  const [rows, setRows] = useState<{ legal_entity: string; percent: string }[]>(
+    () => ((initial?.allocations as { legal_entity: string | null; percent: string }[] | undefined) ?? [])
       .filter(() => ((initial?.allocations as unknown[]) ?? []).length > 1)
-      .map((a) => ({ platform: a.platform ?? "", legal_entity: a.legal_entity ?? "", percent: String(Number(a.percent)) })));
+      .map((a) => ({ legal_entity: a.legal_entity ?? "", percent: String(Number(a.percent)) })));
   const sum = rows.reduce((a, r) => a + (Number(r.percent) || 0), 0);
   return (
     <RecordForm open onClose={onClose} wide title={initial ? L("Edit expense", "تعديل المصروف") : L("New expense", "مصروف جديد")} specs={EXPENSE}
@@ -322,7 +322,7 @@ export function ExpenseForm({ onClose, onSaved, initial, path, reason }: { onClo
       submit={async (b) => {
         const body: Record<string, unknown> = { ...b };
         if (rows.length) {
-          body.allocations = rows.map((r) => ({ platform: r.platform || null, legal_entity: r.legal_entity || null, percent: r.percent }));
+          body.allocations = rows.map((r) => ({ legal_entity: r.legal_entity || null, percent: r.percent }));
         } else if (initial && ((initial.allocations as unknown[]) ?? []).length > 1) body.allocations = [];
         const r = await capi<{ id: string }>(path ?? "/registers/expenses/", { method: initial ? "PATCH" : "POST", body });
         onSaved(r.id);
@@ -330,16 +330,16 @@ export function ExpenseForm({ onClose, onSaved, initial, path, reason }: { onClo
       extra={(v, set) => (
         <div className="space-y-3 rounded-2xl border border-cc-mist-200 bg-cc-mist-50/50 p-4 sm:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[13px] font-semibold text-cc-ink-900">{L("Shared across platforms / entities", "موزع على منصات / كيانات")}</div>
-            <Btn size="sm" onClick={() => setRows([...rows, { platform: "", legal_entity: "", percent: "" }])}><Plus className="h-3.5 w-3.5" />{L("Add a part", "إضافة جزء")}</Btn>
+            <div className="text-[13px] font-semibold text-cc-ink-900">{L("Shared across legal entities", "موزع على كيانات قانونية")}</div>
+            <Btn size="sm" onClick={() => setRows([...rows, { legal_entity: "", percent: "" }])}><Plus className="h-3.5 w-3.5" />{L("Add a part", "إضافة جزء")}</Btn>
           </div>
           {rows.length > 0 && (
             <>
               {rows.map((r, i) => (
-                <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_110px_auto]">
-                  {(["platform", "legal_entity"] as const).map((k) => (
+                <div key={i} className="grid gap-2 sm:grid-cols-[1fr_110px_auto]">
+                  {(["legal_entity"] as const).map((k) => (
                     <select key={k} value={r[k]} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} className="h-10 rounded-md border border-cc-mist-200 bg-white px-2 text-[13px]">
-                      <option value="">{k === "platform" ? L("Platform…", "المنصة…") : L("Legal entity…", "الكيان القانوني…")}</option>
+                      <option value="">{L("Legal entity…", "الكيان القانوني…")}</option>
                       {(m?.options?.[k] ?? []).map((o) => <option key={o.id} value={o.id}>{lang === "ar" ? o.name_ar || o.name_en : o.name_en}</option>)}
                     </select>
                   ))}
@@ -399,8 +399,8 @@ export function RightsPage() {
   return (
     <div>
       <PageHeader code="M20-S1" title={L("Ownership & rights register", "سجل الملكية والحقوق")}
-        intro={L("What right the company holds over each platform, site, app, code base, smart contract, database, design, trademark, domain and account — the exact right, its legal holder, the document that grants it, its scope and term — and whether its file of documents is complete.",
-          "الحق الذي تملكه الشركة على كل منصة وموقع وتطبيق وكود وعقد ذكي وقاعدة بيانات وتصميم وعلامة تجارية ونطاق وحساب — نوع الحق بدقة وصاحبه القانوني والمستند الذي يمنحه ونطاقه ومدته — ومدى اكتمال ملف مستنداته.")}
+        intro={L("What right the company holds over the platform, its site, app, code base, smart contract, database, design, trademark, domain and account — the exact right, its legal holder, the document that grants it, its scope and term — and whether its file of documents is complete.",
+          "الحق الذي تملكه الشركة على المنصة وموقعها وتطبيقها وكودها والعقود الذكية وقاعدة بيانات وتصميم وعلامة تجارية ونطاق وحساب — نوع الحق بدقة وصاحبه القانوني والمستند الذي يمنحه ونطاقه ومدته — ومدى اكتمال ملف مستنداته.")}
         actions={<>
           <BtnLink to="/control/reports/run/R-64"><Download className="h-4 w-4" />{L("Statement", "البيان")}</BtnLink>
           {may("rights", "edit") && <Btn variant="primary" onClick={() => setForm(true)}><Plus className="h-4 w-4" />{L("New record", "سجل جديد")}</Btn>}

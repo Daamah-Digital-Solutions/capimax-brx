@@ -74,7 +74,7 @@ EXACT: dict[str, str] = {
     "List up to 20 parts.": "أدرج 20 جزءاً كحد أقصى.",
     "Say on what basis the expense is shared (e.g. by revenue, by users, equally).":
         "اذكر أساس توزيع المصروف (مثل: حسب الإيرادات، حسب المستخدمين، بالتساوي).",
-    "Each part needs a platform or entity and a share.": "كل جزء يحتاج إلى منصة أو كيان وإلى حصة.",
+    "Each part needs a legal entity and a share.": "كل جزء يحتاج إلى كيان قانوني وإلى حصة.",
     "Give every part as a percentage, or every part as an amount.": "أدخل كل الأجزاء كنسب مئوية، أو كلها كمبالغ.",
     "Choose a category.": "اختر تصنيفاً.",
     "Could not number the expense — try again.": "تعذّر ترقيم المصروف — حاول مرة أخرى.",
@@ -155,7 +155,7 @@ PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"Enter the (?P<f>[a-z ]+)\."), r"أدخل \g<f>."),
     (re.compile(r"This fee is already recorded \((?P<ref>.+)\) — the same source reference is never counted twice\."),
      r"هذا الرسم مسجل بالفعل (\g<ref>) — المرجع نفسه لا يُحتسب مرتين."),
-    (re.compile(r"Part (?P<n>\d+): choose a platform or a legal entity\."), r"الجزء \g<n>: اختر منصة أو كياناً قانونياً."),
+    (re.compile(r"Part (?P<n>\d+): choose a legal entity\."), r"الجزء \g<n>: اختر كياناً قانونياً."),
     (re.compile(r"Part (?P<n>\d+): enter a percentage or an amount\."), r"الجزء \g<n>: أدخل نسبة أو مبلغاً."),
     (re.compile(r"The parts add up to (?P<p>[\d.]+) % — they must add up to 100 %\."),
      r"مجموع الأجزاء \g<p> % — ويجب أن يساوي 100 %."),

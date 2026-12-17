@@ -417,8 +417,8 @@ def _build(screen: str, grant, period=None, compare=None):
         C.append(chart(grant, "expenses_by_category", "Expenses by category", "المصروفات حسب التصنيف", "donut",
                        "expense_shares", "category", [("v", "sum", "amount_usd", "money", "Expenses (USD)",
                                                        "المصروفات (دولار)")], counted, period))
-        C.append(chart(grant, "expenses_by_platform", "Expenses by platform", "المصروفات حسب المنصة", "bar",
-                       "expense_shares", "platform", [("v", "sum", "amount_usd", "money", "Expenses (USD)",
+        C.append(chart(grant, "expenses_by_entity", "Expenses by legal entity", "المصروفات حسب الكيان القانوني", "bar",
+                       "expense_shares", "entity", [("v", "sum", "amount_usd", "money", "Expenses (USD)",
                                                        "المصروفات (دولار)")], counted, period))
         C.append(chart(grant, "provider_costs", "Provider costs by provider", "تكاليف المزودين حسب المزود", "bar",
                        "provider_fees", "provider", [("v", "sum", "total_usd", "money", "Fees (USD)",

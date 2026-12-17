@@ -19,8 +19,8 @@ Everything below runs on the API server (`/opt/capimax-brx`). Nothing here reads
    checks the project, applies the migrations, collects the static files, reloads gunicorn gracefully and
    checks the API's health. The migrations this release brings (all additive):
    broker 0007 · certificates 0006 · control 0001–0022 · core 0006 · investments 0007–0008 ·
-   lp 0009–0013 · payments 0010–0011 · properties 0023 · registers 0001–0003 · secondary_market 0005 ·
-   support 0003 · wallets 0017–0018. `registers 0002` seeds the platforms (BRX, PropShare, shared), the
+   lp 0009–0013 · payments 0010–0011 · properties 0023 · registers 0001–0002 · secondary_market 0005 ·
+   support 0003 · wallets 0017–0018. `registers 0002` seeds the
    departments and categories, and the five providers the client named (Sumsub, Stripe, PayPal,
    NOWPayments, bank transfers) with no prices — prices, legal entities and records are entered by the
    team.

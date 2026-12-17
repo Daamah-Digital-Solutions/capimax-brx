@@ -8,9 +8,9 @@ DATASETS = {
                   "software and AI — with its category, contact and the fees recorded for it.",
                   "كل جهة تدفع لها المنصة مقابل خدمة — بوابات الدفع والتحقق من الهوية والبنوك والاستضافة والبرامج والذكاء "
                   "الاصطناعي — بتصنيفها وجهة التواصل والرسوم المسجلة لها."),
-    "provider_services": ("Each service bought from a provider, how it is charged, the account it runs on, the platform "
-                          "and legal entity that bear it, and the agreed price in force.",
-                          "كل خدمة مشتراة من مزود، وأساس احتسابها والحساب الذي تعمل عليه والمنصة والكيان القانوني الذي "
+    "provider_services": ("Each service bought from a provider, how it is charged, the account it runs on, the legal "
+                          "entity that bears it, and the agreed price in force.",
+                          "كل خدمة مشتراة من مزود، وأساس احتسابها والحساب الذي تعمل عليه والكيان القانوني الذي "
                           "يتحملها والسعر المتفق عليه الساري."),
     "provider_fees": ("One row per fee, invoice line or subscription charge from a provider — and every refund, "
                       "settlement or reversal of one — with its amounts, dates, payment state and the operation it "
@@ -27,14 +27,14 @@ DATASETS = {
                      "cancellations and backup restore tests, with the person responsible.",
                      "سجل كل أصل تقني: التجديدات المنجزة والتغييرات والإجراءات والإيقاف والإلغاء واختبارات استعادة "
                      "النسخ الاحتياطية، مع المسؤول عن كل منها."),
-    "expenses": ("Every expense of the platforms and the company, from draft to full payment, with its category, "
-                 "beneficiary, platform, entity, amounts, dates, status and documents.",
-                 "كل مصروفات المنصات والشركة من المسودة حتى السداد الكامل، بتصنيفها والجهة المستفيدة والمنصة والكيان "
+    "expenses": ("Every expense of the platform and the company, from draft to full payment, with its category, "
+                 "beneficiary, entity, amounts, dates, status and documents.",
+                 "كل مصروفات المنصة والشركة من المسودة حتى السداد الكامل، بتصنيفها والجهة المستفيدة والكيان "
                  "والمبالغ والتواريخ والحالة والمستندات."),
-    "expense_shares": ("The part of each expense borne by each platform and legal entity: a shared expense appears "
-                       "once per part, an unshared one once at 100 %. Reports by platform or entity read this list.",
-                       "الجزء الذي تتحمله كل منصة وكل كيان قانوني من كل مصروف: يظهر المصروف المشترك مرة لكل جزء، وغير "
-                       "المشترك مرة واحدة بنسبة 100٪. التقارير حسب المنصة أو الكيان تُقرأ من هذه القائمة."),
+    "expense_shares": ("The part of each expense borne by each legal entity: a shared expense appears once per part, "
+                       "an unshared one once at 100 %. Reports by entity read this list.",
+                       "الجزء الذي يتحمله كل كيان قانوني من كل مصروف: يظهر المصروف المشترك مرة لكل جزء، وغير "
+                       "المشترك مرة واحدة بنسبة 100٪. التقارير حسب الكيان تُقرأ من هذه القائمة."),
     "expense_payments": ("Every payment made against an expense — several make a partial, then a full, payment — "
                          "with the date, method, account used and transfer reference.",
                          "كل دفعة سُددت عن مصروف — عدة دفعات تصنع السداد الجزئي ثم الكامل — بتاريخها ووسيلتها والحساب "
@@ -60,8 +60,6 @@ DATASETS = {
 
 # The same meaning wherever the column appears.
 COMMON = {
-    "platform": ("The platform that bears the cost or benefits from the record (BRX, PropShare or shared).",
-                 "المنصة التي تتحمل التكلفة أو تستفيد من السجل (BRX أو PropShare أو مشتركة)."),
     "entity": ("The legal entity that bears the cost or holds the record.", "الكيان القانوني الذي يتحمل التكلفة أو يملك السجل."),
     "category": ("The category from the editable list of this register.", "التصنيف من القائمة القابلة للتعديل لهذا السجل."),
     "currency": ("The original currency of the amounts on the row.", "العملة الأصلية لمبالغ هذا الصف."),
@@ -145,7 +143,6 @@ SPECIFIC = {
     "provider_fees.source_ref": ("The provider's own id for the fee — recorded once, so it is never counted twice.",
                                  "معرّف الرسم لدى المزود — يُسجل مرة واحدة فلا يُحتسب مرتين."),
     "tech_assets.name": ("The asset or service as named in the register.", "الأصل أو الخدمة كما سُمي في السجل."),
-    "tech_assets.platforms": ("The platforms that depend on the asset.", "المنصات التي تعتمد على الأصل."),
     "tech_assets.criticality": ("How important the asset is to keeping the platform running.", "مدى أهمية الأصل لاستمرار تشغيل المنصة."),
     "tech_assets.next": ("The next date to watch: the renewal date, else the end date.", "التاريخ القادم للمتابعة: تاريخ التجديد وإلا تاريخ الانتهاء.",
                          "Renewal date, or the end date when there is no renewal date.", "تاريخ التجديد، أو تاريخ الانتهاء عند غيابه."),
@@ -209,11 +206,11 @@ SPECIFIC = {
     "expenses.method": ("How the expense was paid.", "طريقة سداد المصروف."),
     "expenses.source": ("Entered by hand, booked from a provider fee or an asset renewal, or created by a recurring schedule.",
                         "أُدخل يدوياً أو سُجل من رسم مزود أو تجديد أصل أو أنشأه جدول متكرر."),
-    "expenses.shared": ("Split across more than one platform or legal entity.", "موزع على أكثر من منصة أو كيان قانوني."),
+    "expenses.shared": ("Split across more than one legal entity.", "موزع على أكثر من كيان قانوني."),
     "expenses.approved_by": ("The staff member who approved the expense.", "الموظف الذي اعتمد المصروف."),
     "expenses.approved_at": ("When the expense was approved.", "تاريخ اعتماد المصروف."),
     "expenses.reason": ("Why the expense was rejected or cancelled.", "سبب رفض المصروف أو إلغائه."),
-    "expense_shares.percent": ("The share of the expense this platform or entity bears.", "حصة المصروف التي تتحملها هذه المنصة أو الكيان."),
+    "expense_shares.percent": ("The share of the expense this entity bears.", "حصة المصروف التي يتحملها هذا الكيان."),
     "expense_shares.amount": ("The part of the expense total borne here, in the original currency.",
                               "جزء إجمالي المصروف المحمل هنا بالعملة الأصلية.", "Expense total × share.", "إجمالي المصروف × الحصة."),
     "expense_shares.paid_usd": ("The paid part of this share, in USD.", "الجزء المدفوع من هذه الحصة بالدولار.",
@@ -235,7 +232,6 @@ SPECIFIC = {
     "rights.right_type": ("The exact right held: ownership, licence to use, subscription, account management or assignment.",
                           "الحق المملوك بدقة: ملكية أو ترخيص باستخدام أو اشتراك أو حق إدارة حساب أو تنازل."),
     "rights.asset": ("The technical asset the right is about.", "الأصل التقني الذي يخصه الحق."),
-    "rights.platforms": ("The platforms the right concerns.", "المنصات التي يخصها الحق."),
     "rights.legal_holder": ("Who legally holds the right.", "صاحب الحق القانوني."),
     "rights.contracting_party": ("Who signed for the company.", "الجهة المتعاقدة عن الشركة."),
     "rights.manager": ("Who is authorised to manage the account or asset.", "المفوض بإدارة الحساب أو الأصل."),
