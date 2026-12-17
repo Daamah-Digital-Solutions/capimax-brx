@@ -26,11 +26,13 @@ Everything below runs on the API server (`/opt/capimax-brx`). Nothing here reads
    team.
 4. **Link the existing records** (data migration since launch, phase 1):
    ```sh
-   cd /opt/capimax-brx/backend
-   su -s /bin/sh capimax -c ".venv/bin/python manage.py control_backfill --dry-run"   # counts only, writes nothing
-   su -s /bin/sh capimax -c ".venv/bin/python manage.py control_backfill"             # apply (idempotent)
-   su -s /bin/sh capimax -c ".venv/bin/python manage.py control_backfill --archive"   # also copy KYC/KYB documents into the archive (calls Sumsub)
+   RUN="systemd-run --pipe --quiet --collect --wait -p EnvironmentFile=/opt/capimax-brx/backend/.env -p WorkingDirectory=/opt/capimax-brx/backend -p User=capimax -p Environment=HOME=/opt/capimax-brx/backend /opt/capimax-brx/backend/.venv/bin/python manage.py"
+   $RUN control_backfill --dry-run   # counts only, writes nothing
+   $RUN control_backfill             # apply (idempotent)
+   $RUN control_backfill --archive   # also copy KYC/KYB documents into the archive (calls Sumsub)
    ```
+   (Always with the server's environment, as the API and the crons run: a plain `su capimax` starts
+   Django with the development settings.)
    It fills the test flags, platform accounts, ledger links and balances, reserved amounts, FX stamps,
    certificates, tickets, prices, property parties, commissions, the platform ledger and the month ends
    since launch (rebuilt from the dated records, and labelled so).

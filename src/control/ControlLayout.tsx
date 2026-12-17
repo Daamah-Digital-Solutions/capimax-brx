@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronDown, CornerDownLeft, Download, Languages, Loader2, LogOut, Menu, Search, ShieldAlert } from "lucide-react";
@@ -122,7 +122,9 @@ function Shell() {
       <div className="lg:ps-[272px]">
         <Topbar onMenu={() => setMobileOpen(true)} onSearch={() => setPaletteOpen(true)} />
         <main className="mx-auto max-w-[1560px] px-4 pb-16 pt-6 md:px-8">
-          <Outlet />
+          <Suspense fallback={<div className="flex justify-center py-24"><Loader2 className="h-6 w-6 animate-spin text-cc-green" /></div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} />

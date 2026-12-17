@@ -1,36 +1,50 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route } from "react-router-dom";
-import ControlRoot from "./ControlLayout";
-import DashboardPage from "./pages/DashboardPage";
-import KpisPage from "./pages/KpisPage";
-import SearchPage from "./pages/SearchPage";
-import ScreenPage, { DataPage, PickPage } from "./pages/ScreenPage";
-import RecordPage from "./pages/RecordPage";
-import ApprovalsPage from "./pages/ApprovalsPage";
-import RolesPage from "./pages/RolesPage";
-import ExceptionsPage from "./pages/ExceptionsPage";
-import ArchivePage from "./pages/ArchivePage";
-import WalletComparePage from "./pages/WalletComparePage";
-import ReportsLibraryPage from "./pages/ReportsLibraryPage";
-import ReportRunPage from "./pages/ReportRunPage";
-import ReportBuilderPage from "./pages/ReportBuilderPage";
-import TemplatesPage from "./pages/TemplatesPage";
-import SchedulesPage from "./pages/SchedulesPage";
-import DownloadsPage from "./pages/DownloadsPage";
-import QualityPage from "./pages/QualityPage";
-import DictionaryPage from "./pages/DictionaryPage";
-import AsOfPage from "./pages/AsOfPage";
-import { ApprovedDetailPage, ApprovedPage } from "./pages/ApprovedPage";
-import { PackDetailPage, PackNewPage, PacksPage } from "./pages/PacksPage";
-import AccountsPage from "./pages/AccountsPage";
-import BankReconPage from "./pages/BankReconPage";
-import ReconciliationPage from "./pages/ReconciliationPage";
-import MoneyPage from "./pages/MoneyPage";
-import FxPage from "./pages/FxPage";
-import ProjectsPage from "./pages/ProjectsPage";
-import RentPeriodsPage from "./pages/RentPeriodsPage";
 import { useControl } from "./ControlContext";
-import { AlertsPage, AssetsPage, ExpensesPage, FeeImportPage, FeesPage, ProvidersPage, RecurringPage, RegisterDocumentsPage, RightsPage } from "./registers/pages";
-import RegisterSettingsPage from "./registers/settings";
+const ControlRoot = lazy(() => import("./ControlLayout"));
+const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const KpisPage = lazy(() => import("./pages/KpisPage"));
+const SearchPage = lazy(() => import("./pages/SearchPage"));
+const ScreenPage = lazy(() => import("./pages/ScreenPage"));
+const DataPage = lazy(() => import("./pages/ScreenPage").then((m) => ({ default: m.DataPage })));
+const PickPage = lazy(() => import("./pages/ScreenPage").then((m) => ({ default: m.PickPage })));
+const RecordPage = lazy(() => import("./pages/RecordPage"));
+const ApprovalsPage = lazy(() => import("./pages/ApprovalsPage"));
+const RolesPage = lazy(() => import("./pages/RolesPage"));
+const ExceptionsPage = lazy(() => import("./pages/ExceptionsPage"));
+const ArchivePage = lazy(() => import("./pages/ArchivePage"));
+const WalletComparePage = lazy(() => import("./pages/WalletComparePage"));
+const ReportsLibraryPage = lazy(() => import("./pages/ReportsLibraryPage"));
+const ReportRunPage = lazy(() => import("./pages/ReportRunPage"));
+const ReportBuilderPage = lazy(() => import("./pages/ReportBuilderPage"));
+const TemplatesPage = lazy(() => import("./pages/TemplatesPage"));
+const SchedulesPage = lazy(() => import("./pages/SchedulesPage"));
+const DownloadsPage = lazy(() => import("./pages/DownloadsPage"));
+const QualityPage = lazy(() => import("./pages/QualityPage"));
+const DictionaryPage = lazy(() => import("./pages/DictionaryPage"));
+const AsOfPage = lazy(() => import("./pages/AsOfPage"));
+const ApprovedDetailPage = lazy(() => import("./pages/ApprovedPage").then((m) => ({ default: m.ApprovedDetailPage })));
+const ApprovedPage = lazy(() => import("./pages/ApprovedPage").then((m) => ({ default: m.ApprovedPage })));
+const PackDetailPage = lazy(() => import("./pages/PacksPage").then((m) => ({ default: m.PackDetailPage })));
+const PackNewPage = lazy(() => import("./pages/PacksPage").then((m) => ({ default: m.PackNewPage })));
+const PacksPage = lazy(() => import("./pages/PacksPage").then((m) => ({ default: m.PacksPage })));
+const AccountsPage = lazy(() => import("./pages/AccountsPage"));
+const BankReconPage = lazy(() => import("./pages/BankReconPage"));
+const ReconciliationPage = lazy(() => import("./pages/ReconciliationPage"));
+const MoneyPage = lazy(() => import("./pages/MoneyPage"));
+const FxPage = lazy(() => import("./pages/FxPage"));
+const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
+const RentPeriodsPage = lazy(() => import("./pages/RentPeriodsPage"));
+const AlertsPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.AlertsPage })));
+const AssetsPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.AssetsPage })));
+const ExpensesPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.ExpensesPage })));
+const FeeImportPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.FeeImportPage })));
+const FeesPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.FeesPage })));
+const ProvidersPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.ProvidersPage })));
+const RecurringPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.RecurringPage })));
+const RegisterDocumentsPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.RegisterDocumentsPage })));
+const RightsPage = lazy(() => import("./registers/pages").then((m) => ({ default: m.RightsPage })));
+const RegisterSettingsPage = lazy(() => import("./registers/settings"));
 
 /** M15 / RL: the landing screen — the executive dashboard, or for a role without figures its unified search. */
 function Home() {
@@ -38,9 +52,10 @@ function Home() {
   return <Navigate to={can("numbers", "masked") ? "/control/dashboard/summary" : "/control/search"} replace />;
 }
 
-/** The Control Center (/control/…): its own shell, navigation and permissions. */
+/** The Control Center (/control/…): its own shell, navigation and permissions. Every screen is loaded on
+ *  demand, so the investor app never downloads the staff panel. */
 export const controlRoutes = (
-  <Route path="/control" element={<ControlRoot />}>
+  <Route path="/control" element={<Suspense fallback={null}><ControlRoot /></Suspense>}>
     <Route index element={<Home />} />
     {/* M01 */}
     <Route path="dashboard/:screen" element={<DashboardPage />} />

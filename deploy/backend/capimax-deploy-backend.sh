@@ -1,7 +1,7 @@
 #!/bin/sh
 # Update the Capimax BRX API without taking the platform down (Control Center G-06).
 #  1. (root) git pull in /opt/capimax-brx — the checkout the API runs from.
-#  2. (user capimax) install the requirements, check the project, apply the migrations and collect
+#  2. (user capimax, via systemd-run with backend/.env) install the requirements, check the project, apply the migrations and collect
 #     the static files while the running workers keep serving the previous code. Migrations must be
 #     additive (new tables / columns / backfills, never a removed or renamed column) so the code still
 #     running keeps working until the reload; a migration that removes or renames is shipped in two
@@ -19,16 +19,17 @@ REPO=/opt/capimax-brx
 API=$REPO/backend
 [ "${1:-}" = "--no-pull" ] || git -C "$REPO" pull --ff-only -q
 COMMIT=$(git -C "$REPO" log --oneline -1)
-su -s /bin/sh capimax -c "
-  set -e
-  cd $API
-  .venv/bin/pip install -q -r requirements.txt
-  .venv/bin/python manage.py check
-  .venv/bin/python manage.py migrate --noinput
-  .venv/bin/python manage.py collectstatic --noinput -v 0
-"
+# Run as user capimax with the server's environment (backend/.env, which also names the production
+# settings module) exactly as the API service and the crons do — `su` would start Django with the
+# development settings.
+RUN="systemd-run --pipe --quiet --collect --wait -p EnvironmentFile=$API/.env -p WorkingDirectory=$API -p User=capimax -p Environment=HOME=$API"
+$RUN $API/.venv/bin/pip install -q -r requirements.txt
+$RUN $API/.venv/bin/python manage.py check
+$RUN $API/.venv/bin/python manage.py migrate --noinput
+$RUN $API/.venv/bin/python manage.py collectstatic --noinput -v 0
 systemctl reload capimax-api
 sleep 3
-code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/properties/ || true)
+# The API only answers its own host name (ALLOWED_HOSTS), so the local check sends it.
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: api.capimaxbrx.com' http://127.0.0.1:8000/api/properties/ || true)
 [ "$code" = "200" ] || { echo "API health check failed (HTTP $code) after deploying $COMMIT" >&2; exit 1; }
 echo "backend deployed without downtime: $COMMIT"
