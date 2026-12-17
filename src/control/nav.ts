@@ -1,11 +1,15 @@
-// The Control Center menu: 16 modules organised by daily work (G-03), each with its screens
+// The Control Center menu: 20 modules organised by daily work (G-03), each with its screens
 // exactly as listed in the approved proposal (84 screens). `to` is the route of the screen.
 import {
   BadgeCheck,
   BarChart3,
   Building2,
+  Coins,
   Database,
   FileStack,
+  Receipt,
+  Scale,
+  Server,
   Gauge,
   HandCoins,
   Handshake,
@@ -52,6 +56,7 @@ export const MODULES: Module[] = [
       s("M01-S6", "Investor journey", "رحلة المستثمر", "/control/dashboard/journey"),
       s("M01-S7", "Geographic distribution", "التوزيع الجغرافي", "/control/dashboard/geography"),
       s("M01-S8", "Concentration indicators", "مؤشرات التركز", "/control/dashboard/concentration"),
+      s("M01-S9", "Costs, commitments & operating result", "التكاليف والالتزامات والنتيجة التشغيلية", "/control/dashboard/costs"),
       s("KPI", "All KPIs & definitions", "كل المؤشرات وتعريفاتها", "/control/kpis"),
     ],
   },
@@ -235,6 +240,45 @@ export const MODULES: Module[] = [
       s("M16-S2", "Detailed internal version", "النسخة الداخلية التفصيلية", "/control/packs?view=internal"),
       s("M16-S3", "Redacted external version", "النسخة الخارجية المحجوبة", "/control/packs?view=external"),
       s("M16-S4", "Approved packs register", "سجل الحزم المعتمدة", "/control/packs?status=approved"),
+    ],
+  },
+  {
+    code: "M17",
+    short: ["Provider fees", "رسوم المزودين"],
+    icon: Receipt,
+    screens: [
+      s("M17-S1", "Provider fees", "رسوم مزودي الخدمات", "/control/registers/fees"),
+      s("M17-S2", "Providers, services & prices", "المزودون والخدمات والأسعار", "/control/registers/providers"),
+      s("M17-S3", "Import fees", "استيراد الرسوم", "/control/registers/fees/import"),
+    ],
+  },
+  {
+    code: "M18",
+    short: ["Technical assets", "الأصول التقنية"],
+    icon: Server,
+    screens: [
+      s("M18-S1", "Technical assets & services", "الأصول والخدمات التقنية", "/control/registers/assets"),
+      s("M18-S2", "Renewal & expiry alerts", "تنبيهات التجديد والانتهاء", "/control/registers/alerts"),
+    ],
+  },
+  {
+    code: "M19",
+    short: ["Expenses", "المصروفات"],
+    icon: Coins,
+    screens: [
+      s("M19-S1", "Expenses", "المصروفات", "/control/registers/expenses"),
+      s("M19-S2", "Review, approval & payment", "المراجعة والاعتماد والسداد", "/control/registers/expenses/approvals"),
+      s("M19-S3", "Recurring expenses", "المصروفات المتكررة", "/control/registers/recurring"),
+    ],
+  },
+  {
+    code: "M20",
+    short: ["Ownership & rights", "الملكية والحقوق"],
+    icon: Scale,
+    screens: [
+      s("M20-S1", "Ownership & rights register", "سجل الملكية والحقوق", "/control/registers/rights"),
+      s("M20-S2", "Register documents", "مستندات السجلات", "/control/registers/documents"),
+      s("M20-S3", "Register settings & permissions", "إعدادات السجلات وصلاحياتها", "/control/registers/settings"),
     ],
   },
 ];
@@ -558,7 +602,29 @@ const NUMBER_ROUTES = ["/control/dashboard", "/control/kpis", "/control/markets"
   "/control/quality", "/control/history", "/control/packs", "/control/rent-periods", "/control/wallets/compare"];
 const SCREEN_NEEDS: Record<string, [Capability, Level]> = { "M15-S3": ["numbers", "view"], "M15-S4": ["numbers", "view"] };
 
-export function screenVisible(sc: Screen, can: (cap: Capability, min?: Level) => boolean): boolean {
+/** The register a register screen belongs to ("any" = shown to a role with any register). */
+const REGISTER_ROUTES: [string, string, string][] = [
+  ["/control/registers/fees/import", "fees", "edit"],
+  ["/control/registers/fees", "fees", "view"],
+  ["/control/registers/providers", "fees", "view"],
+  ["/control/registers/assets", "assets", "view"],
+  ["/control/registers/expenses", "expenses", "view"],
+  ["/control/registers/recurring", "expenses", "view"],
+  ["/control/registers/rights", "rights", "view"],
+  ["/control/registers/alerts", "any", "view"],
+  ["/control/registers/documents", "any", "view"],
+  ["/control/registers/settings", "gm", "view"],
+];
+
+export function screenVisible(sc: Screen, can: (cap: Capability, min?: Level) => boolean, grant?: { role: string; registers?: Record<string, string[]> }): boolean {
+  if (sc.to.startsWith("/control/registers/")) {
+    const hit = REGISTER_ROUTES.find(([r]) => sc.to === r || sc.to.startsWith(r + "/") || sc.to.startsWith(r + "?"));
+    const regs = grant?.registers ?? {};
+    if (!hit) return false;
+    if (hit[1] === "gm") return grant?.role === "general_manager";
+    if (hit[1] === "any") return Object.values(regs).some((a) => a.includes("view"));
+    return !!regs[hit[1]]?.includes(hit[2]);
+  }
   const need = SCREEN_NEEDS[sc.code];
   if (need && !can(need[0], need[1])) return false;
   if (NUMBER_ROUTES.some((r) => sc.to === r || sc.to.startsWith(r + "/") || sc.to.startsWith(r + "?"))) return can("numbers", "masked");

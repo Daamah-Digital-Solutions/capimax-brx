@@ -19,6 +19,7 @@ import { DocumentActions, ExceptionActions, TicketActions } from "../components/
 import { PropertyLinksPanel } from "../components/PropertyLinks";
 import { useStartJob } from "../useJob";
 import type { ColumnMeta, Drill, Period, QueryParams, Row } from "../types";
+import { registerRecord } from "../registers/records";
 
 interface ProfileField {
   key: string;
@@ -71,7 +72,14 @@ const CATEGORY: Record<string, [string, string]> = {
   id_documents: ["Documents", "المستندات"],
 };
 
+/** A record page: the four registers' records have their own pages, every other entity its profile. */
 export default function RecordPage() {
+  const { entity = "", id = "" } = useParams();
+  const reg = registerRecord(entity, id);
+  return reg ?? <ProfileRecord key={`${entity}:${id}`} />;
+}
+
+function ProfileRecord() {
   const { entity = "", id = "" } = useParams();
   const { L, pick } = useControl();
   const q = useQuery({

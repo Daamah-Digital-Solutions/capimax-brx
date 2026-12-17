@@ -22,7 +22,7 @@ from ..models import CAPABILITIES, AuditLog, ControlJob
 from ..permissions import grant_for
 from .common import ControlView, bad, body
 
-MODULES = (  # the 16 modules exactly as named in the approved proposal (§04)
+MODULES = (  # the 16 modules exactly as named in the approved proposal (§04), then the client's registers (M17–M20)
     ("M01", "Executive management dashboard", "لوحة الإدارة التنفيذية"),
     ("M02", "Unified search & 360° investor profile", "البحث الموحّد وملف المستثمر الشامل"),
     ("M03", "Verification & document archive", "التحقق وأرشيف المستندات"),
@@ -39,6 +39,10 @@ MODULES = (  # the 16 modules exactly as named in the approved proposal (§04)
     ("M14", "Data quality & history", "جودة البيانات والتاريخ"),
     ("M15", "Permissions, audit & approvals", "الصلاحيات والتدقيق والاعتمادات"),
     ("M16", "Funding & acquisition pack", "حزمة التمويل والاستحواذ"),
+    ("M17", "Provider fees & subscriptions", "رسوم مزودي الخدمات والاشتراكات"),
+    ("M18", "Technical assets & renewals", "سجل الأصول التقنية والتجديدات"),
+    ("M19", "Expenses & documents", "المصروفات ومستنداتها"),
+    ("M20", "Ownership, rights & documents", "سجل الملكية والحقوق والمستندات"),
 )
 
 # Which dataset is "the" list of a model (search results and record profiles open it).
@@ -269,7 +273,9 @@ SEARCH_DATASETS = ("investors", "properties", "purchases", "withdrawals", "depos
                    "installment_plans", "commissions", "documents",
                    # A3: chain addresses and hashes — wallets, contracts, chain transactions and the
                    # settlement hash of market deals / LP account entries
-                   "chain_txs", "contracts", "chain_wallets", "secondary_deals", "lp_deals", "lp_transactions")
+                   "chain_txs", "contracts", "chain_wallets", "secondary_deals", "lp_deals", "lp_transactions",
+                   # the registers (each shown only to a role that may open it)
+                   "providers", "provider_fees", "tech_assets", "expenses", "rights", "register_documents")
 
 
 def _hit(ds, row, lang, title_keys):
@@ -306,7 +312,10 @@ class SearchView(ControlView):
             if ds is not None and ds_base.allowed(ds, g):     # M15-C1: never a hit in a list the role cannot open
                 pks = list(qs.values_list("pk", flat=True)[:5])
                 cols = ds_base.visible_columns(ds, g)
-                for obj in ds.queryset(profile=True).filter(pk__in=pks):
+                base = ds.queryset(profile=True)
+                if ds.row_scope is not None:    # rows the role may open (register documents / alerts)
+                    base = base.filter(ds.row_scope(g))
+                for obj in base.filter(pk__in=pks):
                     row = ds_base.render_row(ds, obj, cols)
                     hit = _hit(ds, row, lang, [c.key for c, _m in cols])
                     hit["ref"] = refs.ref(obj)

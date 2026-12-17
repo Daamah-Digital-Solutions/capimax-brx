@@ -29,6 +29,8 @@ import FxPage from "./pages/FxPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import RentPeriodsPage from "./pages/RentPeriodsPage";
 import { useControl } from "./ControlContext";
+import { AlertsPage, AssetsPage, ExpensesPage, FeeImportPage, FeesPage, ProvidersPage, RecurringPage, RegisterDocumentsPage, RightsPage } from "./registers/pages";
+import RegisterSettingsPage from "./registers/settings";
 
 /** M15 / RL: the landing screen — the executive dashboard, or for a role without figures its unified search. */
 function Home() {
@@ -68,6 +70,18 @@ export const controlRoutes = (
     <Route path="wallets/compare" element={<WalletComparePage />} />
     {/* M12 */}
     <Route path="exceptions" element={<ExceptionsPage />} />
+    {/* M17–M20: the registers (provider fees, technical assets, expenses, ownership & rights) */}
+    <Route path="registers/fees" element={<FeesPage />} />
+    <Route path="registers/fees/import" element={<FeeImportPage />} />
+    <Route path="registers/providers" element={<ProvidersPage />} />
+    <Route path="registers/assets" element={<AssetsPage />} />
+    <Route path="registers/alerts" element={<AlertsPage />} />
+    <Route path="registers/expenses" element={<ExpensesPage key="all" />} />
+    <Route path="registers/expenses/approvals" element={<ExpensesPage key="approvals" view="approvals" />} />
+    <Route path="registers/recurring" element={<RecurringPage />} />
+    <Route path="registers/rights" element={<RightsPage />} />
+    <Route path="registers/documents" element={<RegisterDocumentsPage />} />
+    <Route path="registers/settings" element={<RegisterSettingsPage />} />
     {/* M13 */}
     <Route path="reports" element={<ReportsLibraryPage />} />
     <Route path="reports/run/:code" element={<ReportRunPage />} />

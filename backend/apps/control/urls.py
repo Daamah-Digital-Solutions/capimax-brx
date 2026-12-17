@@ -1,9 +1,11 @@
-from django.urls import path
+from django.urls import include, path
 
 from .api import core, finance, funding, history, insights, ops, profiles, reporting, setup
 
 urlpatterns = [
     path("me/", core.MeView.as_view()),
+    # The registers (provider fees, technical assets, expenses, ownership & rights) — apps/registers
+    path("registers/", include("apps.registers.urls")),
     path("search/", core.SearchView.as_view()),
     path("datasets/", core.DatasetListView.as_view()),
     path("datasets/<str:key>/", core.DatasetMetaView.as_view()),

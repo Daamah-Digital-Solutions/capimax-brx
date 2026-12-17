@@ -35,6 +35,7 @@ CATEGORIES = {
     "compliance": ("Compliance & audit", "الامتثال والتدقيق"),
     "management": ("Management & funding", "الإدارة والتمويل"),
     "aftersales": ("After-sales & requests", "ما بعد البيع والطلبات"),
+    "registers": ("Costs, technical assets & rights", "التكاليف والأصول التقنية والحقوق"),
 }
 
 # A statement's subject: entity → (profile dataset, how to read the subject's ids)
@@ -747,6 +748,116 @@ LIBRARY: list[Report] = [
                     columns=C("ref", "paid_at", "paid_by", "investor", "property", "plan", "sequence", "due",
                               "amount", "fee"),
                     pdf=("ref", "paid_at", "paid_by", "property", "plan", "sequence", "due", "amount", "fee")),)),
+    # ------------------------------------------------------------ the registers (provider fees, assets, expenses, rights)
+    Report("R-61", "registers", "Provider costs against fee revenue", "تكاليف المزودين مقابل إيرادات الرسوم",
+           "Provider fees of the period by provider, by service and by platform (refunds and reversals subtract; a "
+           "fee booked as an expense is counted once, in the expenses), next to the platform's fee revenue of the "
+           "same period by source, then every fee with its operation and payment state.",
+           "رسوم المزودين خلال الفترة حسب المزود والخدمة والمنصة (الاستردادات والعكوس تُطرح؛ والرسم المسجل كمصروف "
+           "يُحتسب مرة واحدة ضمن المصروفات)، بجانب إيرادات رسوم المنصة للفترة نفسها حسب المصدر، ثم كل رسم مع عمليته "
+           "وحالة سداده.",
+           (Section("provider_fees", "By provider", "حسب المزود", group_by=("provider",),
+                    params={"filters": {"counted": True}},
+                    measures=(("v", "sum", "total_usd", MONEY, "Fees (USD)", "الرسوم (دولار)"),
+                              ("n", "count", None, COUNT, "Records", "السجلات"))),
+            Section("provider_fees", "By service", "حسب الخدمة", group_by=("provider", "service"),
+                    params={"filters": {"counted": True}},
+                    measures=(("v", "sum", "total_usd", MONEY, "Fees (USD)", "الرسوم (دولار)"),
+                              ("n", "count", None, COUNT, "Records", "السجلات"))),
+            Section("provider_fees", "By platform", "حسب المنصة", group_by=("platform",),
+                    params={"filters": {"counted": True}},
+                    measures=(("v", "sum", "total_usd", MONEY, "Fees (USD)", "الرسوم (دولار)"),)),
+            Section("platform_ledger", "Fee revenue of the same period", "إيرادات الرسوم للفترة نفسها",
+                    group_by=("category",), params={"filters": {"book": ["revenue"]}},
+                    measures=(("v", "sum", "amount", MONEY, "Revenue (USD)", "الإيرادات (دولار)"),)),
+            Section("provider_fees", "Every fee", "كل الرسوم",
+                    columns=C("ref", "date", "provider", "service", "kind", "description", "total", "currency",
+                              "total_usd", "platform", "transaction", "payment_status", "paid_date", "expense",
+                              "origin"),
+                    pdf=("date", "provider", "service", "kind", "total", "currency", "total_usd", "payment_status",
+                         "expense")))),
+    Report("R-62", "registers", "Expenses due, paid and remaining", "المصروفات المستحقة والمدفوعة والمتبقية",
+           "Approved expenses of the period by category, by platform and legal entity (shared expenses by their "
+           "split) and by provider, with what was paid and what remains, in USD; the payments made in the period; "
+           "and every expense still to be paid now with its due date.",
+           "المصروفات المعتمدة خلال الفترة حسب التصنيف والمنصة والكيان القانوني (المشتركة حسب توزيعها) والمزود، مع "
+           "المدفوع والمتبقي بالدولار؛ والدفعات المسددة خلال الفترة؛ وكل مصروف ما زال مستحق السداد الآن مع تاريخ "
+           "استحقاقه.",
+           (Section("expenses", "By category", "حسب التصنيف", group_by=("category",),
+                    params={"filters": {"counted": True}},
+                    measures=(("v", "sum", "total_usd", MONEY, "Total (USD)", "الإجمالي (دولار)"),
+                              ("p", "sum", "paid_usd", MONEY, "Paid (USD)", "المدفوع (دولار)"),
+                              ("r", "sum", "remaining_usd", MONEY, "Remaining (USD)", "المتبقي (دولار)"))),
+            Section("expense_shares", "By platform and legal entity", "حسب المنصة والكيان القانوني",
+                    group_by=("platform", "entity"), params={"filters": {"counted": True}},
+                    measures=(("v", "sum", "amount_usd", MONEY, "Total (USD)", "الإجمالي (دولار)"),
+                              ("p", "sum", "paid_usd", MONEY, "Paid (USD)", "المدفوع (دولار)"))),
+            Section("expenses", "By beneficiary", "حسب الجهة المستفيدة", group_by=("payee",),
+                    params={"filters": {"counted": True}},
+                    measures=(("v", "sum", "total_usd", MONEY, "Total (USD)", "الإجمالي (دولار)"),
+                              ("r", "sum", "remaining_usd", MONEY, "Remaining (USD)", "المتبقي (دولار)"))),
+            Section("expense_payments", "Payments made in the period", "الدفعات المسددة خلال الفترة",
+                    columns=C("date", "expense", "description", "amount", "currency", "amount_usd", "method",
+                              "account", "reference")),
+            Section("expenses", "Still to be paid now", "ما زال مستحق السداد الآن",
+                    params={"filters": {"outstanding": True}, "sort": "due_date"}, use_period=False,
+                    columns=C("ref", "date", "description", "category", "payee", "platform", "entity", "total",
+                              "paid", "remaining", "currency", "due_date", "status"),
+                    pdf=("ref", "description", "payee", "total", "paid", "remaining", "currency", "due_date",
+                         "status")))),
+    Report("R-63", "registers", "Technical commitments and renewals", "الالتزامات التقنية والتجديدات",
+           "The monthly cost of the technical subscriptions in force by category, the renewals overdue and due in "
+           "the next 30 days with who follows them up, the backups never restore-tested, and the renewals, "
+           "cancellations and restore tests recorded in the period.",
+           "التكلفة الشهرية للاشتراكات التقنية السارية حسب التصنيف، والتجديدات المتأخرة والمستحقة خلال 30 يوماً مع "
+           "مسؤول متابعتها، والنسخ الاحتياطية التي لم تُختبر استعادتها، والتجديدات والإلغاءات واختبارات الاستعادة "
+           "المسجلة خلال الفترة.",
+           (Section("tech_assets", "Monthly commitments by category", "الالتزامات الشهرية حسب التصنيف",
+                    group_by=("category",), use_period=False,
+                    measures=(("v", "sum", "monthly_usd", MONEY, "Per month (USD)", "شهرياً (دولار)"),
+                              ("n", "count", None, COUNT, "Assets", "الأصول"))),
+            Section("tech_assets", "Overdue", "المتأخرة", params={"filters": {"overdue": True}}, use_period=False,
+                    columns=C("ref", "name", "category", "provider", "criticality", "next", "cycle", "cost",
+                              "currency", "auto_renew", "follow_up"),
+                    pdf=C("ref", "name", "category", "provider", "criticality", "next", "cost", "currency", "follow_up")),
+            Section("tech_assets", "Due in the next 30 days", "المستحقة خلال 30 يوماً",
+                    params={"filters": {"due_soon": True}}, use_period=False,
+                    columns=C("ref", "name", "category", "provider", "criticality", "next", "cycle", "cost",
+                              "currency", "auto_renew", "cancel", "follow_up"),
+                    pdf=C("ref", "name", "provider", "next", "cost", "currency", "auto_renew", "cancel", "follow_up")),
+            Section("tech_assets", "Backups never restore-tested", "نسخ احتياطية لم تُختبر استعادتها",
+                    params={"filters": {"no_restore_test": True}}, use_period=False,
+                    columns=C("ref", "name", "backup_location", "backup_frequency", "follow_up")),
+            Section("asset_events", "Recorded in the period", "المسجل خلال الفترة",
+                    columns=C("date", "asset", "kind", "note", "new_renewal", "amount", "restore", "responsible")))),
+    Report("R-64", "registers", "Ownership and rights statement", "بيان الملكية والحقوق",
+           "Every platform, asset, account and code base the company holds a right over: the right, its holder, "
+           "its document, scope and term, and whether its file is complete — then the files with a document "
+           "missing, expired or pending review, and the rights ending in the next 30 days.",
+           "كل منصة وأصل وحساب وكود للشركة حق عليه: نوع الحق وصاحبه ومستنده ونطاقه ومدته ومدى اكتمال ملفه — ثم "
+           "الملفات التي ينقصها مستند أو انتهى أو ينتظر المراجعة، والحقوق التي تنتهي خلال 30 يوماً.",
+           (Section("rights", "By what it covers", "حسب ما يغطيه", group_by=("subject", "right_type"), use_period=False,
+                    measures=(("n", "count", None, COUNT, "Records", "السجلات"),)),
+            Section("rights", "The register", "السجل", use_period=False,
+                    columns=C("ref", "title", "subject", "right_type", "asset", "platforms", "legal_holder",
+                              "counterparty", "document_no", "status", "expires_on", "completeness", "documents"),
+                    pdf=("title", "subject", "right_type", "legal_holder", "status", "expires_on", "completeness")),
+            Section("rights", "Incomplete files", "الملفات غير المكتملة", params={"filters": {"incomplete": True}},
+                    use_period=False, columns=C("ref", "title", "legal_holder", "status", "missing",
+                                                "completion_owner")),
+            Section("rights", "Ending in the next 30 days", "تنتهي خلال 30 يوماً",
+                    params={"filters": {"expiring": True}}, use_period=False,
+                    columns=C("ref", "title", "legal_holder", "expires_on", "renewal_on", "status")))),
+    Report("R-65", "registers", "Register documents and alerts", "مستندات السجلات وتنبيهاتها",
+           "The alerts still open (renewals, expiries, incomplete files, expenses due) with who follows them up, and "
+           "the documents uploaded in the period with their review status.",
+           "التنبيهات المفتوحة (التجديدات والانتهاءات والملفات غير المكتملة والمصروفات المستحقة) مع مسؤول متابعتها، "
+           "والمستندات المرفوعة خلال الفترة مع حالة مراجعتها.",
+           (Section("register_alerts", "Open alerts", "التنبيهات المفتوحة", params={"filters": {"status": ["open"]}},
+                    use_period=False),
+            Section("register_documents", "Uploaded in the period", "المرفوعة خلال الفترة",
+                    columns=C("uploaded_at", "record_type", "record", "doc_type", "title", "version", "status",
+                              "expires_on", "uploaded_by")))),
 ]
 
 BY_CODE = {r.code: r for r in LIBRARY}

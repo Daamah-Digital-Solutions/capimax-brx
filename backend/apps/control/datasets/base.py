@@ -155,6 +155,10 @@ class Dataset:
     open_field: str | None = None
     # M15-C1: a list only some roles may open at all, as (capability, minimum level) — e.g. the audit trail
     requires: tuple | None = None
+    # a list of one of the registers (fees · assets · expenses · rights): open to a role allowed to view it
+    register_section: str | None = None
+    # rows a role may see when the list mixes sections (documents, alerts): fn(grant) -> Q
+    row_scope: Any = None
     date_field: str | None = None     # the period filter applies to this field
     chain_field: str | None = None     # M11-C2: ORM path to the row's chain id — its explorer links open there
     property_field: str | None = None  # ORM path to Property (FK) or slug field ("slug:property_id")
@@ -460,6 +464,8 @@ def test_q(ds: Dataset) -> Q:
 
 def allowed(ds: Dataset, grant) -> bool:
     """Whether the role may open this list at all (M15-C1); every list without `requires` is open to all."""
+    if grant is not None and ds.register_section and not grant.reg(ds.register_section, "view"):
+        return False
     if grant is None or not ds.requires:
         return True
     from apps.control.permissions import LEVEL_RANK
@@ -472,6 +478,8 @@ def apply_filters(ds: Dataset, qs, params: dict, grant=None):
     params = params or {}
     if not allowed(ds, grant):
         return qs.none()   # never its records, whatever path reads it (screens, files, reports)
+    if ds.row_scope is not None and grant is not None:
+        qs = qs.filter(ds.row_scope(grant))
     if params.get("scope"):
         qs, _a, _u = apply_scope(ds, qs, params["scope"])
     # Period
@@ -844,6 +852,8 @@ TRUNC = {"day": TruncDay, "week": TruncWeek, "month": TruncMonth, "quarter": Tru
 def group(ds: Dataset, params: dict, grant):
     """Grouped figures for charts, KPIs and the report builder: group_by one or two columns
     (or the period by day/week/month/quarter/year) with count / distinct / sum / avg."""
+    if ds.register_section and not allowed(ds, grant):
+        return {"groups": [], "by": [], "totals": {}}   # a register the role cannot open: no figure, not zero
     qs = apply_filters(ds, ds.queryset(), params, grant)
     by = params.get("group_by") or []
     if isinstance(by, str):

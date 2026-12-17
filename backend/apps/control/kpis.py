@@ -75,6 +75,7 @@ GROUPS = {
     "trading": ("Trading & liquidity", "التداول والسيولة"),
     "finance": ("Revenue & finance", "الإيرادات والمالية"),
     "quality": ("Quality & operations", "الجودة والعمليات"),
+    "costs": ("Costs & commitments", "التكاليف والالتزامات"),
 }
 
 DONE = {"status": ["completed"]}
@@ -295,6 +296,43 @@ KPIS: list[Kpi] = [
         "الفروقات المفتوحة بين سجل الملكية في المنصة والبلوكشين، الآن — لكل محفظة ولكل عقد (سبب واحد، مثل وحدات "
         "صادرة خارج السجل، قد يظهر في الاثنين).", "count",
         Spec("exceptions", params={"filters": {"open_only": True, "kind": ["ownership_diff"]}}, mode="stock")),
+    # ---------------------------------------------------------------- costs & commitments (the registers)
+    Kpi("K-41", "costs", "Approved expenses", "المصروفات المعتمدة",
+        "Expenses approved (including partly and fully paid) dated in the period, in USD at each expense's rate. "
+        "A provider fee booked as an expense is counted here once.",
+        "المصروفات المعتمدة (ومنها المدفوعة جزئياً وكلياً) المؤرخة في الفترة، بالدولار بسعر صرف كل مصروف. رسم "
+        "المزود المسجل كمصروف يُحتسب هنا مرة واحدة.", "money",
+        Spec("expenses", "sum", "total_usd", {"filters": {"counted": True}}), breakdown="category"),
+    Kpi("K-42", "costs", "Expenses paid", "المصروفات المدفوعة",
+        "Payments made against expenses in the period (by the date each was paid), in USD.",
+        "الدفعات المسددة عن المصروفات خلال الفترة (بتاريخ سداد كل منها)، بالدولار.", "money",
+        Spec("expense_payments", "sum", "amount_usd")),
+    Kpi("K-43", "costs", "Expenses due, not paid", "المصروفات المستحقة غير المسددة",
+        "What remains to be paid on approved expenses now, in USD; the number already overdue is shown beside.",
+        "المتبقي للسداد من المصروفات المعتمدة الآن، بالدولار؛ ويظهر بجانبه عدد المتأخر منها.", "money",
+        Spec("expenses", "sum", "remaining_usd", {"filters": {"outstanding": True}}, mode="stock"),
+        extra=Spec("expenses", params={"filters": {"overdue": True}}, mode="stock"), extra_unit="count",
+        extra_label=("overdue", "متأخرة")),
+    Kpi("K-44", "costs", "Provider costs", "تكاليف مزودي الخدمات",
+        "Fees charged by service providers in the period (refunds and reversals subtract) that are not booked as "
+        "an expense, in USD — so no fee is counted twice.",
+        "الرسوم التي فرضها مزودو الخدمات خلال الفترة (الاستردادات والعكوس تُطرح) غير المسجلة كمصروف، بالدولار — "
+        "فلا يُحتسب أي رسم مرتين.", "money",
+        Spec("provider_fees", "sum", "total_usd", {"filters": {"counted": True}}), breakdown="provider"),
+    Kpi("K-45", "costs", "Monthly technical commitments", "الالتزامات التقنية الشهرية",
+        "The monthly cost of the technical subscriptions in force now (annual and multi-year spread per month), "
+        "in USD; one-time, usage-based and cancelled ones are not commitments.",
+        "التكلفة الشهرية للاشتراكات التقنية السارية الآن (السنوية ومتعددة السنوات موزعة شهرياً)، بالدولار؛ "
+        "والتكاليف لمرة واحدة أو حسب الاستخدام والملغاة ليست التزامات.", "money",
+        Spec("tech_assets", "sum", "monthly_usd", mode="stock")),
+    Kpi("K-46", "costs", "Renewals due within 30 days", "التجديدات المستحقة خلال 30 يوماً",
+        "Technical assets whose renewal or end date falls in the next 30 days, now; those already overdue are "
+        "shown beside.",
+        "الأصول التقنية التي يحل تاريخ تجديدها أو انتهائها خلال الـ 30 يوماً القادمة، الآن؛ ويظهر بجانبها "
+        "المتأخر منها.", "count",
+        Spec("tech_assets", params={"filters": {"due_soon": True}}, mode="stock"),
+        extra=Spec("tech_assets", params={"filters": {"overdue": True}}, mode="stock"), extra_unit="count",
+        extra_label=("overdue", "متأخرة")),
 ]
 
 BY_CODE = {k.code: k for k in KPIS}

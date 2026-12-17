@@ -65,7 +65,7 @@ def load_all():
     global _LOADED
     if _LOADED:
         return
-    from . import control, history, markets, parties, properties, transactions  # noqa: F401
+    from . import control, history, markets, parties, properties, registers, transactions  # noqa: F401
     from .base import REGISTRY
 
     _apply_categories(REGISTRY)

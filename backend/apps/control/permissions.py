@@ -8,7 +8,7 @@ which to mask and which to drop.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from rest_framework.permissions import BasePermission
 
@@ -93,6 +93,8 @@ class Grant:
     role_name_en: str
     role_name_ar: str
     levels: dict
+    # the registers' matrix (apps/registers/access.py): {section: [actions]}
+    registers: dict = field(default_factory=dict)
 
     def level(self, capability: str) -> str:
         return self.levels.get(capability, Access.NONE)
@@ -116,9 +118,14 @@ class Grant:
             return "masked"
         return "hidden"
 
+    def reg(self, section: str, action: str = "view") -> bool:
+        """May this role do `action` in the register `section` (fees · assets · expenses · rights)?"""
+        return action in (self.registers or {}).get(section, [])
+
     def as_dict(self):
         return {"role": self.role_code, "role_name_en": self.role_name_en,
-                "role_name_ar": self.role_name_ar, "permissions": dict(self.levels)}
+                "role_name_ar": self.role_name_ar, "permissions": dict(self.levels),
+                "registers": {k: list(v) for k, v in (self.registers or {}).items()}}
 
 
 GENERAL_MANAGER_LEVELS = {c: Access.FULL for c in CAPABILITIES}
@@ -130,18 +137,22 @@ def grant_for(user) -> Grant | None:
         return None
     if user.is_superuser:
         role = StaffRole.objects.filter(code="general_manager").first()
+        from apps.registers.access import ALL as ALL_REGISTERS
+
         return Grant(user.pk, "general_manager",
                      role.name_en if role else "General manager",
                      role.name_ar if role else "المدير العام",
-                     GENERAL_MANAGER_LEVELS)
+                     GENERAL_MANAGER_LEVELS, {k: list(v) for k, v in ALL_REGISTERS.items()})
     if not user.is_staff:
         return None
     a = (StaffRoleAssignment.objects.select_related("role")
          .filter(user=user, is_active=True).first())
     if not a:
         return None
+    from apps.registers.access import matrix_for_role
+
     levels = {c: a.role.level(c) for c in CAPABILITIES}
-    return Grant(user.pk, a.role.code, a.role.name_en, a.role.name_ar, levels)
+    return Grant(user.pk, a.role.code, a.role.name_en, a.role.name_ar, levels, matrix_for_role(a.role))
 
 
 def request_grant(request) -> Grant | None:

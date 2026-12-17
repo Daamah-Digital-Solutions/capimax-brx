@@ -35,6 +35,9 @@ SCREENS = {
     "secondary_analytics": ("M07-S4", "Trading analytics", "تحليلات التداول", ["K-19", "K-20", "K-21"]),
     # the liquidity market's own figures — kept apart from the secondary market's
     "lp_market": ("M08-S1", "Liquidity market dashboard", "لوحة سوق السيولة", ["K-22", "K-39", "K-40", "K-23"]),
+    # the registers: revenue against expenses, provider costs, commitments and renewals (+ the operating result)
+    "costs": ("M01-S9", "Costs, commitments & operating result", "التكاليف والالتزامات والنتيجة التشغيلية",
+              ["K-25", "K-41", "K-42", "K-43", "K-44", "K-45", "K-46"]),
 }
 
 
@@ -364,6 +367,18 @@ def _owner_concentration(grant, period, holdings=False):
             "note_ar": "نصيب المالك من رقم كل عقار يتبع نسبة ملكيته في ذلك العقار."}
 
 
+def _operating(grant, period):
+    """The operating result of the period, by the approved definition — for a role that sees the expenses."""
+    if (grant is None or not grant.reg("expenses", "view") or not grant.reg("fees", "view")
+            or grant.column_mode("numbers") == "hidden"):
+        return None
+    import datetime as dt
+
+    from apps.registers.services import operating_result
+
+    return operating_result(dt.date.fromisoformat(period["from"]), dt.date.fromisoformat(period["to"]))
+
+
 def build(screen: str, grant, period=None, compare=None, scope=None):
     with kpis.scoped(scope) as sc:
         out = _build(screen, grant, period, compare)
@@ -389,6 +404,29 @@ def _build(screen: str, grant, period=None, compare=None):
                        "platform_ledger", "period:month",
                        [("v", "sum", "amount", "money", "Revenue (USD)", "الإيرادات (دولار)")],
                        {"filters": {"book": ["revenue"]}}, trend, fill=trend))
+    elif screen == "costs":
+        out["operating"] = _operating(grant, period)
+        counted = {"filters": {"counted": True}}
+        C.append(chart(grant, "expenses_trend", "Approved expenses by month", "المصروفات المعتمدة شهرياً", "bar",
+                       "expenses", "period:month", [("v", "sum", "total_usd", "money", "Expenses (USD)",
+                                                      "المصروفات (دولار)")], counted, trend, fill=trend))
+        C.append(chart(grant, "revenue_vs_cost", "Platform revenue by month", "إيرادات المنصة شهرياً", "bar",
+                       "platform_ledger", "period:month",
+                       [("v", "sum", "amount", "money", "Revenue (USD)", "الإيرادات (دولار)")],
+                       {"filters": {"book": ["revenue"]}}, trend, fill=trend))
+        C.append(chart(grant, "expenses_by_category", "Expenses by category", "المصروفات حسب التصنيف", "donut",
+                       "expense_shares", "category", [("v", "sum", "amount_usd", "money", "Expenses (USD)",
+                                                       "المصروفات (دولار)")], counted, period))
+        C.append(chart(grant, "expenses_by_platform", "Expenses by platform", "المصروفات حسب المنصة", "bar",
+                       "expense_shares", "platform", [("v", "sum", "amount_usd", "money", "Expenses (USD)",
+                                                       "المصروفات (دولار)")], counted, period))
+        C.append(chart(grant, "provider_costs", "Provider costs by provider", "تكاليف المزودين حسب المزود", "bar",
+                       "provider_fees", "provider", [("v", "sum", "total_usd", "money", "Fees (USD)",
+                                                      "الرسوم (دولار)")], counted, period, top=10))
+        C.append(chart(grant, "commitments", "Monthly technical commitments by category",
+                       "الالتزامات التقنية الشهرية حسب التصنيف", "bar", "tech_assets", "category",
+                       [("v", "sum", "monthly_usd", "money", "Per month (USD)", "شهرياً (دولار)"),
+                        ("n", "count", None, "count", "Assets", "الأصول")], {}))
     elif screen == "sales":
         C.append(chart(grant, "sales_trend", "Primary sales by month", "المبيعات الأولية شهرياً", "line", "purchases",
                        "period:month@sold_at", [("v", "sum", "value", "money", "Sales (USD)", "المبيعات (دولار)"),

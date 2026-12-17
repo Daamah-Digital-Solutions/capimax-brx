@@ -3,7 +3,11 @@ export type Capability = "numbers" | "personal" | "id_documents" | "bank" | "edi
 
 export interface Me {
   user: { id: string; email: string; name: string };
-  grant: { role: string; role_name_en: string; role_name_ar: string; permissions: Record<Capability, Level> };
+  grant: {
+    role: string; role_name_en: string; role_name_ar: string; permissions: Record<Capability, Level>;
+    /** The four registers (fees, assets, expenses, rights): the actions the role may take in each. */
+    registers?: Record<string, string[]>;
+  };
   capabilities: Capability[];
   modules: { code: string; en: string; ar: string }[];
   maker_checker: boolean;

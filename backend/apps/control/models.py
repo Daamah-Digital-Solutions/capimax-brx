@@ -53,6 +53,9 @@ class StaffRole(models.Model):
     description_ar = models.CharField(max_length=255, blank=True, default="")
     # {"numbers": "full", "personal": "view", ...} — every key of CAPABILITIES.
     permissions = models.JSONField(default=dict)
+    # The registers' own matrix (apps/registers/access.py): {"expenses": ["view", "edit"], …}.
+    # Empty → the defaults of the role's code.
+    register_permissions = models.JSONField(default=dict, blank=True)
     # Built-in roles from the proposal can be edited but not deleted.
     is_builtin = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -64,6 +64,7 @@ OWNER_BY_MODULE = {
     "M06": "operations", "M07": "operations", "M08": "operations", "M09": "finance", "M10": "finance",
     "M11": "operations", "M12": "customer_service", "M13": "executive", "M14": "operations",
     "M15": "compliance", "M16": "executive",
+    "M17": "finance", "M18": "technical", "M19": "finance", "M20": "rights_review",
 }
 OWNER_BY_DATASET = {
     "commissions": "finance", "lp_transactions": "finance", "rent_periods": "finance",
@@ -73,7 +74,8 @@ OWNER_BY_DATASET = {
     "report_corrections": "executive", "approvals": "finance",
 }
 OWNER_BY_KPI_GROUP = {"growth": "executive", "sales": "executive", "collection": "finance",
-                      "trading": "operations", "finance": "finance", "quality": "operations"}
+                      "trading": "operations", "finance": "finance", "quality": "operations",
+                      "costs": "finance"}
 OWNER_BY_KPI = {"K-34": "compliance"}
 
 # How often a source changes, when it is not simply read live from the records.
@@ -448,6 +450,9 @@ def copy_allowed(a, grant) -> bool:
     not theirs to read either — its figures are that report's."""
     cfg = a.config or {}
     if cfg.get("dashboard"):
+        # the costs dashboard holds the registers' figures: only for a role that sees expenses and fees
+        if cfg.get("dashboard") == "costs":
+            return bool(grant.reg("expenses", "view") and grant.reg("fees", "view"))
         return True
     if a.library_code:
         r = reports.BY_CODE.get(a.library_code)

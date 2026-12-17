@@ -63,7 +63,7 @@ class ControlApiTests(TestCase):
         r = client(self.fin).get("/api/control/me/")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["grant"]["role"], "finance")
-        self.assertEqual(len(r.json()["modules"]), 16)
+        self.assertEqual(len(r.json()["modules"]), 20)   # the proposal's 16 + the registers M17–M20
         # A deactivated assignment loses access at once.
         StaffRoleAssignment.objects.filter(user=self.fin).update(is_active=False)
         self.assertEqual(client(self.fin).get("/api/control/me/").status_code, 403)

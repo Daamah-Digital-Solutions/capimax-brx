@@ -75,6 +75,18 @@ REF_SPEC: dict[str, tuple[str, str | None]] = {
     "properties.tokenmetadata": ("CTR", None),
     "wallets.userbalance": ("BAL", None),
     "core.profile": ("PRF", None),
+    # the registers (apps/registers)
+    "registers.provider": ("PRV", None),
+    "registers.providerservice": ("SVC", None),
+    "registers.providerfee": ("FEE", None),
+    "registers.techasset": ("AST", None),
+    "registers.assetevent": ("AEV", None),
+    "registers.expense": ("EXP", "number"),
+    "registers.expensepayment": ("EXPY", None),
+    "registers.recurringexpense": ("REC", None),
+    "registers.rightrecord": ("RGT", None),
+    "registers.registerdocument": ("RDC", None),
+    "registers.registeralert": ("ALR", None),
 }
 PREFIX_TO_LABEL = {prefix: label for label, (prefix, _f) in REF_SPEC.items()}
 

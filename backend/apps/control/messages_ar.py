@@ -399,3 +399,14 @@ def translate_data(data):
     if isinstance(data, dict):
         return {k: translate_data(v) for k, v in data.items()}
     return data
+
+
+# The registers (M17–M20) keep their own messages beside their code; merged here so one translate() serves all.
+def _merge_registers():
+    from apps.registers import messages_ar as reg
+
+    EXACT.update(reg.EXACT)
+    PATTERNS.extend(reg.PATTERNS)
+
+
+_merge_registers()

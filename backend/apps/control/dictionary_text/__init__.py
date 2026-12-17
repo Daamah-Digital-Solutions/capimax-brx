@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from importlib import import_module
 
-MODULES = ("parties", "properties", "transactions", "markets", "control", "history", "refs")
+MODULES = ("parties", "properties", "transactions", "markets", "control", "history", "refs", "registers")
 
 DATASETS: dict[str, tuple[str, str]] = {}
 FIELDS: dict[str, tuple] = {}
@@ -41,6 +41,9 @@ def dataset_text(key: str):
 def field_text(dataset_key: str, column_key: str):
     """(meaning_en, meaning_ar, calculation_en | None, calculation_ar | None) or None."""
     t = FIELDS.get(f"{dataset_key}.{column_key}")
+    if t is None:
+        from . import registers
+        t = registers.field(dataset_key, column_key)
     if t is None:
         return None
     return (t[0], t[1], t[2], t[3]) if len(t) >= 4 else (t[0], t[1], None, None)

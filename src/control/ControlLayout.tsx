@@ -12,13 +12,14 @@ import { MODULES, screenVisible, type Module, type Screen } from "./nav";
 import type { Job } from "./types";
 import "./theme.css";
 
-/** The menu's sections: the 16 modules grouped by the work they serve. */
+/** The menu's sections: the 20 modules grouped by the work they serve. */
 const SECTIONS: { en: string; ar: string; modules: string[] }[] = [
   { en: "Overview", ar: "نظرة عامة", modules: ["M01", "M13"] },
   { en: "Clients & assets", ar: "العملاء والأصول", modules: ["M02", "M03", "M04", "M05", "M06"] },
   { en: "Markets", ar: "الأسواق", modules: ["M07", "M08"] },
   { en: "Money & ledger", ar: "الأموال والقيود", modules: ["M09", "M10", "M11"] },
   { en: "Operations", ar: "العمليات", modules: ["M12"] },
+  { en: "Costs, assets & rights", ar: "التكاليف والأصول والحقوق", modules: ["M17", "M18", "M19", "M20"] },
   { en: "Governance", ar: "الحوكمة", modules: ["M14", "M15", "M16"] },
 ];
 
@@ -173,7 +174,7 @@ function Sidebar() {
             <div className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-white/35">{L(sec.en, sec.ar)}</div>
             {sec.modules.map((code) => {
               const m = byCode[code] as Module;
-              const shown = m.screens.filter((x) => screenVisible(x, can));
+              const shown = m.screens.filter((x) => screenVisible(x, can, me?.grant));
               if (!shown.length) return null;   // a module with nothing this role may open is not listed
               const Icon = m.icon;
               const isOpen = !!open[code];
@@ -353,7 +354,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bool
           const Icon = m.icon;
           return (
             <CommandGroup key={m.code} heading={names[m.code] ? pick(names[m.code]) : m.code}>
-              {m.screens.filter((x) => screenVisible(x, can)).map((s) => (
+              {m.screens.filter((x) => screenVisible(x, can, me?.grant)).map((s) => (
                 <CommandItem key={s.code} value={`${s.en} ${s.ar} ${s.code}`} onSelect={() => go(s.to)} className="gap-2">
                   <Icon className="h-4 w-4 text-cc-mist-400" />
                   <span>{pick(s)}</span>

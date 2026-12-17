@@ -93,6 +93,7 @@ DOMAIN_STUB_APPS = [
     "apps.transfers",
     "apps.roles",
     "apps.control",
+    "apps.registers",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS + DOMAIN_STUB_APPS

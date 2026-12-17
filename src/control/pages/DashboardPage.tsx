@@ -8,15 +8,17 @@ import { cn } from "@/lib/utils";
 import { capi } from "../api";
 import { useControl } from "../ControlContext";
 import { bi, drillPath } from "../drill";
-import { fmtDate, fmtDateTime, fmtNumber, fmtPct, rangeArrow } from "../format";
+import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct, rangeArrow } from "../format";
 import { ChartCard, KpiCard, useKpiDefs } from "../components/Kpi";
 import { Btn, BtnLink, ErrorBox, Loading, PageHeader, SectionTitle } from "../components/Page";
 import { PeriodPicker, presetPeriod, sameLastYear, type Preset } from "../components/PeriodPicker";
 import { useStartJob } from "../useJob";
 import { ApproveButton } from "./reportParts";
 import type { Chart, Drill, Kpi, Period } from "../types";
+import { StatusBadge } from "../components/StatusBadge";
 
 interface DashboardData {
+  operating?: Operating | null;
   screen: string;
   code: string;
   en: string;
@@ -39,6 +41,7 @@ const INTRO: Record<string, [string, string]> = {
   concentration: ["How concentrated sales and holdings are in specific properties, developers or owners.", "مدى تركز المبيعات والحيازات في عقارات أو مطورين أو ملاك بعينهم."],
   secondary: ["Offers and completed trades between investors: value, units, completed deals, the fees earned, unique sellers and buyers, and the time from offer to execution.", "العروض والصفقات المكتملة بين المستثمرين: القيمة والوحدات والصفقات المكتملة والرسوم المحققة والبائعون والمشترون دون تكرار، والمدة من العرض حتى التنفيذ."],
   secondary_analytics: ["How the secondary market behaves: execution time, traded prices and volume per property, installment positions.", "سلوك السوق الثانوي: زمن التنفيذ والأسعار المتداولة والحجم لكل عقار ومراكز التقسيط."],
+  costs: ["What the platforms cost to run: approved expenses, what was paid and what is still due, provider fees, technical commitments and renewals — and the operating result by the approved definition.", "تكلفة تشغيل المنصات: المصروفات المعتمدة وما سُدد وما زال مستحقاً، ورسوم المزودين، والالتزامات التقنية والتجديدات — والنتيجة التشغيلية حسب التعريف المعتمد."],
   lp_market: ["Liquidity providers: what they bought, what they still hold, and the liquidity available to buy more.", "مزودو السيولة: ما اشتروه وما يحتفظون به والسيولة المتاحة لشراء المزيد."],
 };
 
@@ -309,6 +312,8 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
 
           {d.funnel && d.funnel.length > 0 && <Funnel steps={d.funnel} />}
 
+          {d.operating && <OperatingResult o={d.operating} />}
+
           {d.charts.length > 0 && (
             <section className="cc-rise">
               <SectionTitle>{L("Trends & breakdowns", "الاتجاهات والتوزيعات")}</SectionTitle>
@@ -322,6 +327,64 @@ export default function DashboardPage({ screen: fixed }: { screen?: string } = {
         </div>
       )}
     </div>
+  );
+}
+
+interface Operating {
+  basis: string; revenue_usd: string; expenses_usd: string; provider_costs_usd: string; result_usd: string;
+  definition: { en: string; ar: string; approved: boolean; approved_at: string | null; approved_by: string | null };
+  incomplete: { expenses_without_rate: string[]; fees_without_rate: string[]; expenses_not_approved: string[] };
+}
+
+/** The operating result of the period by the approved definition, flagged when its data is incomplete. */
+function OperatingResult({ o }: { o: Operating }) {
+  const { L, lang } = useControl();
+  const navigate = useNavigate();
+  const neg = Number(o.result_usd) < 0;
+  const gaps = [
+    o.incomplete.expenses_without_rate.length > 0 && { n: o.incomplete.expenses_without_rate.length, en: "expense(s) without a USD rate are not added", ar: "مصروف بلا سعر صرف للدولار غير مضاف", to: "/control/registers/expenses" },
+    o.incomplete.fees_without_rate.length > 0 && { n: o.incomplete.fees_without_rate.length, en: "provider fee(s) without a USD rate are not added", ar: "رسم مزود بلا سعر صرف للدولار غير مضاف", to: "/control/registers/fees" },
+    o.incomplete.expenses_not_approved.length > 0 && { n: o.incomplete.expenses_not_approved.length, en: "expense(s) of the period still in draft or review", ar: "مصروف في الفترة ما زال مسودة أو قيد المراجعة", to: "/control/registers/expenses/approvals" },
+  ].filter(Boolean) as { n: number; en: string; ar: string; to: string }[];
+  const row = (en: string, ar: string, v: string, sign: string) => (
+    <div className="flex items-center justify-between gap-3 border-b border-cc-mist-100 py-2 text-[13.5px] last:border-0">
+      <span className="text-cc-mist-600">{L(en, ar)}</span>
+      <span className="cc-num font-semibold text-cc-ink-900" dir="ltr">{sign}{fmtMoney(v)}</span>
+    </div>
+  );
+  return (
+    <section className="cc-rise">
+      <SectionTitle>{L("Operating result", "النتيجة التشغيلية")}</SectionTitle>
+      <div className="cc-card grid gap-6 p-5 md:grid-cols-[1.1fr_1fr] md:p-6">
+        <div>
+          {row("Platform revenue", "إيرادات المنصة", o.revenue_usd, "")}
+          {row("Operating expenses", "المصروفات التشغيلية", o.expenses_usd, "− ")}
+          {row("Provider costs not booked as expenses", "تكاليف المزودين غير المسجلة كمصروفات", o.provider_costs_usd, "− ")}
+          <div className="mt-2 flex items-center justify-between gap-3 pt-2">
+            <span className="text-[14px] font-bold text-cc-ink-900">{L("Operating result (USD)", "النتيجة التشغيلية (دولار)")}</span>
+            <span className={cn("cc-num text-[24px] font-extrabold", neg ? "text-cc-red-600" : "text-cc-green-700")} dir="ltr">{fmtMoney(o.result_usd)}</span>
+          </div>
+          <div className="mt-1 text-[12px] text-cc-mist-500">{o.basis === "cash" ? L("Cash basis — expenses by the date paid", "الأساس النقدي — المصروفات بتاريخ سدادها") : L("Accrual basis — expenses by their date", "أساس الاستحقاق — المصروفات بتاريخها")}</div>
+        </div>
+        <div className="space-y-3 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-2">
+            {o.definition.approved
+              ? <StatusBadge value="approved" label={L("Approved definition", "تعريف معتمد")} />
+              : <StatusBadge value="pending" label={L("Proposed definition — not approved yet", "تعريف مقترح — لم يُعتمد بعد")} />}
+            {o.definition.approved_at && <span className="text-cc-mist-500">{o.definition.approved_by} · {fmtDate(o.definition.approved_at)}</span>}
+          </div>
+          <p className="whitespace-pre-wrap leading-relaxed text-cc-mist-600">{lang === "ar" ? o.definition.ar || o.definition.en : o.definition.en}</p>
+          {gaps.length > 0 ? (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-800">
+              <div className="mb-1 font-semibold">{L("Incomplete data — the result is provisional", "بيانات غير مكتملة — النتيجة مبدئية")}</div>
+              <ul className="space-y-0.5">
+                {gaps.map((g) => <li key={g.to}><button className="underline" onClick={() => navigate(g.to)}><span className="cc-num">{g.n}</span> {L(g.en, g.ar)}</button></li>)}
+              </ul>
+            </div>
+          ) : <div className="text-cc-green-700">{L("All the period's figures are complete.", "كل أرقام الفترة مكتملة.")}</div>}
+        </div>
+      </div>
+    </section>
   );
 }
 

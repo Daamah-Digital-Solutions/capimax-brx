@@ -412,7 +412,10 @@ def summarize(checks) -> dict:
 def system_grant():
     from .permissions import GENERAL_MANAGER_LEVELS, Grant
 
-    return Grant(None, "general_manager", "System", "النظام", GENERAL_MANAGER_LEVELS)
+    from apps.registers.access import ALL as ALL_REGISTERS
+
+    return Grant(None, "general_manager", "System", "النظام", GENERAL_MANAGER_LEVELS,
+                 {k: list(v) for k, v in ALL_REGISTERS.items()})
 
 
 def record(*, kind="daily", user=None, include_test=False, grant=None):

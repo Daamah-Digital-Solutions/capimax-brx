@@ -62,7 +62,9 @@ logger = logging.getLogger(__name__)
 # Secrets: listed by exact name (a substring rule would also hide business fields such as
 # token_price / token_amount, whose before/after the audit trail exists to keep).
 SECRET_FIELDS = {"password", "totp_secret", "encrypted_private_key", "auth_token", "api_key",
-                 "client_secret", "webhook_secret", "mnemonic", "seed_phrase", "private_key"}
+                 "client_secret", "webhook_secret", "mnemonic", "seed_phrase", "private_key",
+                 # a technical asset: where its secrets are kept and who may open them (M18)
+                 "secrets_location", "secrets_access"}
 # Full bank identifiers held in clear on some models — logged masked (last 4).
 BANK_FIELDS = {"bank_account_number", "bank_iban", "bank_routing_code"}
 REDACTED = "[redacted]"

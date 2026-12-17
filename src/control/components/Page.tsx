@@ -17,7 +17,7 @@ export function PageHeader({
   title: string;
   /** Breadcrumb only (the page draws its own title band). */
   bare?: boolean;
-  intro?: string;
+  intro?: React.ReactNode;
   actions?: React.ReactNode;
   crumbs?: { label: string; to?: string }[];
 }) {

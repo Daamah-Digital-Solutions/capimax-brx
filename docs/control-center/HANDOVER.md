@@ -18,9 +18,12 @@ Everything below runs on the API server (`/opt/capimax-brx`). Nothing here reads
 3. **Update the API**: `sh deploy/backend/capimax-deploy-backend.sh` — pulls, installs the requirements,
    checks the project, applies the migrations, collects the static files, reloads gunicorn gracefully and
    checks the API's health. The migrations this release brings (all additive):
-   broker 0007 · certificates 0006 · control 0001–0021 · core 0006 · investments 0007–0008 ·
-   lp 0009–0013 · payments 0010–0011 · properties 0023 · secondary_market 0005 · support 0003 ·
-   wallets 0017–0018.
+   broker 0007 · certificates 0006 · control 0001–0022 · core 0006 · investments 0007–0008 ·
+   lp 0009–0013 · payments 0010–0011 · properties 0023 · registers 0001–0003 · secondary_market 0005 ·
+   support 0003 · wallets 0017–0018. `registers 0002` seeds the platforms (BRX, PropShare, shared), the
+   departments and categories, and the five providers the client named (Sumsub, Stripe, PayPal,
+   NOWPayments, bank transfers) with no prices — prices, legal entities and records are entered by the
+   team.
 4. **Link the existing records** (data migration since launch, phase 1):
    ```sh
    cd /opt/capimax-brx/backend
@@ -37,7 +40,16 @@ Everything below runs on the API server (`/opt/capimax-brx`). Nothing here reads
    ```sh
    cp deploy/backend/capimax-control-jobs /etc/cron.d/ && chmod 644 /etc/cron.d/capimax-control-jobs
    ```
-   Its log: `/var/log/capimax-control-jobs.log` (one line a minute: `requeued=… scheduled=… ran=…`).
+   Its log: `/var/log/capimax-control-jobs.log` (one line a minute: `requeued=… scheduled=… ran=…
+   registers=…`). The same worker runs the registers' daily pass once a day (renewal, expiry and
+   due-date alerts e-mailed once to their follow-up person, recurring expenses created as drafts);
+   without the cron no alert is raised.
+5b. **Virus scanning of register uploads (recommended)**: install ClamAV (`apt install clamav-daemon`)
+   and set `CLAMAV_SOCKET=/var/run/clamav/clamd.ctl` (or `CLAMAV_HOST` / `CLAMAV_PORT`) in the server
+   environment, then reload the API. With it every uploaded document is scanned and a threat is
+   refused; without it the file type and content are still verified, and each document says
+   "no antivirus on this server". Register documents are stored under the private media (never served
+   directly); every preview and download goes through the API and is logged.
 6. **Deploy the frontend** as usual (`capimax-deploy-frontend.sh`); the panel is at `/control`.
 7. **Smoke check** (as the general manager): the summary opens and its numbers open their lists; one
    export (CSV) completes in the downloads centre; `/control/history/as-of` lists the month ends; the
@@ -64,6 +76,9 @@ Everything below runs on the API server (`/opt/capimax-brx`). Nothing here reads
 | Scheduled reports | `/control/reports/schedules` | sent by the worker; failures show in the downloads centre |
 | Month-end figures | `/control/history/as-of`, approved reports at `/control/history/approved` | after each month end; approve the reported figures so they can be re-issued exactly |
 | Funding / acquisition pack | `/control/packs` | on request; built from the approved figures |
+| Provider fees, technical assets, expenses, ownership & rights | `/control/registers/…` (menu "Costs, assets & rights") | as they occur; renewals and due dates come as alerts at `/control/registers/alerts` |
+| Operating result | `/control/dashboard/costs` | monthly; its definition is approved once by the general manager at `/control/registers/settings` (until then it shows as proposed) |
+| Who may view / preview / download / edit / approve each register | `/control/registers/settings` → Permissions | when a role changes (general manager only) |
 | Access and audit trail | `/control/s/M15-S3` (audit log), `/control/s/M15-S4` (access log) | every view of personal data, document and export is logged |
 
 ## 4. When something goes wrong
@@ -81,3 +96,6 @@ Everything below runs on the API server (`/opt/capimax-brx`). Nothing here reads
 
 - Training session for the staff who will use the panel (a walk-through of the modules above).
 - The production deploy itself (steps 1–7) — done only on the go-ahead.
+- For the registers: the legal entities (none are seeded), the agreed prices of each provider, the
+  expense approval limits by amount and role, the approval of the operating-result definition, and
+  whether to install ClamAV (§1.5b).
